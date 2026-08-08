@@ -353,6 +353,20 @@ function esc(value: unknown): string {
 }
 
 /**
+ * Upgrade `http://` asset URLs to `https://` in the final HTML. Template kits
+ * hotlink their media from `http://` CDN hosts; when the preview iframe is
+ * served over https the browser blocks those as mixed content and every image
+ * silently fails. Most hosts (kit.nirmanavisual.com, kitpro.site, ...) serve
+ * the same bytes over https, so rewriting them keeps images loading.
+ */
+function upgradeAssetUrls(html: string): string {
+  return html
+    .replace(/(src|href|poster|data-path|data-src)="http:\/\//g, '$1="https://')
+    .replace(/url\(('|")?http:\/\//g, 'url($1https://')
+    .replace(/srcset="[^"]*\bhttp:\/\//g, (m) => m.replace(/http:\/\//g, 'https://'));
+}
+
+/**
  * SVG placeholder used when an external image hotlink fails to load.
  * Keeps layout intact so dead template images degrade gracefully.
  */
@@ -791,6 +805,18 @@ function renderWidgetContent(node: ElementorNode, resolvedStyles: ResolvedStyles
     case 'qi_addons_for_elementor_text_marquee': return renderQiTextMarquee(settings);
     case 'jkit_testimonials': return renderJkitTestimonials(settings, resolvedStyles);
     case 'jkit_client_logo': return renderJkitClientLogo(settings);
+    case 'jkit_heading': return renderJkitHeading(settings, resolvedStyles);
+    case 'jkit_accordion': return renderJkitAccordion(settings);
+    case 'jkit_video_button': return renderJkitVideoButton(settings);
+    case 'jkit_team': return renderJkitTeam(settings, resolvedStyles);
+    case 'jkit_search': return renderJkitSearch(settings);
+    case 'nested-accordion': return renderNestedAccordion(node, resolvedStyles);
+    case 'nested-tabs': return renderNestedTabs(node, resolvedStyles);
+    case 'navigation-menu': return renderNavigationMenu(settings, resolvedStyles);
+    case 'mf-text':
+    case 'mf-email':
+    case 'mf-textarea':
+    case 'mf-button': return renderMetFormField(node.widgetType, settings, resolvedStyles);
     case 'toggle': return renderToggle(settings);
     case 'alert': return renderAlert(settings, resolvedStyles);
     default: {
@@ -1739,6 +1765,213 @@ function renderJkitClientLogo(settings: Record<string, unknown>): string {
   </div>`;
 }
 
+/**
+ * Jeg Elementor Kit heading (`jkit_heading`).
+ * The title supports the `{{focused}}` highlight syntax (as does
+ * ElementsKit), with the highlighted span taking the kit's focused color.
+ */
+function renderJkitHeading(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const titleText = (settings.sg_title_text as string) || '';
+  const titleTag = (settings.sg_title_tag as string) || 'h2';
+  const align = (settings.st_general_alignment_responsive as string) || (settings.st_general_alignment as string) || 'left';
+  const titleColor = resolveSetting(settings, 'st_title_color_responsive', resolvedStyles) || resolveSetting(settings, 'st_title_color', resolvedStyles) || 'inherit';
+  const focusedColor = resolveSetting(settings, 'st_focused_color_color', resolvedStyles)
+    || resolveSetting(settings, 'st_focused_gradient_color_background_color', resolvedStyles)
+    || titleColor;
+
+  let title: string;
+  if (titleText) {
+    title = String(titleText).replace(/\{\{([^}]+)\}\}/g, (_, m) =>
+      `<span class="focused-text" style="color:${focusedColor};">${esc(m)}</span>`);
+  } else {
+    const before = (settings.sg_title_before as string) || '';
+    const focused = (settings.sg_title_focused as string) || '';
+    const after = (settings.sg_title_after as string) || '';
+    title = `${esc(before)}${focused ? `<span class="focused-text" style="color:${focusedColor};">${esc(focused)}</span>` : ''}${esc(after)}`;
+  }
+
+  const subtitle = (settings.sg_subtitle_heading as string) || '';
+  const showSeparator = (settings.sg_separator_enable as string) === 'yes';
+  const separator = showSeparator
+    ? `<div class="heading-separator" style="width:80px;height:3px;background:${focusedColor};margin:0 auto 12px;"></div>`
+    : '';
+  return `<div class="jeg-elementor-kit jkit-heading" style="text-align:${esc(align)};">
+    <div class="heading-title-wrapper">
+      <${titleTag} class="heading-title" style="color:${titleColor};margin:0;${subtitle ? 'margin-bottom:8px;' : ''}">${title}</${titleTag}>
+    </div>
+    ${separator}
+    ${subtitle ? `<p class="heading-subtitle" style="margin:0;font-size:1rem;">${esc(subtitle)}</p>` : ''}
+  </div>`;
+}
+
+/**
+ * Jeg Elementor Kit accordion (`jkit_accordion`). Items live under
+ * `sg_accordion_list` with title/content fields.
+ */
+function renderJkitAccordion(settings: Record<string, unknown>): string {
+  const items = (settings.sg_accordion_list as Array<{ sg_accordion_list_title?: string; sg_accordion_list_content?: string; _id?: string }>) || [];
+  if (items.length === 0) return `<div class="jeg-elementor-kit jkit-accordion"></div>`;
+  const body = items.map((item, i) =>
+    `<div class="accordion-item elementor-repeater-item-${esc(item._id || String(i))}">
+      <div class="accordion-item-header" data-tab="${i}" style="padding:16px;border-bottom:1px solid #e5e7eb;cursor:pointer;font-weight:600;display:flex;justify-content:space-between;align-items:center;">
+        <span>${esc(item.sg_accordion_list_title || `Item ${i + 1}`)}</span>
+        <span style="font-size:0.8rem;opacity:0.6;">${i === 0 ? '−' : '+'}</span>
+      </div>
+      <div class="accordion-item-body" style="padding:16px;display:${i === 0 ? 'block' : 'none'};">${item.sg_accordion_list_content || ''}</div>
+    </div>`).join('');
+  return `<div class="jeg-elementor-kit jkit-accordion" style="border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;">${body}</div>`;
+}
+
+/**
+ * Jeg Elementor Kit video button (`jkit_video_button`): a circular play
+ * button that opens the linked video in a new tab.
+ */
+function renderJkitVideoButton(settings: Record<string, unknown>): string {
+  const title = (settings.sg_video_button_title as string) || '';
+  const videoUrl = (settings.sg_video_url as string) || '';
+  const align = (settings.st_general_alignment_responsive as string) || (settings.st_general_alignment as string) || 'center';
+  const size = ((settings.st_button_width_responsive as { size?: number })?.size) || ((settings.st_button_width as { size?: number })?.size) || 80;
+  const iconSize = ((settings.st_button_icon_size_responsive as { size?: number })?.size) || 32;
+  const icon = renderIconEl(settings.sg_video_button_icon) || '▶';
+  const btn = `<span class="video-button-icon-wrap" style="width:${size}px;height:${size}px;border-radius:50%;background:#fff;color:#000;display:inline-flex;align-items:center;justify-content:center;font-size:${iconSize}px;box-shadow:0 4px 20px rgba(0,0,0,0.25);line-height:1;">${icon}</span>`;
+  return `<div class="jeg-elementor-kit jkit-video-button" style="text-align:${esc(align)};">
+    ${videoUrl
+      ? `<a href="${esc(videoUrl)}" target="_blank" rel="noopener" style="display:inline-flex;flex-direction:column;align-items:center;gap:12px;text-decoration:none;color:inherit;">${btn}${title ? `<span class="video-button-title">${esc(title)}</span>` : ''}</a>`
+      : btn}
+  </div>`;
+}
+
+/**
+ * Jeg Elementor Kit team member (`jkit_team`): image, name, position,
+ * description and social icon row.
+ */
+function renderJkitTeam(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const image = settings.sg_member_image as { url?: string; alt?: string } | undefined;
+  const name = (settings.sg_member_name as string) || '';
+  const position = (settings.sg_member_position as string) || '';
+  const description = (settings.sg_member_description as string) || '';
+  const socials = (settings.sg_social_icon as Array<{ sg_social_icon?: { value?: string; library?: string }; sg_social_link?: { url?: string } }>) || [];
+  const nameColor = resolveSetting(settings, 'st_member_name_color', resolvedStyles) || 'inherit';
+  const posColor = resolveSetting(settings, 'st_member_position_color', resolvedStyles) || '#999';
+  const socialHtml = socials.map(s => {
+    const icon = renderIconEl(s.sg_social_icon);
+    if (!icon) return '';
+    const link = s.sg_social_link?.url || '#';
+    return `<li style="list-style:none;"><a href="${esc(link)}" target="_blank" rel="noopener" style="display:inline-flex;width:36px;height:36px;border-radius:50%;align-items:center;justify-content:center;background:rgba(0,0,0,0.06);color:inherit;text-decoration:none;">${icon}</a></li>`;
+  }).join('');
+  return `<div class="jeg-elementor-kit jkit-team-member" style="text-align:center;">
+    ${image?.url ? `<div class="member-image" style="overflow:hidden;border-radius:12px;"><img src="${esc(image.url)}" alt="${esc(image.alt || name)}" loading="lazy" style="width:100%;display:block;object-fit:cover;"${imgFallbackAttr()} /></div>` : ''}
+    <div class="member-content" style="padding:16px 0 0;">
+      ${name ? `<h3 class="member-name" style="margin:0 0 4px;font-size:1.25rem;color:${nameColor};">${esc(name)}</h3>` : ''}
+      ${position ? `<p class="member-position" style="margin:0 0 8px;font-size:0.9rem;color:${posColor};">${esc(position)}</p>` : ''}
+      ${description ? `<p class="member-description" style="margin:0 0 12px;font-size:0.95rem;line-height:1.6;">${esc(description)}</p>` : ''}
+      ${socialHtml ? `<ul class="member-socials" style="display:flex;gap:8px;justify-content:center;padding:0;margin:0;">${socialHtml}</ul>` : ''}
+    </div>
+  </div>`;
+}
+
+/**
+ * Jeg Elementor Kit search (`jkit_search`): a rounded search input + button.
+ */
+function renderJkitSearch(settings: Record<string, unknown>): string {
+  const placeholder = (settings.sg_search_placeholder as string) || 'Search...';
+  const align = (settings.sg_search_alignment_responsive as string) || (settings.sg_search_alignment as string) || 'left';
+  return `<div class="jeg-elementor-kit jkit-search" style="text-align:${esc(align)};">
+    <form class="jkit-search-form" onsubmit="return false;" style="display:inline-flex;width:100%;max-width:360px;border:1px solid #e5e7eb;border-radius:999px;overflow:hidden;background:#fff;">
+      <input type="search" placeholder="${esc(placeholder)}" style="flex:1;border:none;padding:12px 16px;outline:none;font-size:0.95rem;background:transparent;min-width:0;" />
+      <button type="submit" aria-label="Search" style="border:none;background:#000;color:#fff;padding:0 18px;cursor:pointer;"><i class="fa fa-search" aria-hidden="true"></i></button>
+    </form>
+  </div>`;
+}
+
+/**
+ * Elementor Pro nested accordion (`nested-accordion`). Each `items` entry is
+ * the title; the content for item i is its corresponding child element.
+ */
+function renderNestedAccordion(node: ElementorNode, resolvedStyles: ResolvedStyles): string {
+  const settings = node.settings || {};
+  const items = (settings.items as Array<{ item_title?: string; _id?: string }>) || [];
+  const children = node.elements || [];
+  if (items.length === 0) return `<div class="e-n-accordion"></div>`;
+  const titleColor = resolveSetting(settings, 'normal_title_color', resolvedStyles) || 'inherit';
+  const body = items.map((item, i) =>
+    `<details class="e-n-accordion-item"${i === 0 ? ' open' : ''}>
+      <summary class="e-n-accordion-item-title" style="list-style:none;padding:16px;border-bottom:1px solid rgba(0,0,0,0.1);cursor:pointer;font-weight:600;color:${titleColor};display:flex;justify-content:space-between;align-items:center;">
+        <span>${esc(item.item_title || `Item ${i + 1}`)}</span>
+      </summary>
+      <div class="e-n-accordion-item-content" style="padding:16px;">${children[i] ? renderNode(children[i], resolvedStyles, false) : ''}</div>
+    </details>`).join('');
+  return `<div class="e-n-accordion" aria-label="Accordion">${body}</div>`;
+}
+
+/**
+ * Elementor Pro nested tabs (`nested-tabs`). Each `tabs` entry is the title;
+ * the content for tab i is its corresponding child element.
+ */
+function renderNestedTabs(node: ElementorNode, resolvedStyles: ResolvedStyles): string {
+  const settings = node.settings || {};
+  const tabs = (settings.tabs as Array<{ tab_title?: string; _id?: string }>) || [];
+  const children = node.elements || [];
+  if (tabs.length === 0) return `<div class="e-n-tabs"></div>`;
+  const titleColor = (settings.title_text_color as string) || '#FFFFFF';
+  const titles = tabs.map((t, i) =>
+    `<button class="e-n-tab-title${i === 0 ? ' e-n-tab-title-active' : ''}" data-tab="${i}" role="tab" style="background:${i === 0 ? 'var(--e-global-color-accent, #61CE70)' : 'rgba(255,255,255,0.12)'};color:${titleColor};border:1px solid rgba(255,255,255,0.3);padding:12px 20px;cursor:pointer;font-weight:600;">${esc(t.tab_title || `Tab ${i + 1}`)}</button>`).join('');
+  const contents = tabs.map((t, i) =>
+    `<div class="e-n-tab-content${i === 0 ? ' e-n-tab-content-active' : ''}" data-tab="${i}" style="padding:20px;${i !== 0 ? 'display:none;' : ''}">${children[i] ? renderNode(children[i], resolvedStyles, false) : ''}</div>`).join('');
+  return `<div class="e-n-tabs">
+    <div class="e-n-tabs-heading" role="tablist" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">${titles}</div>
+    <div class="e-n-tabs-content">${contents}</div>
+  </div>`;
+}
+
+/**
+ * Header navigation menu (`navigation-menu`). Templates only reference a
+ * WordPress menu id, so render a representative inline nav with the requested
+ * alignment instead of a broken placeholder.
+ */
+function renderNavigationMenu(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const align = (settings.navmenu_align as string) || 'left';
+  const color = resolveSetting(settings, 'color_menu_item', resolvedStyles) || 'inherit';
+  const justify = align === 'justify';
+  const links = ['Home', 'About', 'Services', 'Contact'];
+  const items = links.map(l =>
+    `<a href="#" style="text-decoration:none;color:${color};font-weight:500;">${l}</a>`).join('');
+  return `<div class="jeg-elementor-kit jkit-nav-menu" style="text-align:${justify ? 'center' : esc(align)};">
+    <nav class="navigation-menu" aria-label="Menu" style="display:inline-flex;flex-wrap:wrap;gap:24px;">${items}</nav>
+  </div>`;
+}
+
+/**
+ * MetForm form fields (`mf-text`, `mf-email`, `mf-textarea`, `mf-button`)
+ * rendered standalone when they appear outside a `metform` wrapper widget.
+ */
+function renderMetFormField(widgetType: string, settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const label = (settings.mf_input_label as string) || '';
+  const placeholder = (settings.mf_input_placeholder as string) || '';
+  const borderColor = resolveSetting(settings, 'mf_input_border_color', resolvedStyles) || '#d3d3d3';
+  const bgColor = resolveSetting(settings, 'mf_input_background_color', resolvedStyles) || '#fff';
+  const color = resolveSetting(settings, 'mf_input_color', resolvedStyles) || 'inherit';
+  const inputStyle = `padding:12px;border:1px solid ${borderColor};border-radius:3px;background:${bgColor};color:${color};width:100%;box-sizing:border-box;`;
+  const labelHtml = label ? `<label style="display:block;margin:0 0 6px;font-weight:500;color:${color};">${esc(label)}</label>` : '';
+  switch (widgetType) {
+    case 'mf-text':
+      return `<div class="mf-input-wrapper" style="margin-bottom:12px;">${labelHtml}<input type="text" placeholder="${esc(placeholder)}" style="${inputStyle}" /></div>`;
+    case 'mf-email':
+      return `<div class="mf-input-wrapper" style="margin-bottom:12px;">${labelHtml}<input type="email" placeholder="${esc(placeholder)}" style="${inputStyle}" /></div>`;
+    case 'mf-textarea':
+      return `<div class="mf-input-wrapper" style="margin-bottom:12px;">${labelHtml}<textarea placeholder="${esc(placeholder)}" style="${inputStyle}min-height:100px;resize:vertical;"></textarea></div>`;
+    case 'mf-button': {
+      const text = (settings.mf_btn_text as string) || 'Submit';
+      const btnBg = resolveSetting(settings, 'mf_btn_bg_color_color', resolvedStyles) || '#000';
+      const btnColor = resolveSetting(settings, 'mf_btn_text_color', resolvedStyles) || '#fff';
+      const btnAlign = (settings.mf_btn_align as string) || 'left';
+      return `<div class="mf-btn-wrapper" style="text-align:${esc(btnAlign)};margin-top:8px;"><button type="submit" style="background:${btnBg};color:${btnColor};border:none;padding:12px 32px;border-radius:3px;cursor:pointer;font-weight:600;">${esc(text)}</button></div>`;
+    }
+    default:
+      return '';
+  }
+}
+
 function renderAccordion(settings: Record<string, unknown>): string {
   const items = (settings.tabs as Array<{ tab_title?: string; tab_content?: string; _id?: string }>) || [];
   if (items.length === 0) return '';
@@ -2407,7 +2640,7 @@ export function renderElementorToHtml(
   typoVar('secondary', 'font-family', undefined, 'Roboto Slab');
   typoVar('text', 'font-family', undefined, 'Roboto');
 
-  return `<!DOCTYPE html>
+  return upgradeAssetUrls(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
@@ -2996,5 +3229,5 @@ ${body}
 })();
 </script>
 </body>
-</html>`;
+</html>`);
 }
