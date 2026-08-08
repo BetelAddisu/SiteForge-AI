@@ -60,6 +60,8 @@ export interface ElementorKitStyles {
   }>;
   // Default generic font family
   defaultGenericFonts?: string;
+  // Resolved page/body background color from Theme Styles (dark themes)
+  pageBackground?: string;
 }
 
 /**
@@ -82,6 +84,7 @@ export interface ResolvedStyles {
     heading: string;
     body: string;
   };
+  pageBackground?: string;
 }
 
 // Elementor Default Global Kit Values (from Elementor source)
@@ -218,6 +221,11 @@ export function extractKitStyles(
     if (btnColor) kitStyles.customColors.push({ _id: 'button-text', title: 'Button Text', color: btnColor });
     if (btnHoverBg) kitStyles.customColors.push({ _id: 'button-hover-bg', title: 'Button Hover Background', color: btnHoverBg });
     if (btnHoverColor) kitStyles.customColors.push({ _id: 'button-hover-text', title: 'Button Hover Text', color: btnHoverColor });
+
+    // Page/body background (dark themes) so the preview backdrop matches the
+    // real site instead of forcing a white page behind dark sections.
+    const bodyBg = resolvePsColor((psGlobals && psGlobals['body_background_color'] as string) || (ps['body_background_color'] as string));
+    if (bodyBg) kitStyles.pageBackground = bodyBg;
   }
 
   // Apply extra page settings first (from global-kit-styles.json)
@@ -333,6 +341,7 @@ export function resolveKitStyles(kitStyles: ElementorKitStyles): ResolvedStyles 
       heading: defaultHeading,
       body: defaultBody,
     },
+    pageBackground: kitStyles.pageBackground,
   };
 }
 
@@ -586,7 +595,13 @@ function buildContainerStyle(settings: Record<string, unknown>, resolvedStyles?:
   // Readable text color on this element: only emit when there is an actual
   // background, so descendants that don't set their own color inherit it.
   const effBg = getEffectiveBackgroundColor(settings, resolvedStyles);
-  const textColor = contrastTextColor(effBg);
+  // An explicitly chosen "Text Color" (Section/Container typography tab) is
+  // authoritative — templates use it to force light text over dark images
+  // where the background darkness cannot be computed from the color alone.
+  const explicitText = resolvedStyles
+    ? resolveSetting(settings, 'text_color', resolvedStyles) || resolveSetting(settings, '_text_color', resolvedStyles)
+    : (settings.text_color as string) || (settings._text_color as string) || '';
+  const textColor = explicitText || contrastTextColor(effBg);
   if (textColor) parts.push(`color:${textColor}`);
 
   // Padding
@@ -2403,7 +2418,7 @@ ${googleFontsLink}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js" defer></script>
 <style>
   *, *::before, *::after { box-sizing: border-box; }
-  body { margin: 0; padding: 0; font-family: ${bodyFont}, 'Roboto', sans-serif; line-height: 1.5; color: ${resolvedStyles.colors.text || '#333333'}; background: #fff; }
+  body { margin: 0; padding: 0; font-family: ${bodyFont}, 'Roboto', sans-serif; line-height: 1.5; color: ${resolvedStyles.colors.text || '#333333'}; background: ${resolvedStyles.pageBackground || '#fff'}; }
   a { box-shadow: none; text-decoration: none; }
   img { height: auto; max-width: 100%; border: none; border-radius: 0; box-shadow: none; }
   hr { margin: 0; background-color: transparent; }
@@ -2785,6 +2800,8 @@ ${googleFontsLink}
   .e-con-column { flex-direction: column; }
   .e-con > .elementor-widget { width: auto; }
   .e-con > .elementor-widget:not(:last-child) { margin-bottom: 0; }
+  .e-con > .elementor-background-overlay, .e-con > .elementor-background-video-container { z-index: 0; }
+  .e-con > .e-con-inner, .e-con > .elementor-widget, .e-con > .e-con { position: relative; z-index: 1; }
 
   /* --- Responsive overrides (from *_tablet / *_mobile / *_widescreen settings) --- */
   ${collectResponsiveCss(elements as unknown as ResponsiveNode[])}

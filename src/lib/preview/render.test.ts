@@ -1505,6 +1505,71 @@ describe('renderWidget coverage', () => {
     expect(html).toContain('background:#0A0903');
     expect(html).toContain('color:#ffffff');
   });
+
+  it('keeps container content above the background image overlay', () => {
+    const tree = [{
+      id: 'econ-bg',
+      elType: 'container' as const,
+      settings: {
+        flex_direction: 'row',
+        background_background: 'classic',
+        background_image: { url: 'https://example.com/dark-bg.jpg', id: 1 },
+      },
+      elements: [
+        { id: 'txt', elType: 'widget', widgetType: 'heading', settings: { heading: 'Hero Text' } },
+      ],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    // The opaque background image overlay must not paint over the container's
+    // content: content children get a stacking context above the overlay,
+    // mirroring the `.elementor-section > .elementor-container` z-index rule.
+    expect(html).toContain('.e-con > .elementor-background-overlay, .e-con > .elementor-background-video-container { z-index: 0; }');
+    expect(html).toContain('.e-con > .e-con-inner, .e-con > .elementor-widget, .e-con > .e-con { position: relative; z-index: 1; }');
+    expect(html).toContain('<div class="e-con-inner">');
+  });
+
+  it('honors an explicit text_color on a section with a dark background image', () => {
+    const tree = [{
+      id: 'explicit-text',
+      elType: 'section' as const,
+      settings: {
+        background_background: 'classic',
+        background_image: { url: 'https://example.com/dark.jpg', id: 1 },
+        text_color: '#ffffff',
+      },
+      elements: [],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    // No solid color exists to compute luminance from, so the template's own
+    // text color must be emitted to keep the text readable over the image.
+    expect(html).toContain('color:#ffffff');
+  });
+
+  it('applies the kit page background color to the body for dark themes', () => {
+    const tree = [{
+      id: 'body-bg',
+      elType: 'section' as const,
+      settings: {},
+      elements: [],
+    }] as any;
+    const html = renderElementorToHtml(tree, {
+      globalKitPageSettings: {
+        system_colors: [
+          { _id: 'primary', title: 'Primary', color: '#FFFFFF' },
+          { _id: 'text', title: 'Text', color: '#FFFFFF' },
+        ],
+        custom_colors: [
+          { _id: '93c6822', title: 'Page Background', color: '#110A1F' },
+        ],
+        body_background_background: 'classic',
+        __globals__: { body_background_color: 'globals/colors?id=93c6822' },
+      },
+    });
+
+    expect(html).toContain('background: #110A1F');
+  });
 });
 
 describe('responsive settings', () => {
