@@ -92,13 +92,6 @@ const ELEMENTOR_DEFAULT_COLORS = {
   accent: '#61CE70',
 };
 
-const ELEMENTOR_DEFAULT_TYPOGRAPHY = {
-  primary: { fontFamily: 'Roboto', fontWeight: '600' },
-  secondary: { fontFamily: 'Roboto Slab', fontWeight: '400' },
-  text: { fontFamily: 'Roboto', fontWeight: '400' },
-  accent: { fontFamily: 'Roboto', fontWeight: '500' },
-};
-
 /**
  * Extract global kit styles from Elementor template settings.
  * Templates may embed their own global styles in settings or page settings.
@@ -360,11 +353,6 @@ const IMG_FALLBACK = 'data:image/svg+xml;utf8,' + encodeURIComponent(
 
 function imgFallbackAttr(): string {
   return ` onerror="this.onerror=null;this.src='${IMG_FALLBACK}';"`;
-}
-
-function getSetting<T>(settings: Record<string, unknown>, key: string, defaultValue: T): T {
-  const value = settings[key];
-  return (value !== undefined ? value : defaultValue) as T;
 }
 
 /**
@@ -751,7 +739,7 @@ function renderWidgetContent(node: ElementorNode, resolvedStyles: ResolvedStyles
     case 'video': return renderVideo(settings);
     case 'elementskit-video': return renderElementsKitVideo(settings);
     case 'image-carousel': return renderImageCarousel(settings);
-    case 'social-icons': return renderSocialIcons(settings, resolvedStyles);
+    case 'social-icons': return renderSocialIcons(settings);
     case 'progress': return renderProgress(settings, resolvedStyles);
     case 'accordion':
     case 'elementskit-accordion': return renderAccordion(settings);
@@ -1106,7 +1094,7 @@ function renderImageCarousel(settings: Record<string, unknown>): string {
   </div>`;
 }
 
-function renderSocialIcons(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+function renderSocialIcons(settings: Record<string, unknown>): string {
   const icons = (settings.social_icon_list as Array<{ social?: string; icon?: { value?: string }; link?: { url?: string }; _id?: string }>) || [];
   const items = icons.map(item => {
     const social = item.social || 'custom';
@@ -1194,7 +1182,7 @@ function renderEKitNavMenu(settings: Record<string, unknown>, resolvedStyles: Re
   // The template stores a WP menu reference by name; render the kit's page
   // structure as a sensible placeholder nav.
   const menuItems = ['Home', 'Services', 'Portfolios', 'About', 'Pricing', 'Contact'];
-  const links = menuItems.map((label, i) =>
+  const links = menuItems.map(label =>
     `<a href="#" class="ekit-nav-menu-item" style="color:${textColor};text-decoration:none;font-weight:500;font-size:15px;padding:0 16px;transition:color 0.2s;" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${textColor}'">${esc(label)}</a>`
   ).join('');
   const logoHtml = logoUrl
@@ -2355,7 +2343,6 @@ export function renderElementorToHtml(
 
   const primary = resolvedStyles.colors.primary || brandTokens?.colors?.primary || '#3B82F6';
   const secondary = resolvedStyles.colors.secondary || brandTokens?.colors?.secondary || '#1e40af';
-  const accent = resolvedStyles.colors.accent || brandTokens?.colors?.accent || '#06b6d4';
   const headingFont = resolvedStyles.defaultFonts.heading || brandTokens?.typography?.headingFont || 'system-ui, sans-serif';
   const bodyFont = resolvedStyles.defaultFonts.body || brandTokens?.typography?.bodyFont || 'system-ui, sans-serif';
 
