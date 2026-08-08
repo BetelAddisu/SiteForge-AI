@@ -7,10 +7,13 @@
  * column widths, section backgrounds/overlays, and shape dividers.
  */
 
+import { collectResponsiveCss, type ResponsiveNode } from './responsive';
+
 export interface ElementorNode {
   id: string;
   elType: 'section' | 'column' | 'container' | 'widget';
   widgetType?: string;
+  isInner?: boolean;
   settings?: Record<string, unknown>;
   elements?: ElementorNode[];
 }
@@ -37,6 +40,10 @@ export interface ElementorKitStyles {
     typography_font_family?: string;
     typography_font_size?: { size?: number; unit?: string };
     typography_font_weight?: string;
+    typography_line_height?: { size?: number; unit?: string };
+    typography_letter_spacing?: { size?: number; unit?: string };
+    typography_text_transform?: string;
+    typography_font_style?: string;
   }>;
   // Custom typography added by template author
   customTypography: Array<{
@@ -44,7 +51,12 @@ export interface ElementorKitStyles {
     title: string;
     typography_typography?: string;
     typography_font_family?: string;
+    typography_font_size?: { size?: number; unit?: string };
     typography_font_weight?: string;
+    typography_line_height?: { size?: number; unit?: string };
+    typography_letter_spacing?: { size?: number; unit?: string };
+    typography_text_transform?: string;
+    typography_font_style?: string;
   }>;
   // Default generic font family
   defaultGenericFonts?: string;
@@ -53,9 +65,19 @@ export interface ElementorKitStyles {
 /**
  * Resolved global values for CSS generation
  */
+export interface GlobalTypography {
+  fontFamily?: string;
+  fontSize?: string;
+  fontWeight?: string;
+  lineHeight?: string;
+  letterSpacing?: string;
+  textTransform?: string;
+  fontStyle?: string;
+}
+
 export interface ResolvedStyles {
   colors: Record<string, string>;
-  typography: Record<string, { fontFamily?: string; fontSize?: string; fontWeight?: string }>;
+  typography: Record<string, GlobalTypography>;
   defaultFonts: {
     heading: string;
     body: string;
@@ -244,7 +266,7 @@ export function resolveGlobalColor(ref: unknown, kitStyles: ResolvedStyles): str
 /**
  * Parse a global typography reference like "globals/typography?id=primary" and return font info.
  */
-export function resolveGlobalTypography(ref: unknown, kitStyles: ResolvedStyles): { fontFamily?: string; fontWeight?: string } | null {
+export function resolveGlobalTypography(ref: unknown, kitStyles: ResolvedStyles): GlobalTypography | null {
   if (typeof ref !== 'string') return null;
   
   // Match "globals/typography?id=xxx" pattern
@@ -262,8 +284,31 @@ export function resolveGlobalTypography(ref: unknown, kitStyles: ResolvedStyles)
  */
 export function resolveKitStyles(kitStyles: ElementorKitStyles): ResolvedStyles {
   const colors: Record<string, string> = {};
-  const typography: Record<string, { fontFamily?: string; fontSize?: string; fontWeight?: string }> = {};
-  
+  const typography: Record<string, GlobalTypography> = {};
+
+  const dim = (v: unknown): string | undefined => {
+    if (v === undefined || v === null || v === '') return undefined;
+    if (typeof v === 'object') {
+      const o = v as { size?: unknown; unit?: unknown };
+      if (o.size === undefined || o.size === null || o.size === '') return undefined;
+      const n = parseFloat(String(o.size));
+      if (Number.isNaN(n)) return undefined;
+      return `${n}${(o.unit as string) || 'px'}`;
+    }
+    const s = String(v).trim();
+    return s === '' ? undefined : s;
+  };
+
+  const toTypo = (t: ElementorKitStyles['systemTypography'][number]): GlobalTypography => ({
+    fontFamily: t.typography_font_family,
+    fontSize: dim(t.typography_font_size),
+    fontWeight: (t.typography_font_weight as string) || '400',
+    lineHeight: dim(t.typography_line_height),
+    letterSpacing: dim(t.typography_letter_spacing),
+    textTransform: t.typography_text_transform,
+    fontStyle: t.typography_font_style,
+  });
+
   // Add system colors
   kitStyles.systemColors.forEach(c => {
     colors[c._id] = c.color;
@@ -276,18 +321,12 @@ export function resolveKitStyles(kitStyles: ElementorKitStyles): ResolvedStyles 
   
   // Add system typography
   kitStyles.systemTypography.forEach(t => {
-    typography[t._id] = {
-      fontFamily: t.typography_font_family,
-      fontWeight: t.typography_font_weight as string || '400',
-    };
+    typography[t._id] = toTypo(t);
   });
   
   // Add custom typography
   kitStyles.customTypography.forEach(t => {
-    typography[t._id] = {
-      fontFamily: t.typography_font_family,
-      fontWeight: t.typography_font_weight as string || '400',
-    };
+    typography[t._id] = toTypo(t);
   });
   
   // Default fonts
@@ -600,45 +639,83 @@ function buildContainerStyle(settings: Record<string, unknown>, resolvedStyles?:
   return parts.join(';');
 }
 
-function buildTypoStyle(settings: Record<string, unknown>): string {
-  const parts: string[] = [];
-  const ff = settings.typography_font_family as string;
-  if (ff) parts.push(`font-family:${ff}`);
-  const fs = dimVal(settings.typography_font_size);
-  if (fs) parts.push(`font-size:${fs}`);
-  const fw = settings.typography_font_weight as string;
-  if (fw) parts.push(`font-weight:${fw}`);
-  const lh = dimVal(settings.typography_line_height);
-  if (lh) parts.push(`line-height:${lh}`);
-  const ls = dimVal(settings.typography_letter_spacing);
-  if (ls) parts.push(`letter-spacing:${ls}`);
+function buildTypoStyle(settings: Record<string, unknown>, resolvedStyles?: ResolvedStyles): string {
+  // Start from the global typography the element references (if any), then let
+  // per-field local settings override it. Elementor stores the group ref under
+  // "__globals__[typography_typography]" like "globals/typography?id=primary".
+  const out: Record<string, string> = {};
+  const set = (k: string, v: unknown): void => {
+    if (v !== undefined && v !== null && v !== '') out[k] = String(v);
+  };
+  if (resolvedStyles) {
+    const globals = settings.__globals__ as Record<string, string> | undefined;
+    const ref = globals?.['typography_typography'];
+    if (typeof ref === 'string' && ref.startsWith('globals/typography')) {
+      const typo = resolveGlobalTypography(ref, resolvedStyles);
+      if (typo) {
+        set('font-family', typo.fontFamily);
+        set('font-size', typo.fontSize);
+        set('font-weight', typo.fontWeight);
+        set('line-height', typo.lineHeight);
+        set('letter-spacing', typo.letterSpacing);
+        if (typo.textTransform && typo.textTransform !== 'none') set('text-transform', typo.textTransform);
+        set('font-style', typo.fontStyle);
+      }
+    }
+  }
+  set('font-family', settings.typography_font_family);
+  set('font-size', dimVal(settings.typography_font_size));
+  set('font-weight', settings.typography_font_weight);
+  set('line-height', dimVal(settings.typography_line_height));
+  set('letter-spacing', dimVal(settings.typography_letter_spacing));
   const tt = settings.typography_text_transform as string;
-  if (tt && tt !== 'none') parts.push(`text-transform:${tt}`);
-  const fsStyle = settings.typography_font_style as string;
-  if (fsStyle) parts.push(`font-style:${fsStyle}`);
-  return parts.join(';');
+  if (tt && tt !== 'none') set('text-transform', tt);
+  set('font-style', settings.typography_font_style);
+  return Object.entries(out).map(([k, v]) => `${k}:${v}`).join(';');
 }
 
 // Like buildTypoStyle but for prefixed typography keys (e.g. the Slides
 // widget's heading_typography_* / description_typography_* controls).
-function buildPrefixedTypoStyle(settings: Record<string, unknown>, prefix: string): string {
-  const parts: string[] = [];
+function buildPrefixedTypoStyle(settings: Record<string, unknown>, prefix: string, resolvedStyles?: ResolvedStyles): string {
+  const out: Record<string, string> = {};
+  const set = (k: string, v: unknown): void => {
+    if (v !== undefined && v !== null && v !== '') out[k] = String(v);
+  };
+  if (resolvedStyles) {
+    const globals = settings.__globals__ as Record<string, string> | undefined;
+    const ref = globals?.[`${prefix}_typography`];
+    if (typeof ref === 'string' && ref.startsWith('globals/typography')) {
+      const typo = resolveGlobalTypography(ref, resolvedStyles);
+      if (typo) {
+        set('font-family', typo.fontFamily);
+        set('font-size', typo.fontSize);
+        set('font-weight', typo.fontWeight);
+        set('line-height', typo.lineHeight);
+        set('letter-spacing', typo.letterSpacing);
+        if (typo.textTransform && typo.textTransform !== 'none') set('text-transform', typo.textTransform);
+        set('font-style', typo.fontStyle);
+      }
+    }
+  }
   const pick = (key: string) => settings[`${prefix}_${key}`];
-  const ff = pick('font_family') as string;
-  if (ff) parts.push(`font-family:${ff}`);
-  const fs = dimVal(pick('font_size'));
-  if (fs) parts.push(`font-size:${fs}`);
-  const fw = pick('font_weight') as string;
-  if (fw) parts.push(`font-weight:${fw}`);
-  const lh = dimVal(pick('line_height'));
-  if (lh) parts.push(`line-height:${lh}`);
-  const ls = dimVal(pick('letter_spacing'));
-  if (ls) parts.push(`letter-spacing:${ls}`);
+  set('font-family', pick('font_family'));
+  set('font-size', dimVal(pick('font_size')));
+  set('font-weight', pick('font_weight'));
+  set('line-height', dimVal(pick('line_height')));
+  set('letter-spacing', dimVal(pick('letter_spacing')));
   const tt = pick('text_transform') as string;
-  if (tt && tt !== 'none') parts.push(`text-transform:${tt}`);
-  const fsStyle = pick('font_style') as string;
-  if (fsStyle) parts.push(`font-style:${fsStyle}`);
-  return parts.join(';');
+  if (tt && tt !== 'none') set('text-transform', tt);
+  set('font-style', pick('font_style'));
+  return Object.entries(out).map(([k, v]) => `${k}:${v}`).join(';');
+}
+
+/** Elementor's `hide_on` array -> `elementor-hidden-{device}` classes. */
+function responsiveHideClasses(settings: Record<string, unknown>): string[] {
+  const hideOn = settings.hide_on as string[] | undefined;
+  if (!Array.isArray(hideOn)) return [];
+  return hideOn
+    .filter(h => h === 'mobile' || h === 'tablet' || h === 'desktop' || h === 'widescreen')
+    .map(h => `elementor-hidden-${h}`);
 }
 
 function buildHoverContainerStyle(settings: Record<string, unknown>): string {
@@ -661,7 +738,7 @@ function renderWidgetContent(node: ElementorNode, resolvedStyles: ResolvedStyles
   const settings = node.settings || {};
   switch (node.widgetType) {
     case 'heading': return renderHeading(settings, resolvedStyles);
-    case 'text-editor': return renderTextEditor(settings);
+    case 'text-editor': return renderTextEditor(settings, resolvedStyles);
     case 'image': return renderImage(settings);
     case 'button': return renderButton(settings, resolvedStyles);
     case 'icon': return renderIcon(settings);
@@ -734,16 +811,16 @@ function renderHeading(settings: Record<string, unknown>, resolvedStyles: Resolv
   // Only emit an explicit color when the user actually set one. Otherwise let
   // the element inherit from its section/container so dark backgrounds stay readable.
   const titleColor = resolveSetting(settings, 'title_color', resolvedStyles);
-  const typoStyle = buildTypoStyle(settings);
+  const typoStyle = buildTypoStyle(settings, resolvedStyles);
   const colorStyle = titleColor ? `color:${titleColor}` : '';
   const sizeClass = settings.size ? ` elementor-size-${settings.size}` : ' elementor-size-default';
   return `<${tag} class="elementor-heading-title${sizeClass}" style="text-align:${align};${colorStyle};${typoStyle}">${esc(text)}</${tag}>`;
 }
 
-function renderTextEditor(settings: Record<string, unknown>): string {
+function renderTextEditor(settings: Record<string, unknown>, resolvedStyles?: ResolvedStyles): string {
   const html = (settings.editor as string) || (settings.wysiwyg as string) || '';
   const align = (settings.align as string) || 'left';
-  const typoStyle = buildTypoStyle(settings);
+  const typoStyle = buildTypoStyle(settings, resolvedStyles);
   return `<div class="elementor-text-editor elementor-clearfix" style="text-align:${align};${typoStyle}">${html}</div>`;
 }
 
@@ -787,7 +864,7 @@ function renderButton(settings: Record<string, unknown>, resolvedStyles: Resolve
   const hoverColor = settings.hover_color as string || '';
   const btnClasses = ['elementor-button', `elementor-size-${size}`];
   if (settings.button_type) btnClasses.push(`elementor-button-${settings.button_type}`);
-  const typoStyle = buildTypoStyle(settings);
+  const typoStyle = buildTypoStyle(settings, resolvedStyles);
   const radius = dimStr(settings.border_radius) || (settings.button_border_radius ? dimStr(settings.button_border_radius) : '');
   let btnStyle = '';
   if (radius) btnStyle += `border-radius:${radius};`;
@@ -846,7 +923,7 @@ function renderCounter(settings: Record<string, unknown>, resolvedStyles: Resolv
   // Only emit explicit colors; otherwise inherit so dark sections stay readable.
   const numberColor = resolveSetting(settings, 'number_color', resolvedStyles);
   const titleColor = resolveSetting(settings, 'title_color', resolvedStyles);
-  const numTypo = buildTypoStyle(settings);
+  const numTypo = buildTypoStyle(settings, resolvedStyles);
   return `<div class="elementor-counter">
     <div class="elementor-counter-number-wrapper">
       <span class="elementor-counter-number-prefix">${esc(prefix)}</span>
@@ -866,7 +943,7 @@ function renderImageBox(settings: Record<string, unknown>, resolvedStyles: Resol
   const position = (settings.image_position as string) || 'top';
   const titleColor = resolveSetting(settings, 'title_color', resolvedStyles);
   const descColor = resolveSetting(settings, 'description_color', resolvedStyles);
-  const titleTypo = buildTypoStyle(settings);
+  const titleTypo = buildTypoStyle(settings, resolvedStyles);
   // image_size controls the image width as a % of the box (Elementor default 100%).
   const imageSize = settings.image_size as { size?: number; unit?: string } | undefined;
   const imgWidth = imageSize?.size != null && imageSize.size > 0 ? imageSize.size : 100;
@@ -902,7 +979,7 @@ function renderIconBox(settings: Record<string, unknown>, resolvedStyles: Resolv
   const position = (settings.icon_position as string) || 'top';
   const titleColor = resolveSetting(settings, 'title_color', resolvedStyles);
   const descColor = resolveSetting(settings, 'description_color', resolvedStyles);
-  const titleTypo = buildTypoStyle(settings);
+  const titleTypo = buildTypoStyle(settings, resolvedStyles);
   // Resolve the per-widget primary color (may be a __globals__ ref) for the icon badge
   const primaryColor = resolveSetting(settings, 'primary_color', resolvedStyles)
     || (settings.primary_color as string)
@@ -997,7 +1074,7 @@ function renderElementsKitVideo(settings: Record<string, unknown>): string {
 function renderImageCarousel(settings: Record<string, unknown>): string {
   const images = (settings.carousel as Array<{ url?: string; alt?: string; _id?: string }>) || [];
   const slides = (settings.slides as Array<{ image?: { url?: string; alt?: string }; _id?: string }>) || [];
-  let carouselImages = images.length > 0 ? images : slides.map(s => ({ ...(s.image || { url: '', alt: '' }), _id: s._id }));
+  const carouselImages = images.length > 0 ? images : slides.map(s => ({ ...(s.image || { url: '', alt: '' }), _id: s._id }));
   if (carouselImages.length === 0) return `<div class="elementor-swiper"><div class="elementor-image-carousel-wrapper elementor-main-swiper" style="padding:40px;text-align:center;color:#999;">[Image Carousel]</div></div>`;
   // slides_to_show governs how many images fit side by side. Single-show
   // carousels (e.g. fade) get full-width slides so the images stay large.
@@ -1188,7 +1265,7 @@ function renderElementsKitHeading(settings: Record<string, unknown>, resolvedSty
     separator = `<div class="ekit_heading_separetor_wraper ekit_heading_${esc(sepStyle)}"><div class="${esc(sepStyle)}">${inner}</div></div>`;
   }
 
-  const titleHtml = title ? `<${titleTag} class="ekit-heading--title elementskit-section-title" style="color:${titleColor};${buildTypoStyle(settings)}">${highlightTitle}</${titleTag}>` : '';
+  const titleHtml = title ? `<${titleTag} class="ekit-heading--title elementskit-section-title" style="color:${titleColor};${buildTypoStyle(settings, resolvedStyles)}">${highlightTitle}</${titleTag}>` : '';
   const titleWithLink = linkUrl ? `<a href="${esc(linkUrl)}" style="text-decoration:none;color:inherit;">${titleHtml}</a>` : titleHtml;
   const subtitleHtml = subtitle && subtitleShow
     ? `<${subtitleTag} class="elementskit-section-subtitle" style="color:${subtitleColor};">${esc(subtitle)}</${subtitleTag}>`
@@ -1715,7 +1792,7 @@ function renderCallToAction(settings: Record<string, unknown>, resolvedStyles: R
   const btnText = (settings.button_text as string) || 'Learn More';
   const btnLink = ((settings.link as { url?: string })?.url) || '#';
   const bgColor = resolveColor(settings.background_color, resolvedStyles, '#3B82F6');
-  const titleTypo = buildTypoStyle(settings);
+  const titleTypo = buildTypoStyle(settings, resolvedStyles);
   const hoverAttr = settings.background_hover_color ? ` data-sf-hover-bg="${settings.background_hover_color}" data-sf-normal-bg="${bgColor}" onmouseover="if(this.dataset.sfHoverBg)this.style.background=this.dataset.sfHoverBg" onmouseout="if(this.dataset.sfNormalBg)this.style.background=this.dataset.sfNormalBg"` : '';
   return `<div class="elementor-cta" style="background-color:${bgColor};border-radius:8px;padding:40px;text-align:center;color:#fff;"${hoverAttr}>
     <h2 class="elementor-cta__title" style="margin:0 0 12px;${titleTypo}">${esc(title)}</h2>
@@ -1772,8 +1849,8 @@ function renderSlides(settings: Record<string, unknown>, resolvedStyles: Resolve
   const slidesPadding = dimStr(settings.slides_padding);
   const headingColor = (settings.heading_color as string) || '';
   const descColor = (settings.description_color as string) || '';
-  const headingTypo = buildPrefixedTypoStyle(settings, 'heading_typography');
-  const descTypo = buildPrefixedTypoStyle(settings, 'description_typography');
+  const headingTypo = buildPrefixedTypoStyle(settings, 'heading_typography', resolvedStyles);
+  const descTypo = buildPrefixedTypoStyle(settings, 'description_typography', resolvedStyles);
   const buttonSize = (settings.button_size as string) || 'sm';
   const titleTag = (settings.slides_title_tag as string) || 'div';
   const descTag = (settings.slides_description_tag as string) || 'div';
@@ -2135,7 +2212,9 @@ function renderSection(node: ElementorNode, resolvedStyles: ResolvedStyles, inCo
   const classes: string[] = ['elementor-element', `elementor-element-${id}`, 'elementor-section'];
   // A section is INNER only when it lives inside a column's widget-wrap.
   // Top-level sections contain columns too, so content can't tell them apart.
-  classes.push(inColumn ? 'elementor-inner-section' : 'elementor-top-section');
+  // Honor the data model's isInner flag when present (it is authoritative).
+  const isInner = typeof node.isInner === 'boolean' ? node.isInner : inColumn;
+  classes.push(isInner ? 'elementor-inner-section' : 'elementor-top-section');
   const layout = (settings.layout as string) || 'boxed';
   if (layout === 'full_width') classes.push('elementor-section-full_width');
   else classes.push('elementor-section-boxed');
@@ -2145,6 +2224,7 @@ function renderSection(node: ElementorNode, resolvedStyles: ResolvedStyles, inCo
   const gap = (settings.gap as string) || 'default';
   classes.push(`elementor-column-gap-${gap}`);
   if (settings.css_classes) classes.push(String(settings.css_classes));
+  classes.push(...responsiveHideClasses(settings));
   const customId = settings._element_id ? ` id="${esc(String(settings._element_id))}"` : '';
   const htmlTag = (settings.html_tag as string) || 'section';
   const bgOverlay = renderBackgroundOverlay(settings, resolvedStyles);
@@ -2181,9 +2261,10 @@ function renderColumn(node: ElementorNode, resolvedStyles: ResolvedStyles): stri
   const id = node.id || generateId('col');
   const size = getColumnSize(settings);
   const classes: string[] = ['elementor-element', `elementor-element-${id}`, 'elementor-column', `elementor-col-${size}`];
-  const isInner = node.elements?.some(e => e.elType === 'column') || false;
+  const isInner = typeof node.isInner === 'boolean' ? node.isInner : node.elements?.some(e => e.elType === 'column') || false;
   classes.push(isInner ? 'elementor-inner-column' : 'elementor-top-column');
   if (settings.css_classes) classes.push(String(settings.css_classes));
+  classes.push(...responsiveHideClasses(settings));
   const customId = settings._element_id ? ` id="${esc(String(settings._element_id))}"` : '';
   const children = node.elements || [];
   const hasChildren = children.length > 0;
@@ -2199,13 +2280,16 @@ function renderContainer(node: ElementorNode, resolvedStyles: ResolvedStyles): s
   const settings = node.settings || {};
   const id = node.id || generateId('con');
   const classes: string[] = ['elementor-element', `elementor-element-${id}`, 'e-con'];
-  if ((settings.content_width as string) === 'full') classes.push('e-con-full');
-  else classes.push('e-con-boxed');
+  const isBoxed = (settings.content_width as string) !== 'full';
+  if (isBoxed) classes.push('e-con-boxed');
+  else classes.push('e-con-full');
+  if (node.isInner) classes.push('e-child');
   const flexDir = (settings.flex_direction as string) || 'row';
   classes.push(`e-con-${flexDir}`);
   if (settings.css_classes) classes.push(String(settings.css_classes));
   if (settings._css_classes) classes.push(String(settings._css_classes));
   if (settings.content_position) classes.push(`e-con-${settings.content_position}`);
+  classes.push(...responsiveHideClasses(settings));
   const customId = settings._element_id ? ` id="${esc(String(settings._element_id))}"` : '';
   const children = node.elements || [];
   // Core fix: containers previously rendered with NO background/sizing styles.
@@ -2222,9 +2306,10 @@ function renderContainer(node: ElementorNode, resolvedStyles: ResolvedStyles): s
   }
   const conStyle = conStyleParts.join(';');
   const bgOverlay = renderBackgroundOverlay(settings, resolvedStyles);
+  const childrenHtml = children.map(c => renderNode(c, resolvedStyles, false)).join('\n');
+  const inner = isBoxed ? `\n  <div class="e-con-inner">\n  ${childrenHtml}\n  </div>` : `\n  ${childrenHtml}`;
   return `<div class="${classes.join(' ')}" data-id="${id}" data-element_type="container"${customId}${conStyle ? ` style="${conStyle}"` : ''}>
-  ${bgOverlay}
-  ${children.map(c => renderNode(c, resolvedStyles, false)).join('\n')}
+  ${bgOverlay}${inner}
 </div>`;
 }
 
@@ -2237,11 +2322,7 @@ function renderWidget(node: ElementorNode, resolvedStyles: ResolvedStyles): stri
   const align = settings.align as string | undefined;
   if (align && align !== 'default') classes.push(`elementor-align-${align}`);
   const customId = settings._element_id ? ` id="${esc(String(settings._element_id))}"` : '';
-  // Responsive hide
-  const hideOn = settings.hide_on as string[] | undefined;
-  if (Array.isArray(hideOn)) {
-    hideOn.forEach(h => classes.push(`elementor-hidden-${h}`));
-  }
+  classes.push(...responsiveHideClasses(settings));
   const widgetStyle = buildContainerStyle(settings, resolvedStyles);
   const hoverStyle = buildHoverContainerStyle(settings);
   const hoverAttr = hoverStyle ? ` onmouseover="this.style.cssText=this.dataset.sfNormal+';'+'${hoverStyle}'" onmouseout="this.style.cssText=this.dataset.sfNormal"` : '';
@@ -2296,6 +2377,34 @@ export function renderElementorToHtml(
   </div>
 </div>` : `<div class="elementor elementor-page"><div class="elementor-section-wrap"><div style="padding:80px 24px;text-align:center;color:#666;font-size:1rem;">No content to preview yet.</div></div></div>`;
 
+  // CSS custom properties Elementor exposes on :root for the global kit.
+  const rootVars: string[] = [];
+  for (const [id, color] of Object.entries(resolvedStyles.colors)) {
+    if (!rootVars.some(v => v.startsWith(`--e-global-color-${id}:`))) {
+      rootVars.push(`--e-global-color-${id}: ${color};`);
+    }
+  }
+  const typoVar = (id: string, key: string, value?: string, fallback?: string) => {
+    if (value) {
+      rootVars.push(`--e-global-typography-${id}-${key}: ${value};`);
+    } else if (fallback && !rootVars.some(v => v.startsWith(`--e-global-typography-${id}-${key}:`))) {
+      rootVars.push(`--e-global-typography-${id}-${key}: ${fallback};`);
+    }
+  };
+  for (const [id, t] of Object.entries(resolvedStyles.typography)) {
+    typoVar(id, 'font-family', t.fontFamily);
+    typoVar(id, 'font-size', t.fontSize);
+    typoVar(id, 'font-weight', t.fontWeight);
+    typoVar(id, 'line-height', t.lineHeight);
+    typoVar(id, 'letter-spacing', t.letterSpacing);
+    typoVar(id, 'text-transform', t.textTransform);
+    typoVar(id, 'font-style', t.fontStyle);
+  }
+  // Guarantee the system typography ids always exist as CSS vars.
+  typoVar('primary', 'font-family', undefined, 'Roboto');
+  typoVar('secondary', 'font-family', undefined, 'Roboto Slab');
+  typoVar('text', 'font-family', undefined, 'Roboto');
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -2314,13 +2423,7 @@ ${googleFontsLink}
   embed, iframe, object, video { max-width: 100%; width: 100%; margin: 0; line-height: 1; border: none; }
 
   :root {
-    --e-global-color-primary: ${primary};
-    --e-global-color-secondary: ${secondary};
-    --e-global-color-text: ${resolvedStyles.colors.text || '#7A7A7A'};
-    --e-global-color-accent: ${accent};
-    --e-global-typography-primary-font-family: ${resolvedStyles.typography.primary?.fontFamily || 'Roboto'};
-    --e-global-typography-secondary-font-family: ${resolvedStyles.typography.secondary?.fontFamily || 'Roboto Slab'};
-    --e-global-typography-text-font-family: ${resolvedStyles.typography.text?.fontFamily || 'Roboto'};
+    ${rootVars.join('\n    ')}
   }
 
   .elementor-section { position: relative; }
@@ -2688,12 +2791,16 @@ ${googleFontsLink}
   }
 
   .e-con { display: flex; flex-direction: row; flex-wrap: wrap; position: relative; min-width: 0; min-height: 0; gap: var(--e-con-gap, 20px); }
-  .e-con-boxed { max-width: 1140px; margin: 0 auto; width: 100%; }
+  .e-con-boxed { width: 100%; }
+  .e-con-boxed > .e-con-inner { max-width: 1140px; width: 100%; margin: 0 auto; flex-wrap: wrap; }
   .e-con-full { width: 100%; }
   .e-con-row { flex-direction: row; }
   .e-con-column { flex-direction: column; }
   .e-con > .elementor-widget { width: auto; }
   .e-con > .elementor-widget:not(:last-child) { margin-bottom: 0; }
+
+  /* --- Responsive overrides (from *_tablet / *_mobile / *_widescreen settings) --- */
+  ${collectResponsiveCss(elements as unknown as ResponsiveNode[])}
 </style>
 </head>
 <body>

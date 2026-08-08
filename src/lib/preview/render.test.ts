@@ -1506,3 +1506,187 @@ describe('renderWidget coverage', () => {
     expect(html).toContain('color:#ffffff');
   });
 });
+
+describe('responsive settings', () => {
+  it('emits tablet padding as a media-query override for sections', () => {
+    const tree = [{
+      id: 'resp-sec',
+      elType: 'section' as const,
+      settings: {
+        padding: { unit: 'px', top: '80', right: '0', bottom: '80', left: '0' },
+        padding_tablet: { unit: 'px', top: '40', right: '16', bottom: '40', left: '16' },
+      },
+      elements: [],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toContain('@media (max-width: 1024px) { .elementor-element-resp-sec { padding:40px 16px 40px 16px; } }');
+  });
+
+  it('overrides column widths on tablet/mobile with !important', () => {
+    const tree = [{
+      id: 'resp-col',
+      elType: 'column' as const,
+      settings: { _inline_size: 50, _inline_size_tablet: 80 },
+      elements: [],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toContain('@media (max-width: 1024px) { .elementor-element-resp-col { width:80% !important; } }');
+  });
+
+  it('applies mobile text alignment to widgets', () => {
+    const tree = [{
+      id: 'resp-widget',
+      elType: 'widget' as const,
+      widgetType: 'heading',
+      settings: { heading: 'Hi', align: 'left', align_mobile: 'center' },
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toContain('@media (max-width: 767px) { .elementor-element-resp-widget { text-align:center; } }');
+  });
+
+  it('maps hide_on to elementor-hidden classes on sections and containers', () => {
+    const tree = [{
+      id: 'hide-sec',
+      elType: 'section' as const,
+      settings: { hide_on: ['tablet', 'mobile'] },
+      elements: [{
+        id: 'hide-con',
+        elType: 'container' as const,
+        settings: { hide_on: ['desktop'] },
+        elements: [],
+      }],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toMatch(/elementor-element-hide-sec[^>]*elementor-hidden-tablet/);
+    expect(html).toMatch(/elementor-element-hide-sec[^>]*elementor-hidden-mobile/);
+    expect(html).toMatch(/elementor-element-hide-con[^>]*elementor-hidden-desktop/);
+  });
+});
+
+describe('global typography resolution', () => {
+  const TYPO_KIT = {
+    custom_typography: [{
+      _id: 'heading',
+      title: 'Heading',
+      typography_font_family: 'Prata',
+      typography_font_size: { unit: 'rem', size: '2.5' },
+      typography_font_weight: '600',
+      typography_line_height: { unit: 'em', size: '1.2' },
+      typography_text_transform: 'uppercase',
+    }],
+  };
+
+  it('applies the full global typography to a widget that references it', () => {
+    const tree = [{
+      id: 'typo-widget',
+      elType: 'widget' as const,
+      widgetType: 'heading',
+      settings: {
+        heading: 'Hello',
+        __globals__: { typography_typography: 'globals/typography?id=heading' },
+      },
+    }] as any;
+    const html = renderElementorToHtml(tree, { globalKitPageSettings: TYPO_KIT });
+
+    expect(html).toMatch(/elementor-heading-title[^>]*font-family:Prata/);
+    expect(html).toMatch(/elementor-heading-title[^>]*font-size:2\.5rem/);
+    expect(html).toMatch(/elementor-heading-title[^>]*font-weight:600/);
+    expect(html).toMatch(/elementor-heading-title[^>]*line-height:1\.2em/);
+    expect(html).toMatch(/elementor-heading-title[^>]*text-transform:uppercase/);
+  });
+
+  it('lets local settings override the referenced global typography', () => {
+    const tree = [{
+      id: 'typo-widget',
+      elType: 'widget' as const,
+      widgetType: 'heading',
+      settings: {
+        heading: 'Hello',
+        __globals__: { typography_typography: 'globals/typography?id=heading' },
+        typography_font_size: { unit: 'px', size: '48' },
+      },
+    }] as any;
+    const html = renderElementorToHtml(tree, { globalKitPageSettings: TYPO_KIT });
+
+    expect(html).toMatch(/elementor-heading-title[^>]*font-size:48px/);
+    expect(html).not.toMatch(/elementor-heading-title[^>]*font-size:2\.5rem/);
+  });
+
+  it('emits --e-global-typography-* custom properties for kit typography', () => {
+    const tree = [{
+      id: 'typo-widget',
+      elType: 'widget' as const,
+      widgetType: 'heading',
+      settings: { heading: 'Hello' },
+    }] as any;
+    const html = renderElementorToHtml(tree, { globalKitPageSettings: TYPO_KIT });
+
+    expect(html).toContain('--e-global-typography-heading-font-family: Prata;');
+    expect(html).toContain('--e-global-typography-heading-font-size: 2.5rem;');
+    expect(html).toContain('--e-global-typography-heading-font-weight: 600;');
+    expect(html).toContain('--e-global-typography-heading-text-transform: uppercase;');
+  });
+});
+
+describe('container boxed structure and isInner', () => {
+  it('wraps boxed container children in .e-con-inner', () => {
+    const tree = [{
+      id: 'boxed-con',
+      elType: 'container' as const,
+      settings: {},
+      elements: [{
+        id: 'child',
+        elType: 'widget' as const,
+        widgetType: 'heading',
+        settings: { heading: 'Child' },
+      }],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toMatch(/class="[^"]*e-con-boxed[^"]*"/);
+    expect(html).toContain('<div class="e-con-inner">');
+    expect(html).toMatch(/e-con-inner[\s\S]*elementor-element-child/);
+  });
+
+  it('does not wrap full-width container children', () => {
+    const tree = [{
+      id: 'full-con',
+      elType: 'container' as const,
+      settings: { content_width: 'full' },
+      elements: [{
+        id: 'child',
+        elType: 'widget' as const,
+        widgetType: 'heading',
+        settings: { heading: 'Child' },
+      }],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toMatch(/class="[^"]*e-con-full[^"]*"/);
+    expect(html).not.toContain('<div class="e-con-inner">');
+  });
+
+  it('honors the isInner flag over the layout heuristic', () => {
+    const tree = [{
+      id: 'outer',
+      elType: 'section' as const,
+      isInner: true,
+      settings: {},
+      elements: [{
+        id: 'nested',
+        elType: 'section' as const,
+        isInner: false,
+        settings: {},
+        elements: [],
+      }],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toMatch(/elementor-element-outer[^>]*elementor-inner-section/);
+    expect(html).toMatch(/elementor-element-nested[^>]*elementor-top-section/);
+  });
+});

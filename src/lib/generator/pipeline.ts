@@ -387,7 +387,7 @@ export class GenerationPipeline {
     console.log('[Pipeline] stepGenerateContent - Starting for:', businessData.businessName);
     
     // Start with basic content as fallback
-    let generatedContent = {
+    const generatedContent = {
       homepage: {
         hero: {
           heading: businessData.businessName,
