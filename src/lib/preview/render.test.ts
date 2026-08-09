@@ -1767,3 +1767,163 @@ describe('container boxed structure and isInner', () => {
     expect(html).toMatch(/elementor-element-nested[^>]*elementor-top-section/);
   });
 });
+
+describe('Elementor wrapper parity (gap class, data-e-type, column overlay, widget skin)', () => {
+  it('places the column-gap class on .elementor-container, not the section wrapper', () => {
+    const tree = [{
+      id: 'gap-sec',
+      elType: 'section' as const,
+      settings: { gap: 'wide' },
+      elements: [{
+        id: 'gap-col',
+        elType: 'column' as const,
+        settings: {},
+        elements: [],
+      }],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    // The gap class must sit on the container so the static
+    // `.elementor-column-gap-* > .elementor-column > .elementor-element-populated`
+    // padding rules match — Elementor prints it on the container div.
+    expect(html).toContain('<div class="elementor-container elementor-column-gap-wide">');
+    // ...and must NOT be on the section wrapper itself.
+    expect(html).not.toMatch(/elementor-element-gap-sec[^>]*elementor-column-gap-wide/);
+  });
+
+  it('emits data-e-type on every wrapper', () => {
+    const tree = [{
+      id: 's',
+      elType: 'section' as const,
+      settings: {},
+      elements: [{
+        id: 'c',
+        elType: 'column' as const,
+        settings: {},
+        elements: [{
+          id: 'w',
+          elType: 'widget' as const,
+          widgetType: 'heading',
+          settings: { heading: 'Hi' },
+        }],
+      }],
+    }, {
+      id: 'con',
+      elType: 'container' as const,
+      settings: {},
+      elements: [],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toMatch(/elementor-element-s[^>]*data-e-type="section"/);
+    expect(html).toMatch(/elementor-element-c[^>]*data-e-type="column"/);
+    expect(html).toMatch(/elementor-element-w[^>]*data-e-type="widget"/);
+    expect(html).toMatch(/elementor-element-con[^>]*data-e-type="container"/);
+  });
+
+  it('renders a column background overlay (classic) inside the widget-wrap', () => {
+    const tree = [{
+      id: 's',
+      elType: 'section' as const,
+      settings: {},
+      elements: [{
+        id: 'col',
+        elType: 'column' as const,
+        settings: {
+          background_overlay_background: 'classic',
+          background_overlay_color: 'rgba(0,0,0,0.6)',
+          background_overlay_opacity: { unit: 'px', size: 0.6 },
+        },
+        elements: [{
+          id: 'w',
+          elType: 'widget' as const,
+          widgetType: 'heading',
+          settings: { heading: 'On overlay' },
+        }],
+      }],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    // The overlay div must sit inside the widget-wrap, before the widget content.
+    expect(html).toMatch(/elementor-widget-wrap elementor-element-populated"[\s\S]*class="elementor-background-overlay" style="background-color:rgba\(0,0,0,0\.6\);opacity:0\.6;"[\s\S]*elementor-element-w/);
+    // And it must be kept below the widget content.
+    expect(html).toContain('.elementor-widget-wrap > .elementor-background-overlay { z-index: 0; }');
+  });
+
+  it('renders a column background overlay (gradient)', () => {
+    const tree = [{
+      id: 's',
+      elType: 'section' as const,
+      settings: {},
+      elements: [{
+        id: 'col',
+        elType: 'column' as const,
+        settings: {
+          background_overlay_background: 'gradient',
+          background_overlay_color: '#000',
+          background_overlay_color_b: '#333',
+          background_overlay_gradient_type: 'linear',
+          background_overlay_gradient_angle: { unit: 'deg', size: 90 },
+        },
+        elements: [],
+      }],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toMatch(/class="elementor-background-overlay" style="background-image:linear-gradient\(90deg, #000, #333\);opacity:0\.5;"/);
+  });
+
+  it('renders a column background image inside the widget-wrap', () => {
+    const tree = [{
+      id: 's',
+      elType: 'section' as const,
+      settings: {},
+      elements: [{
+        id: 'col',
+        elType: 'column' as const,
+        settings: {
+          background_background: 'classic',
+          background_image: { url: 'https://example.com/bg.jpg' },
+        },
+        elements: [],
+      }],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toMatch(/class="elementor-background-overlay" style="background-image:url\(https:\/\/example\.com\/bg\.jpg\);background-position:center center;background-repeat:no-repeat;background-size:cover;"/);
+  });
+
+  it('uses _skin in the widget data-widget_type and defaults to .default', () => {
+    const tree = [{
+      id: 's',
+      elType: 'section' as const,
+      settings: {},
+      elements: [{
+        id: 'c',
+        elType: 'column' as const,
+        settings: {},
+        elements: [
+          { id: 'w1', elType: 'widget' as const, widgetType: 'image', settings: {} },
+          { id: 'w2', elType: 'widget' as const, widgetType: 'image', settings: { _skin: 'shadow' } },
+        ],
+      }],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toMatch(/elementor-element-w1[^>]*data-widget_type="image\.default"/);
+    expect(html).toMatch(/elementor-element-w2[^>]*data-widget_type="image\.shadow"/);
+  });
+
+  it('honors the container html_tag setting', () => {
+    const tree = [{
+      id: 'aside-con',
+      elType: 'container' as const,
+      settings: { html_tag: 'aside' },
+      elements: [],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    expect(html).toMatch(/<aside[^>]*data-id="aside-con"/);
+    expect(html).toMatch(/<aside[^>]*data-e-type="container"/);
+  });
+});
