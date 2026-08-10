@@ -443,6 +443,10 @@ function baseClasses(node: ElementorNode): string[] {
   }
   if (settings._css_classes) classes.push(...String(settings._css_classes).split(/\s+/).filter(Boolean));
   if (settings.css_classes) classes.push(...String(settings.css_classes).split(/\s+/).filter(Boolean));
+  // Advanced tab "Position" control -> Elementor's prefix_class mechanism adds
+  // `elementor-absolute` / `elementor-fixed` to the wrapper (common-base.php).
+  if (settings._position === 'absolute') classes.push('elementor-absolute');
+  if (settings._position === 'fixed') classes.push('elementor-fixed');
   return classes;
 }
 
@@ -491,6 +495,8 @@ export function renderSection(node: ElementorNode, ctx: RenderContext, inColumn 
   if (settings.content_position) classes.push(`elementor-section-items-${settings.content_position}`);
   if (settings.align) classes.push(`elementor-section-content-${settings.align}`);
   if (stretch) classes.push('elementor-section-stretched');
+
+  applyCssControls(POSITIONING_CSS_CONTROLS, settings, `.elementor-element-${node.id}`, ctx.ss, ctx.devices);
 
   let sectionStyle = buildContainerStyle(settings, resolvedStyles);
   // Honor the section height modes Elementor actually emits. Without this the
@@ -572,6 +578,8 @@ export function renderColumn(node: ElementorNode, ctx: RenderContext, inColumn =
   const size = columnSize(settings);
   const classes = ['elementor-column', colClass(size), isInner ? 'elementor-inner-column' : 'elementor-top-column'];
 
+  applyCssControls(POSITIONING_CSS_CONTROLS, settings, `.elementor-element-${node.id}`, ctx.ss, ctx.devices);
+
   const colStyle = buildContainerStyle(settings, resolvedStyles);
 
   const attrs = baseAttributes(node, classes);
@@ -647,6 +655,8 @@ export function renderContainer(node: ElementorNode, ctx: RenderContext, inColum
   const gapVars = flexGapCssVars(settings.flex_gap);
   if (gapVars) flexVars.push(gapVars);
 
+  applyCssControls(POSITIONING_CSS_CONTROLS, settings, `.elementor-element-${node.id}`, ctx.ss, ctx.devices);
+
   const conStyleParts: string[] = [];
   const baseStyle = buildContainerStyle(settings, resolvedStyles);
   if (baseStyle) conStyleParts.push(baseStyle);
@@ -685,8 +695,8 @@ export function renderWidget(node: ElementorNode, ctx: RenderContext): string {
   const wrapper = `.elementor-element-${node.id}`;
   const content = renderWidgetContent(node, ctx);
 
-  // Advanced widget settings (Elementor "Advanced" tab): _margin/_padding/_background/_border/...
-  applyCssControls(advancedCssControls(wrapper), settings, wrapper, ss, ctx.devices);
+  // Advanced widget settings (Elementor "Advanced" tab): _margin/_padding/_background/_border/positioning/...
+  applyCssControls(advancedCssControls(), settings, wrapper, ss, ctx.devices);
   // Widget-specific CSS (from the widget's control -> selectors config)
   applyWidgetCss(widgetType, settings, wrapper, ss, ctx);
 
@@ -712,7 +722,65 @@ export function renderWidget(node: ElementorNode, ctx: RenderContext): string {
 </div>`;
 }
 
-function advancedCssControls(wrapper: string): CssControl[] {
+/** True when the element's Advanced "Position" control is absolute or fixed. */
+function isAbsoluteOrFixed(settings: Record<string, unknown>): boolean {
+  const p = settings._position;
+  return p === 'absolute' || p === 'fixed';
+}
+
+/** Horizontal/vertical offset orientation; defaults to 'start' like Elementor. */
+function offsetOrientation(settings: Record<string, unknown>, axis: 'h' | 'v'): 'start' | 'end' {
+  const key = axis === 'h' ? '_offset_orientation_h' : '_offset_orientation_v';
+  return settings[key] === 'end' ? 'end' : 'start';
+}
+
+/**
+ * Advanced-tab positioning controls (Elementor `common-base.php`
+ * register_position_controls): absolute/fixed offsets, z-index, and flex
+ * align-self. Applied to every element type. The `_offset_orientation_h/v`
+ * controls select between `_offset_x` -> left / `_offset_x_end` -> right and
+ * `_offset_y` -> top / `_offset_y_end` -> bottom, exactly like Elementor's
+ * `body:not(.rtl) {{WRAPPER}}` / `{{WRAPPER}}` selector pairs.
+ */
+const POSITIONING_CSS_CONTROLS: CssControl[] = [
+  {
+    setting: '_offset_x', selector: '{{WRAPPER}}', property: 'left: {{SIZE}}{{UNIT}};',
+    valueType: 'size', responsive: true,
+    condition: (s) => isAbsoluteOrFixed(s) && offsetOrientation(s, 'h') === 'start',
+  },
+  {
+    setting: '_offset_x_end', selector: '{{WRAPPER}}', property: 'right: {{SIZE}}{{UNIT}};',
+    valueType: 'size', responsive: true,
+    condition: (s) => isAbsoluteOrFixed(s) && offsetOrientation(s, 'h') === 'end',
+  },
+  {
+    setting: '_offset_y', selector: '{{WRAPPER}}', property: 'top: {{SIZE}}{{UNIT}};',
+    valueType: 'size', responsive: true,
+    condition: (s) => isAbsoluteOrFixed(s) && offsetOrientation(s, 'v') === 'start',
+  },
+  {
+    setting: '_offset_y_end', selector: '{{WRAPPER}}', property: 'bottom: {{SIZE}}{{UNIT}};',
+    valueType: 'size', responsive: true,
+    condition: (s) => isAbsoluteOrFixed(s) && offsetOrientation(s, 'v') === 'end',
+  },
+  {
+    setting: '_z_index', selector: '{{WRAPPER}}', property: 'z-index: {{VALUE}};',
+    valueType: 'raw', responsive: true,
+  },
+  {
+    // Elementor gates vertical align on a non-empty Width control + no Position.
+    setting: '_element_vertical_align', selector: '{{WRAPPER}}', property: 'align-self: {{VALUE}};',
+    valueType: 'value', responsive: true,
+    condition: (s) => !isAbsoluteOrFixed(s) && !!s._element_width,
+  },
+  {
+    // Flex-container child align-self (container `_flex_*` advanced controls).
+    setting: '_flex_align_self', selector: '{{WRAPPER}}', property: 'align-self: {{VALUE}};',
+    valueType: 'value', responsive: true,
+  },
+];
+
+function advancedCssControls(): CssControl[] {
   const w = `{{WRAPPER}}`;
   return [
     { setting: '_margin', selector: w, property: 'margin: {{VALUE}};', valueType: 'dimensions', responsive: true },
@@ -723,6 +791,7 @@ function advancedCssControls(wrapper: string): CssControl[] {
     { setting: '_border_radius', selector: w, property: 'border-radius: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};', valueType: 'dimensions' },
     { setting: '_background_background', selector: w, property: '', valueType: 'value' },
     { setting: '_background_color', selector: w, property: 'background-color: {{VALUE}};', valueType: 'value', globalType: 'color', condition: (s) => s._background_background !== 'gradient' },
+    ...POSITIONING_CSS_CONTROLS,
   ];
 }
 

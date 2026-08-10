@@ -360,6 +360,16 @@ function buildStaticCss(
 
   .elementor-widget { position: relative; width: 100%; min-width: 0; }
   .elementor-widget:not(:last-child) { margin-bottom: 20px; }
+
+  /* Advanced-tab absolute/fixed positioning (Elementor common-base.php -> frontend.css) */
+  .elementor-widget-wrap > .elementor-element.elementor-absolute,
+  .e-con > .elementor-element.elementor-absolute,
+  .e-con-inner > .elementor-element.elementor-absolute { position: absolute; }
+  .elementor-widget-wrap > .elementor-element.elementor-fixed,
+  .e-con > .elementor-element.elementor-fixed,
+  .e-con-inner > .elementor-element.elementor-fixed { position: fixed; }
+  .elementor-element.elementor-absolute, .elementor-element.elementor-fixed { z-index: 1; }
+  .elementor-widget:not(:last-child).elementor-absolute { margin-bottom: 0; }
   .elementor-widget-wrap { position: relative; width: 100%; flex-wrap: wrap; align-content: flex-start; display: flex; flex-direction: column; }
   .elementor-widget-wrap > .elementor-element { width: 100%; }
   .elementor-widget-container { transition: background 0.3s, border 0.3s, border-radius 0.3s, box-shadow 0.3s; }

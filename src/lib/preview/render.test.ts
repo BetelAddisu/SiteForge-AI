@@ -2146,3 +2146,140 @@ describe('Elementor wrapper parity (gap class, data-e-type, column overlay, widg
     expect(html).toContain('width:50% !important');
   });
 });
+
+// ============================================================================
+// Advanced-tab positioning controls (_position / _offset_* / _z_index / align-self)
+// ============================================================================
+
+describe('advanced positioning controls', () => {
+  function widget(id: string, settings: Record<string, unknown>) {
+    return [{
+      id: 'pos-root',
+      elType: 'section' as const,
+      settings: {},
+      elements: [{
+        id: 'pos-col',
+        elType: 'column' as const,
+        settings: {},
+        elements: [{
+          id,
+          elType: 'widget' as const,
+          widgetType: 'heading',
+          settings: { heading: 'Test', ...settings },
+        }],
+      }],
+    }];
+  }
+
+  it('adds the elementor-absolute class and left/top offsets from _offset_x/_offset_y', () => {
+    const html = renderElementorToHtml(widget('widget-abs', {
+      _position: 'absolute',
+      _offset_x: { size: 275, unit: 'px' },
+      _offset_y: { size: 369, unit: 'px' },
+    }) as any);
+
+    expect(html).toContain('elementor-element-widget-abs');
+    expect(html).toContain('elementor-absolute');
+    expect(html).toContain('.elementor-element-widget-abs{left: 275px;top: 369px;}');
+  });
+
+  it('adds the elementor-fixed class for _position: fixed', () => {
+    const html = renderElementorToHtml(widget('widget-fix', {
+      _position: 'fixed',
+      _offset_x: { size: 40, unit: 'px' },
+    }) as any);
+
+    expect(html).toContain('elementor-fixed');
+    expect(html).toContain('.elementor-element-widget-fix{left: 40px;}');
+  });
+
+  it('uses right/bottom when _offset_orientation is "end"', () => {
+    const html = renderElementorToHtml(widget('widget-end', {
+      _position: 'absolute',
+      _offset_orientation_h: 'end',
+      _offset_x_end: { size: 20, unit: '%' },
+      _offset_orientation_v: 'end',
+      _offset_y_end: { size: 12, unit: 'px' },
+    }) as any);
+
+    expect(html).toContain('.elementor-element-widget-end{right: 20%;bottom: 12px;}');
+    // The _offset_x / _offset_y controls are not active in "end" orientation.
+    expect(html).not.toContain('widget-end{left');
+    expect(html).not.toContain('widget-end{top');
+  });
+
+  it('applies _z_index as a number', () => {
+    const html = renderElementorToHtml(widget('widget-z', {
+      _z_index: 99,
+    }) as any);
+
+    expect(html).toContain('.elementor-element-widget-z{z-index: 99;}');
+  });
+
+  it('applies _flex_align_self to the wrapper', () => {
+    const html = renderElementorToHtml(widget('widget-fas', {
+      _flex_align_self: 'flex-start',
+    }) as any);
+
+    expect(html).toContain('.elementor-element-widget-fas{align-self: flex-start;}');
+  });
+
+  it('applies _element_vertical_align only when _element_width is set and no _position', () => {
+    const html = renderElementorToHtml(widget('widget-va', {
+      _element_width: 'inherit',
+      _element_vertical_align: 'center',
+    }) as any);
+
+    expect(html).toContain('.elementor-element-widget-va{align-self: center;}');
+  });
+
+  it('does not apply _element_vertical_align when _position is set', () => {
+    const html = renderElementorToHtml(widget('widget-va-pos', {
+      _position: 'absolute',
+      _element_width: 'inherit',
+      _element_vertical_align: 'center',
+      _offset_x: { size: 10, unit: 'px' },
+    }) as any);
+
+    expect(html).not.toContain('align-self: center;');
+    expect(html).toContain('.elementor-element-widget-va-pos{left: 10px;}');
+  });
+
+  it('skips empty-size sliders instead of emitting malformed CSS', () => {
+    const html = renderElementorToHtml(widget('widget-empty', {
+      _position: 'absolute',
+      _offset_x: { size: '', unit: 'px' },
+      _offset_y: { size: 10, unit: '%' },
+    }) as any);
+
+    expect(html).toContain('.elementor-element-widget-empty{top: 10%;}');
+    expect(html).not.toContain('widget-empty{left');
+  });
+
+  it('emits responsive offsets inside a media query', () => {
+    const html = renderElementorToHtml(widget('widget-resp', {
+      _position: 'absolute',
+      _offset_x: { size: 100, unit: 'px' },
+      _offset_x_tablet: { size: 50, unit: '%' },
+    }) as any);
+
+    expect(html).toContain('.elementor-element-widget-resp{left: 100px;}');
+    expect(html).toContain('@media (max-width: 1024px){.elementor-element-widget-resp{left: 50%;}}');
+  });
+
+  it('applies positioning to containers too', () => {
+    const html = renderElementorToHtml([{
+      id: 'con-abs',
+      elType: 'container' as const,
+      settings: {
+        _position: 'absolute',
+        _offset_x: { size: 40, unit: 'px' },
+        _offset_y: { size: 60, unit: 'px' },
+      },
+      elements: [],
+    }] as any);
+
+    expect(html).toContain('elementor-absolute');
+    expect(html).toContain('.elementor-element-con-abs{left: 40px;top: 60px;}');
+  });
+});

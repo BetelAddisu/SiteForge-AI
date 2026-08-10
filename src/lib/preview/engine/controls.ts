@@ -151,6 +151,15 @@ export function applyCssControl(
     const value = getDeviceSetting(settings, settingKey, device);
     if (value == null || value === '') continue;
 
+    // Skip empty size sliders. Templates export responsive "unset" placeholders
+    // as `{ size: '', unit: 'px' }`; without this guard they would emit a
+    // malformed declaration (e.g. `left: px;`) instead of nothing, matching
+    // Elementor which prints no rule for an empty slider value.
+    if (control.valueType === 'size' && typeof value === 'object' && value !== null) {
+      const size = (value as SizeValue).size;
+      if (size === undefined || size === null || size === '') continue;
+    }
+
     // Global resolution takes priority over the stored literal.
     const controlName = control.responsive ? `${settingKey}${DEVICE_SUFFIX[device]}` : settingKey;
     let globalVar: string | null = null;
