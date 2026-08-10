@@ -37,6 +37,11 @@ export interface RenderDocumentOptions {
   globalKitPageSettings?: Record<string, unknown>;
   /** Kit extractor provided by the caller (render.ts owns the walking logic). */
   extractKit: (elements: ElementorNode[], pageSettings?: Record<string, unknown>) => ElementorKitStyles;
+  /**
+   * Resolve Elementor Pro `template` widget references (see `RenderContext`).
+   * When absent, `template` widgets render their unsupported placeholder.
+   */
+  resolveTemplate?: (templateId: string) => ElementorNode[] | null;
 }
 
 export function renderDocument(elements: ElementorNode[], options: RenderDocumentOptions): string {
@@ -74,6 +79,8 @@ export function renderDocument(elements: ElementorNode[], options: RenderDocumen
     kit: buildKitContext(resolved, pageSettings),
     devices: ['desktop', 'tablet', 'mobile'],
     depth: 0,
+    resolveTemplate: options?.resolveTemplate,
+    templateStack: [],
   };
 
   const body = elements.length > 0
@@ -692,12 +699,13 @@ function buildStaticCss(
     .elementor-column { width: 100% !important; }
   }
 
-  .e-con { display: flex; flex-direction: row; flex-wrap: wrap; position: relative; min-width: 0; min-height: 0; gap: var(--e-con-gap, 20px); }
+  .e-con { display: flex; flex-direction: var(--flex-direction, row); flex-wrap: var(--flex-wrap, wrap); position: relative; min-width: 0; min-height: 0; justify-content: var(--justify-content, flex-start); align-items: var(--align-items, flex-start); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }
   .e-con-boxed { width: 100%; }
-  .e-con-boxed > .e-con-inner { max-width: 1140px; width: 100%; margin: 0 auto; flex-wrap: wrap; }
+  .e-con-boxed > .e-con-inner { max-width: 1140px; width: 100%; margin: 0 auto; flex-wrap: var(--flex-wrap, wrap); justify-content: var(--justify-content, flex-start); align-items: var(--align-items, flex-start); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }
   .e-con-full { width: 100%; }
   .e-con-row { flex-direction: row; }
   .e-con-column { flex-direction: column; }
+  @media (max-width: 767px) { .e-con { --flex-wrap: var(--flex-wrap-mobile, wrap); } }
   .e-con > .elementor-widget { width: auto; }
   .e-con > .elementor-widget:not(:last-child) { margin-bottom: 0; }
   .e-con > .elementor-background-overlay, .e-con > .elementor-background-video-container { z-index: 0; }

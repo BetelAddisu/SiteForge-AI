@@ -13,6 +13,7 @@ import type { RenderContext } from './elements';
 import type { ResolvedStyles, GlobalTypography, KitContext } from './kit';
 import { Stylesheet } from './stylesheet';
 import { applyCssControls, type CssControl } from './controls';
+import { collectResponsiveCss, type ResponsiveNode } from '../responsive';
 
 export function resolveGlobalColor(ref: unknown, kitStyles: ResolvedStyles): string | null {
   if (typeof ref !== 'string') return null;
@@ -529,13 +530,75 @@ export function renderWidgetContent(node: ElementorNode, ctx: RenderContext): st
     case 'nested-accordion': return renderNestedAccordion(node, ctx);
     case 'nested-tabs': return renderNestedTabs(node, ctx);
     case 'navigation-menu': return renderNavigationMenu(settings, resolvedStyles);
+    case 'nav-menu': return renderProNavMenu(settings, resolvedStyles);
+    case 'template': return renderTemplateWidget(node, ctx);
+    case 'theme-post-title':
+    case 'theme-page-title':
+    case 'theme-archive-title':
+    case 'theme-site-title': return renderThemeTitle(settings, resolvedStyles);
+    case 'theme-post-content': return renderThemePostContent(settings, resolvedStyles);
+    case 'theme-post-featured-image':
+    case 'theme-site-logo': return renderThemeImage(settings);
+    case 'search-form': return renderSearchForm(settings, resolvedStyles);
+    case 'post-info': return renderPostInfo(settings, resolvedStyles);
+    case 'post-comments': return renderPostComments(settings);
+    case 'post-navigation': return renderPostNavigation(settings, resolvedStyles);
+    case 'author-box': return renderAuthorBox(settings, resolvedStyles);
+    case 'archive-posts': return renderArchivePosts(settings);
+    case 'share-buttons': return renderShareButtons(settings, resolvedStyles);
+    case 'gallery': return renderProGallery(settings, resolvedStyles);
+    case 'image-gallery': return renderImageGallery(settings, resolvedStyles);
+    case 'animated-headline': return renderAnimatedHeadline(settings, resolvedStyles);
+    case 'text-path': return renderTextPath(settings, resolvedStyles);
+    case 'flip-box': return renderFlipBox(settings, resolvedStyles);
+    case 'countdown': return renderProCountdown(settings, resolvedStyles);
+    case 'elementskit-team': return renderElementsKitTeam(settings, resolvedStyles);
+    case 'elementskit-social-media': return renderElementsKitSocialMedia(settings, resolvedStyles);
+    case 'elementskit-social-share': return renderElementsKitSocialShare(settings, resolvedStyles);
+    case 'elementskit-client-logo': return renderElementsKitClientLogo(settings);
+    case 'elementskit-pricing': return renderElementsKitPricing(settings, resolvedStyles);
+    case 'elementskit-wp-forms': return renderElementsKitWPForms(settings);
+    case 'elementskit-post-list': return renderElementsKitPostList(settings, resolvedStyles);
+    case 'jkit_icon_box': return renderJkitIconBox(settings, resolvedStyles);
+    case 'jkit_button': return renderJkitButton(settings, resolvedStyles);
+    case 'jkit_fun_fact': return renderJkitFunFact(settings, resolvedStyles);
+    case 'jkit_post_block': return renderJkitPostBlock(settings, resolvedStyles);
+    case 'jkit_nav_menu': return renderJkitNavMenu(settings, resolvedStyles);
     case 'mf-text':
     case 'mf-email':
     case 'mf-textarea':
-    case 'mf-button': return renderMetFormField(node.widgetType, settings, resolvedStyles);
+    case 'mf-button':
+    case 'mf-telephone':
+    case 'mf-select':
+    case 'mf-multi-select':
+    case 'mf-date':
+    case 'mf-time':
+    case 'mf-number':
+    case 'mf-url':
+    case 'mf-radio':
+    case 'mf-checkbox':
+    case 'mf-file-upload':
+    case 'mf-gdpr-consent':
+    case 'mf-recaptcha':
+    case 'mf-range':
+    case 'mf-switch':
+    case 'mf-rating':
+    case 'mf-signature':
+    case 'mf-mobile':
+    case 'mf-color-picker':
+    case 'mf-listing-fname':
+    case 'mf-listing-lname':
+    case 'mf-listing-optin':
+    case 'mf-captcha':
+    case 'mf-hidden':
+    case 'mf-summary':
+    case 'mf-calculation': return renderMetFormField(node.widgetType, settings, resolvedStyles);
     case 'toggle': return renderToggle(settings);
     case 'alert': return renderAlert(settings, resolvedStyles);
     default: {
+      if (node.widgetType && node.widgetType.startsWith('mf-')) {
+        return renderMetFormField(node.widgetType, settings, resolvedStyles);
+      }
       const titleKey = Object.keys(settings).find(k => k === 'title_text' || k === 'title' || k === 'heading');
       const descKey = Object.keys(settings).find(k => k === 'description_text' || k === 'description' || k === 'editor');
       if (titleKey || descKey) {
@@ -1659,33 +1722,104 @@ function renderNavigationMenu(settings: Record<string, unknown>, resolvedStyles:
 }
 
 /**
- * MetForm form fields (`mf-text`, `mf-email`, `mf-textarea`, `mf-button`)
- * rendered standalone when they appear outside a `metform` wrapper widget.
+ * MetForm form fields (`mf-*`) rendered standalone when they appear outside a
+ * `metform` wrapper widget. Covers the input types MetForm ships: text, email,
+ * textarea, telephone, select, radio, checkbox, date, time, number, url, file,
+ * GDPR consent, captcha and more.
  */
 function renderMetFormField(widgetType: string, settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
   const label = (settings.mf_input_label as string) || '';
   const placeholder = (settings.mf_input_placeholder as string) || '';
+  const labelColor = resolveSetting(settings, 'mf_input_label_color', resolvedStyles) || 'inherit';
   const borderColor = resolveSetting(settings, 'mf_input_border_color', resolvedStyles) || '#d3d3d3';
+  const borderWidth = dimStr(settings.mf_input_border_width);
   const bgColor = resolveSetting(settings, 'mf_input_background_color', resolvedStyles) || '#fff';
   const color = resolveSetting(settings, 'mf_input_color', resolvedStyles) || 'inherit';
-  const inputStyle = `padding:12px;border:1px solid ${borderColor};border-radius:3px;background:${bgColor};color:${color};width:100%;box-sizing:border-box;`;
-  const labelHtml = label ? `<label style="display:block;margin:0 0 6px;font-weight:500;color:${color};">${esc(label)}</label>` : '';
+  const radius = dimStr(settings.mf_input_border_radius) || '3px';
+  const padding = dimStr(settings.mf_input_padding) || '12px';
+  const inputStyle = `padding:${padding};border:${borderWidth || '1px'} solid ${borderColor};border-radius:${radius};background:${bgColor};color:${color};width:100%;box-sizing:border-box;`;
+  const labelHtml = label ? `<label style="display:block;margin:0 0 6px;font-weight:500;color:${labelColor};">${esc(label)}</label>` : '';
+  const wrapper = (inner: string) => `<div class="mf-input-wrapper" style="margin-bottom:12px;">${labelHtml}${inner}</div>`;
+  const required = (settings.mf_input_required as string) === 'yes';
+  const requiredAttr = required ? ' required' : '';
+
   switch (widgetType) {
     case 'mf-text':
-      return `<div class="mf-input-wrapper" style="margin-bottom:12px;">${labelHtml}<input type="text" placeholder="${esc(placeholder)}" style="${inputStyle}" /></div>`;
+    case 'mf-mobile':
+    case 'mf-captcha':
+    case 'mf-hidden':
+      return wrapper(`<input type="text" name="${esc((settings.mf_input_name as string) || widgetType)}" placeholder="${esc(placeholder)}" style="${inputStyle}"${requiredAttr} />`);
     case 'mf-email':
-      return `<div class="mf-input-wrapper" style="margin-bottom:12px;">${labelHtml}<input type="email" placeholder="${esc(placeholder)}" style="${inputStyle}" /></div>`;
+      return wrapper(`<input type="email" name="${esc((settings.mf_input_name as string) || widgetType)}" placeholder="${esc(placeholder)}" style="${inputStyle}"${requiredAttr} />`);
+    case 'mf-telephone':
+      return wrapper(`<input type="tel" name="${esc((settings.mf_input_name as string) || widgetType)}" placeholder="${esc(placeholder)}" style="${inputStyle}"${requiredAttr} />`);
+    case 'mf-url':
+      return wrapper(`<input type="url" name="${esc((settings.mf_input_name as string) || widgetType)}" placeholder="${esc(placeholder)}" style="${inputStyle}"${requiredAttr} />`);
+    case 'mf-number':
+      return wrapper(`<input type="number" name="${esc((settings.mf_input_name as string) || widgetType)}" placeholder="${esc(placeholder)}" style="${inputStyle}"${requiredAttr} />`);
+    case 'mf-date':
+      return wrapper(`<input type="text" name="${esc((settings.mf_input_name as string) || widgetType)}" placeholder="${esc(placeholder) || 'mm/dd/yyyy'}" style="${inputStyle}"${requiredAttr} />`);
+    case 'mf-time':
+      return wrapper(`<input type="text" name="${esc((settings.mf_input_name as string) || widgetType)}" placeholder="${esc(placeholder) || 'HH:MM'}" style="${inputStyle}"${requiredAttr} />`);
     case 'mf-textarea':
-      return `<div class="mf-input-wrapper" style="margin-bottom:12px;">${labelHtml}<textarea placeholder="${esc(placeholder)}" style="${inputStyle}min-height:100px;resize:vertical;"></textarea></div>`;
+      return wrapper(`<textarea name="${esc((settings.mf_input_name as string) || widgetType)}" placeholder="${esc(placeholder)}" style="${inputStyle}min-height:100px;resize:vertical;"${requiredAttr}></textarea>`);
+    case 'mf-select':
+    case 'mf-multi-select': {
+      const options = (settings.mf_input_list as Array<{ mf_input_option_text?: string; mf_input_option_value?: string }>) || [];
+      const opts = options.map(o => `<option value="${esc(o.mf_input_option_value || '')}">${esc(o.mf_input_option_text || '')}</option>`).join('');
+      const multiple = widgetType === 'mf-multi-select' ? ' multiple' : '';
+      return wrapper(`<select name="${esc((settings.mf_input_name as string) || widgetType)}" style="${inputStyle}"${multiple}${requiredAttr}>${placeholder ? `<option value="" disabled selected>${esc(placeholder)}</option>` : ''}${opts}</select>`);
+    }
+    case 'mf-radio':
+    case 'mf-checkbox': {
+      const options = (settings.mf_input_list as Array<{ mf_input_option_text?: string; mf_input_option_value?: string }>) || [];
+      const type = widgetType === 'mf-radio' ? 'radio' : 'checkbox';
+      const optionColor = resolveSetting(settings, 'mf_input_option_color', resolvedStyles) || color;
+      const radios = options.map(o =>
+        `<label style="display:flex;align-items:flex-start;gap:8px;margin:0 0 8px;color:${optionColor};font-size:0.95rem;cursor:pointer;">
+          <input type="${type}" name="${esc((settings.mf_input_name as string) || widgetType)}" value="${esc(o.mf_input_option_value || '')}" style="margin-top:3px;"${requiredAttr} />
+          <span>${esc(o.mf_input_option_text || '')}</span>
+        </label>`).join('');
+      return wrapper(`<div>${radios || esc(placeholder)}</div>`);
+    }
+    case 'mf-file-upload':
+      return wrapper(`<input type="file" name="${esc((settings.mf_input_name as string) || widgetType)}" style="${inputStyle}"${requiredAttr} />`);
+    case 'mf-gdpr-consent':
+      return wrapper(`<label style="display:flex;align-items:flex-start;gap:8px;font-size:0.9rem;color:${labelColor};cursor:pointer;"><input type="checkbox" name="${esc((settings.mf_input_name as string) || widgetType)}" style="margin-top:3px;"${requiredAttr} /><span>${esc(placeholder || 'I consent to the processing of my data.')}</span></label>`);
+    case 'mf-recaptcha':
+      return `<div class="mf-recaptcha" style="display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:12px;border:1px solid ${borderColor};border-radius:${radius};background:${bgColor};"><input type="checkbox" style="width:18px;height:18px;" /><span style="color:${color};font-size:0.9rem;">I\'m not a robot</span></div>`;
+    case 'mf-range':
+      return wrapper(`<input type="range" name="${esc((settings.mf_input_name as string) || widgetType)}" style="width:100%;"${requiredAttr} />`);
+    case 'mf-switch':
+      return wrapper(`<input type="checkbox" name="${esc((settings.mf_input_name as string) || widgetType)}" style="width:20px;height:20px;"${requiredAttr} />`);
+    case 'mf-rating':
+      return wrapper(`<div style="display:flex;gap:4px;">${Array.from({ length: 5 }, (_, i) => '<span style="color:#f0ad4e;font-size:1.4rem;">&#9733;</span>').join('')}</div>`);
+    case 'mf-signature':
+      return wrapper(`<div style="${inputStyle}min-height:120px;background:#fff;"></div>`);
+    case 'mf-color-picker':
+      return wrapper(`<input type="color" name="${esc((settings.mf_input_name as string) || widgetType)}" style="width:60px;height:40px;border:none;background:transparent;"${requiredAttr} />`);
+    case 'mf-listing-fname':
+      return wrapper(`<input type="text" name="${esc((settings.mf_input_name as string) || widgetType)}" placeholder="${esc(placeholder) || 'First Name'}" style="${inputStyle}"${requiredAttr} />`);
+    case 'mf-listing-lname':
+      return wrapper(`<input type="text" name="${esc((settings.mf_input_name as string) || widgetType)}" placeholder="${esc(placeholder) || 'Last Name'}" style="${inputStyle}"${requiredAttr} />`);
+    case 'mf-listing-optin':
+      return wrapper(`<label style="display:flex;align-items:flex-start;gap:8px;font-size:0.9rem;color:${labelColor};cursor:pointer;"><input type="checkbox" style="margin-top:3px;"${requiredAttr} /><span>${esc(placeholder || 'Subscribe to our newsletter')}</span></label>`);
+    case 'mf-summary':
+      return wrapper(`<div style="${inputStyle}min-height:60px;background:${bgColor};color:${color};font-size:0.85rem;">Order Summary</div>`);
+    case 'mf-calculation':
+      return wrapper(`<input type="text" placeholder="${esc(placeholder)}" style="${inputStyle}" disabled />`);
     case 'mf-button': {
       const text = (settings.mf_btn_text as string) || 'Submit';
-      const btnBg = resolveSetting(settings, 'mf_btn_bg_color_color', resolvedStyles) || '#000';
+      const btnBg = resolveSetting(settings, 'mf_btn_bg_color_color', resolvedStyles) || resolveSetting(settings, 'mf_btn_bg_color_group_color', resolvedStyles) || '#000';
       const btnColor = resolveSetting(settings, 'mf_btn_text_color', resolvedStyles) || '#fff';
       const btnAlign = (settings.mf_btn_align as string) || 'left';
-      return `<div class="mf-btn-wrapper" style="text-align:${esc(btnAlign)};margin-top:8px;"><button type="submit" style="background:${btnBg};color:${btnColor};border:none;padding:12px 32px;border-radius:3px;cursor:pointer;font-weight:600;">${esc(text)}</button></div>`;
+      const btnRadius = dimStr(settings.mf_btn_border_radius) || '3px';
+      const btnPadding = dimStr(settings.mf_btn_padding) || '12px 32px';
+      return `<div class="mf-btn-wrapper" style="text-align:${esc(btnAlign)};margin-top:8px;"><button type="submit" style="background:${btnBg};color:${btnColor};border:none;padding:${btnPadding};border-radius:${btnRadius};cursor:pointer;font-weight:600;">${esc(text)}</button></div>`;
     }
     default:
-      return '';
+      // Generic fallback for any other mf-* field.
+      return wrapper(`<input type="text" name="${esc((settings.mf_input_name as string) || widgetType)}" placeholder="${esc(placeholder)}" style="${inputStyle}"${requiredAttr} />`);
   }
 }
 
@@ -2047,6 +2181,797 @@ function renderAlert(settings: Record<string, unknown>, resolvedStyles: Resolved
     ${title ? `<h5 class="elementor-alert-title" style="color:${titleColor};margin:0 0 8px;font-size:1.1rem;">${esc(title)}</h5>` : ''}
     ${description ? `<div class="elementor-alert-description" style="color:${descColor};font-size:0.95rem;">${esc(description)}</div>` : ''}
     ${showDismiss ? `<button class="elementor-alert-dismiss" style="position:absolute;top:8px;right:12px;background:none;border:none;font-size:1.25rem;cursor:pointer;color:${borderColor};">&times;</button>` : ''}
+  </div>`;
+}
+
+// ============================================================================
+// Elementor Pro theme-builder & theme-elements widgets
+// ============================================================================
+
+/** Pro `nav-menu`: inline nav with the requested alignment + menu color. */
+function renderProNavMenu(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const align = (settings.align_items as string) || (settings.alignment as string) || 'left';
+  const color = resolveSetting(settings, 'color_menu_item', resolvedStyles) || 'inherit';
+  const hoverColor = resolveSetting(settings, 'pointer_color_menu_item_hover', resolvedStyles) || color;
+  const typo = buildPrefixedTypoStyle(settings, 'menu_typography', resolvedStyles);
+  const justify = align === 'justify';
+  const links = ['Home', 'About', 'Services', 'Contact'];
+  const items = links.map(l =>
+    `<a href="#" style="text-decoration:none;color:${color};font-weight:500;${typo}padding:0 14px;" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${color}'">${esc(l)}</a>`).join('');
+  return `<div class="elementor-nav-menu" style="text-align:${justify ? 'center' : esc(align)};">
+    <nav class="elementor-nav-menu--main" aria-label="Menu" style="display:inline-flex;flex-wrap:wrap;">${items}</nav>
+  </div>`;
+}
+
+/**
+ * Elementor Pro `template` widget. Renders the referenced library template
+ * inline, mirroring `modules/library/widgets/template.php`:
+ *   - empty `template_id` -> no output
+ *   - template resolved via `ctx.resolveTemplate` (the caller owns the
+ *     post-ID -> document mapping; the corpus export carries no such map)
+ *   - resolved template rendered through the normal element tree renderer and
+ *     wrapped in `<div class="elementor-template">`
+ *
+ * Resolution is delegated to the caller (`RenderContext.resolveTemplate`) so
+ * the engine stays decoupled from any post-ID source. When no resolver is
+ * available the widget renders its unsupported placeholder so corpus
+ * classification keeps flagging template docs honestly. A template ID already
+ * on the render stack (A -> B -> A) is skipped, matching Elementor's "avoid
+ * recursion" guard while also breaking longer cycles.
+ */
+function renderTemplateWidget(node: ElementorNode, ctx: RenderContext): string {
+  const templateId = String(node.settings?.template_id ?? '');
+  if (!templateId) return '';
+
+  if (!ctx.resolveTemplate || !ctx.renderChild) {
+    return `<div class="elementor-widget-container sf-unsupported" data-widget="template">[template not yet supported in preview]</div>`;
+  }
+
+  const stack = ctx.templateStack || [];
+  if (stack.includes(templateId)) return '';
+
+  const elements = ctx.resolveTemplate(templateId);
+  if (!elements || elements.length === 0) return '';
+
+  // The embedded template's responsive settings are not part of the top-level
+  // `elements` array that `buildStaticCss` walks, so collect them into the
+  // shared stylesheet here (Elementor enqueues the template document's own
+  // CSS file the same way).
+  const responsiveCss = collectResponsiveCss(elements as ResponsiveNode[]);
+  if (responsiveCss) ctx.ss.addRaw(responsiveCss);
+
+  stack.push(templateId);
+  const inner = elements.map(e => ctx.renderChild!(e)).join('\n');
+  stack.pop();
+
+  return `<div class="elementor-template">\n${inner}\n</div>`;
+}
+
+/** Pro theme-builder titles (`theme-post-title` etc.): a heading widget. */
+function renderThemeTitle(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const text = (settings.title as string) || '';
+  const tag = (settings.header_size as string) || 'h1';
+  const align = (settings.align as string) || '';
+  const titleColor = resolveSetting(settings, 'title_color', resolvedStyles);
+  const typoStyle = buildTypoStyle(settings, resolvedStyles);
+  const colorStyle = titleColor ? `color:${titleColor};` : '';
+  const alignStyle = align ? `text-align:${align};` : '';
+  return `<${tag} class="elementor-heading-title elementor-page-title" style="${alignStyle}${colorStyle}${typoStyle}">${esc(text)}</${tag}>`;
+}
+
+/** Pro `theme-post-content`: post body placeholder. */
+function renderThemePostContent(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const align = (settings.align as string) || 'left';
+  const color = resolveSetting(settings, 'text_color', resolvedStyles);
+  const typo = buildPrefixedTypoStyle(settings, 'typography', resolvedStyles);
+  const style = `text-align:${align};${color ? `color:${color};` : ''}${typo}`;
+  return `<div class="elementor-widget-container theme-post-content" style="${style}">
+    <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
+    <p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>
+  </div>`;
+}
+
+/** Pro `theme-post-featured-image` / `theme-site-logo`: placeholder image. */
+function renderThemeImage(settings: Record<string, unknown>): string {
+  const align = (settings.align as string) || 'left';
+  const width = (settings.width as { size?: number; unit?: string } | undefined)?.size;
+  const w = width ? `width:${width}px;` : 'width:100%;';
+  return `<div class="elementor-widget-container" style="text-align:${esc(align)};">
+    <div class="elementor-image" style="${w}max-width:${width ? width + 'px' : '100%'};">
+      <div style="aspect-ratio:16/9;background:linear-gradient(135deg,#cbd5e1,#e2e8f0);border-radius:8px;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:0.95rem;">Featured Image</div>
+    </div>
+  </div>`;
+}
+
+/** Pro `search-form`: matches search-form.php render(). */
+function renderSearchForm(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const skin = (settings.skin as string) || 'classic';
+  const placeholder = (settings.placeholder as string) || 'Search...';
+  const buttonType = (settings.button_type as string) || 'icon';
+  const buttonText = (settings.button_text as string) || 'Search';
+  const size = ((settings.size as { size?: number })?.size) ?? 50;
+  const inputBg = resolveSetting(settings, 'input_background_color', resolvedStyles) || '#ffffff';
+  const inputBorder = resolveSetting(settings, 'input_border_color', resolvedStyles) || '#d3d3d3';
+  const btnBg = resolveSetting(settings, 'button_background_color', resolvedStyles) || '#3B82F6';
+  const btnColor = resolveSetting(settings, 'button_text_color', resolvedStyles) || '#ffffff';
+  const radius = dimStr(settings.border_radius) || '3px';
+  const borderWidth = dimStr(settings.button_border_width) || '0px';
+  const containerStyle = `min-height:${size}px;background-color:${inputBg};border:${borderWidth} solid ${inputBorder};border-radius:${radius};display:flex;align-items:center;overflow:hidden;`;
+  const button = skin === 'classic'
+    ? `<button class="elementor-search-form__submit" type="submit" aria-label="Search" style="background-color:${btnBg};color:${btnColor};border:none;min-width:${size}px;height:${size}px;cursor:pointer;font-size:0.9rem;">
+        ${buttonType === 'icon' ? '<i class="fas fa-search" aria-hidden="true"></i>' : esc(buttonText)}
+      </button>`
+    : '';
+  const icon = skin === 'minimal'
+    ? `<div class="elementor-search-form__icon"><i class="fas fa-search" aria-hidden="true"></i></div>`
+    : '';
+  return `<search role="search">
+    <form class="elementor-search-form elementor-search-form--skin-${esc(skin)}" action="#" method="get">
+      <div class="elementor-search-form__container" style="${containerStyle}">
+        <label class="elementor-screen-only" style="display:none;">Search</label>
+        ${icon}
+        <input class="elementor-search-form__input" type="search" name="s" placeholder="${esc(placeholder)}" style="flex:1;border:none;outline:none;background:transparent;padding:0 12px;min-width:0;color:inherit;">
+        ${button}
+      </div>
+    </form>
+  </search>`;
+}
+
+/** Pro `post-info`: icon-list of post metadata. */
+function renderPostInfo(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const items = (settings.icon_list as Array<Record<string, unknown>>) || [];
+  const view = (settings.view as string) || '';
+  const iconColor = resolveSetting(settings, 'icon_color', resolvedStyles) || 'inherit';
+  const textColor = resolveSetting(settings, 'text_color', resolvedStyles) || 'inherit';
+  const inline = view === 'inline' ? ' elementor-inline-items' : '';
+  const itemHtml = items.map((it) => {
+    const type = (it.type as string) || 'custom';
+    const label = (it.label as string) || '';
+    const icon = it.selected_icon as { value?: string; library?: string } | undefined;
+    const iconVal = icon?.value || (it.icon as string) || '';
+    const prefix = (it.text_prefix as string) || '';
+    // Representative values per type so the row looks real.
+    const value = type === 'author' ? 'John Doe'
+      : type === 'date' ? 'January 5, 2025'
+      : type === 'time' ? '8:00 am'
+      : type === 'comments' ? '3 Comments'
+      : type === 'custom' ? (label || 'Post Info')
+      : (it.text as string) || (label || type);
+    return `<li class="elementor-icon-list-item elementor-repeater-item-${esc(String(it._id || ''))}${inline ? ' elementor-inline-item' : ''}">
+      ${iconVal ? `<span class="elementor-icon-list-icon" style="color:${iconColor};"><i class="${esc(iconVal)}" aria-hidden="true"></i></span>` : ''}
+      <span class="elementor-icon-list-text elementor-post-info__item elementor-post-info__item--type-${esc(type)}" style="color:${textColor};">${prefix ? `<span class="elementor-post-info__item-prefix">${esc(prefix)}</span> ` : ''}${esc(value)}</span>
+    </li>`;
+  }).join('');
+  return `<ul class="elementor-icon-list-items elementor-post-info${inline}">${itemHtml}</ul>`;
+}
+
+/** Pro `post-comments`: representative comment thread placeholder. */
+function renderPostComments(settings: Record<string, unknown>): string {
+  return `<div class="elementor-post-comments" style="padding:24px;border-top:1px solid #e5e7eb;">
+    <h3 class="comments-title" style="font-size:1.25rem;margin:0 0 16px;">Comments (2)</h3>
+    <div style="display:flex;gap:12px;margin-bottom:16px;">
+      <div style="width:44px;height:44px;border-radius:50%;background:#e2e8f0;flex-shrink:0;"></div>
+      <div style="flex:1;">
+        <div style="font-weight:600;">Jane Cooper</div>
+        <p style="margin:4px 0 0;color:#64748b;font-size:0.9rem;">Great article, really helpful insights. Looking forward to more content like this.</p>
+      </div>
+    </div>
+    <div style="display:flex;gap:12px;">
+      <div style="width:44px;height:44px;border-radius:50%;background:#e2e8f0;flex-shrink:0;"></div>
+      <div style="flex:1;">
+        <div style="font-weight:600;">Robert Fox</div>
+        <p style="margin:4px 0 0;color:#64748b;font-size:0.9rem;">Thanks for sharing this breakdown — the examples made it very clear.</p>
+      </div>
+    </div>
+  </div>`;
+}
+
+/** Pro `post-navigation`: previous / next links. */
+function renderPostNavigation(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const prevLabel = (settings.prev_label as string) || '';
+  const nextLabel = (settings.next_label as string) || '';
+  const labelColor = resolveSetting(settings, 'label_color', resolvedStyles) || 'inherit';
+  const titleColor = resolveSetting(settings, 'title_color', resolvedStyles) || 'inherit';
+  const inSameTerm = (settings.in_same_term as string) === 'yes';
+  const prevHtml = prevLabel ? `<div class="post-navigation__prev" style="display:flex;align-items:center;gap:8px;">
+    <span class="post-navigation__arrow-wrapper post-navigation__arrow-prev" style="color:${labelColor};"><i class="eicon-chevron-left" aria-hidden="true"></i></span>
+    <div class="post-navigation__prev--label" style="color:${labelColor};font-size:0.85rem;">${esc(prevLabel)}</div>
+  </div>` : '';
+  const nextHtml = nextLabel ? `<div class="post-navigation__next" style="display:flex;align-items:center;gap:8px;justify-content:flex-end;">
+    <div class="post-navigation__next--label" style="color:${labelColor};font-size:0.85rem;">${esc(nextLabel)}</div>
+    <span class="post-navigation__arrow-wrapper post-navigation__arrow-next" style="color:${labelColor};"><i class="eicon-chevron-right" aria-hidden="true"></i></span>
+  </div>` : '';
+  const prevTitle = `<a href="#" class="post-navigation__prev--title" style="color:${titleColor};text-decoration:none;font-weight:600;">Previous Post</a>`;
+  const nextTitle = `<a href="#" class="post-navigation__next--title" style="color:${titleColor};text-decoration:none;font-weight:600;text-align:right;">Next Post</a>`;
+  return `<nav class="post-navigation" style="display:flex;justify-content:space-between;gap:16px;padding:16px 0;${inSameTerm ? 'border-top:1px solid #e5e7eb;' : ''}">
+    <div class="post-navigation__prev--wrapper" style="display:flex;flex-direction:column;gap:4px;">${prevHtml}${prevTitle}</div>
+    <div class="post-navigation__next--wrapper" style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;">${nextHtml}${nextTitle}</div>
+  </nav>`;
+}
+
+/** Pro `author-box`: avatar + name + bio + button. */
+function renderAuthorBox(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const name = (settings.author_name as string) || 'Author Name';
+  const bio = (settings.author_bio as string) || '';
+  const avatar = (settings.author_avatar as { url?: string } | undefined)?.url || '';
+  const linkText = (settings.link_text as string) || 'View All Posts';
+  const showLink = (settings.show_link as string) === 'yes';
+  const layout = (settings.layout as string) || 'left';
+  const align = (settings.alignment as string) || 'left';
+  const imageSize = ((settings.image_size as { size?: number })?.size) ?? 100;
+  const imageGap = ((settings.image_gap as { size?: number })?.size) ?? 25;
+  const nameColor = resolveSetting(settings, 'name_color', resolvedStyles) || 'inherit';
+  const bioColor = resolveSetting(settings, 'bio_color', resolvedStyles) || 'inherit';
+  const btnColor = resolveSetting(settings, 'button_text_color', resolvedStyles) || 'inherit';
+  const btnBg = resolveSetting(settings, 'button_background_color', resolvedStyles) || 'transparent';
+  const nameTypo = buildPrefixedTypoStyle(settings, 'name_typography', resolvedStyles);
+  const bioTypo = buildPrefixedTypoStyle(settings, 'bio_typography', resolvedStyles);
+  const btnTypo = buildPrefixedTypoStyle(settings, 'button_typography', resolvedStyles);
+  const imgHtml = `<div class="elementor-author-box__avatar" style="flex-shrink:0;">${avatar
+    ? `<img src="${esc(avatar)}" alt="${esc(name)}" loading="lazy" style="width:${imageSize}px;height:${imageSize}px;border-radius:50%;object-fit:cover;${imgFallbackAttr()}" />`
+    : `<div style="width:${imageSize}px;height:${imageSize}px;border-radius:50%;background:#e2e8f0;"></div>`}</div>`;
+  const textAlign = layout === 'left' ? 'left' : 'center';
+  const contentHtml = `<div class="elementor-author-box__text" style="text-align:${textAlign};">
+    <h4 class="elementor-author-box__name" style="margin:0 0 8px;color:${nameColor};${nameTypo}">${esc(name)}</h4>
+    ${bio ? `<div class="elementor-author-box__bio" style="margin:0 0 12px;color:${bioColor};${bioTypo}">${esc(bio)}</div>` : ''}
+    ${showLink ? `<a class="elementor-author-box__button elementor-button elementor-size-xs" href="#" style="display:inline-block;background-color:${btnBg};color:${btnColor};border:1px solid ${btnColor};padding:8px 16px;border-radius:3px;text-decoration:none;${btnTypo}">${esc(linkText)}</a>` : ''}
+  </div>`;
+  const flex = layout === 'left' ? `display:flex;align-items:flex-start;gap:${imageGap}px;text-align:${align};` : `text-align:${align};`;
+  return `<div class="elementor-author-box" style="${flex}${layout !== 'left' ? 'display:flex;flex-direction:column;align-items:center;' : ''}">
+    ${imgHtml}
+    ${contentHtml}
+  </div>`;
+}
+
+/** Pro `archive-posts`: reuse the posts-grid renderer. */
+function renderArchivePosts(settings: Record<string, unknown>): string {
+  const mapped = {
+    posts_count: settings.archive_classic_posts_per_page ?? (settings.posts_per_page ?? 3),
+    columns: settings.archive_classic_columns ?? 2,
+    post_title: '',
+  };
+  return renderPosts(mapped as Record<string, unknown>);
+}
+
+/** Pro `share-buttons`: grid of network share buttons. */
+function renderShareButtons(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const buttons = (settings.share_buttons as Array<{ button?: string; _id?: string }>) || [];
+  const view = (settings.view as string) || 'icon-text';
+  const skin = (settings.skin as string) || 'minimal';
+  const columnGap = ((settings.column_gap as { size?: number })?.size) ?? 20;
+  const primaryColor = resolveSetting(settings, 'primary_color', resolvedStyles) || '#3B82F6';
+  const secondaryColor = resolveSetting(settings, 'secondary_color', resolvedStyles) || '#ffffff';
+  const showLabel = (settings.show_label as string) !== 'no';
+  const networks: Record<string, { label: string; icon: string }> = {
+    facebook: { label: 'Facebook', icon: 'fab fa-facebook-f' },
+    twitter: { label: 'Twitter', icon: 'fab fa-twitter' },
+    linkedin: { label: 'LinkedIn', icon: 'fab fa-linkedin-in' },
+    pinterest: { label: 'Pinterest', icon: 'fab fa-pinterest' },
+    reddit: { label: 'Reddit', icon: 'fab fa-reddit' },
+    whatsapp: { label: 'WhatsApp', icon: 'fab fa-whatsapp' },
+    telegram: { label: 'Telegram', icon: 'fab fa-telegram' },
+    email: { label: 'Email', icon: 'fas fa-envelope' },
+    print: { label: 'Print', icon: 'fas fa-print' },
+    skype: { label: 'Skype', icon: 'fab fa-skype' },
+    tumblr: { label: 'Tumblr', icon: 'fab fa-tumblr' },
+    digg: { label: 'Digg', icon: 'fab fa-digg' },
+    vk: { label: 'VK', icon: 'fab fa-vk' },
+    xing: { label: 'Xing', icon: 'fab fa-xing' },
+  };
+  const btnHtml = buttons.map((b, i) => {
+    const name = (b.button as string) || (i === 0 ? 'facebook' : 'twitter');
+    const meta = networks[name] || networks.twitter!;
+    const iconPart = `<span class="elementor-share-btn__icon"><i class="${meta.icon}" aria-hidden="true"></i></span>`;
+    const textPart = showLabel && (view === 'text' || view === 'icon-text')
+      ? `<span class="elementor-share-btn__text"><span class="elementor-share-btn__title">${esc(meta.label)}</span></span>`
+      : '';
+    return `<div class="elementor-grid-item elementor-repeater-item-${esc(String(b._id || i))}">
+      <div class="elementor-share-btn elementor-share-btn_${esc(name)} elementor-share-btn--${esc(view)} elementor-share-btn-skin--${esc(skin)}" style="background-color:${primaryColor};color:${secondaryColor};display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 16px;border-radius:3px;cursor:pointer;height:100%;">
+        ${iconPart}${textPart}
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="elementor-grid" style="display:grid;grid-template-columns:repeat(${Math.min(buttons.length, 4)},1fr);gap:${columnGap}px;">${btnHtml}</div>`;
+}
+
+/** Pro `gallery`: responsive image grid from `gallery` repeater. */
+function renderProGallery(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const images = (settings.gallery as Array<{ id?: number; url?: string }>) || [];
+  if (images.length === 0) return `<div class="elementor-gallery" style="padding:20px;text-align:center;color:#999;">[Gallery]</div>`;
+  const columns = (settings.columns as number) || 3;
+  const gap = ((settings.gap as { size?: number })?.size) ?? 16;
+  const radius = dimStr(settings.image_border_radius) || '';
+  const items = images.map(img =>
+    `<figure class="elementor-gallery-item" style="margin:0;">
+      <img src="${esc(img.url || '')}" alt="" loading="lazy" style="width:100%;aspect-ratio:1/1;object-fit:cover;display:block;${radius ? `border-radius:${radius};` : ''}"${imgFallbackAttr()} />
+    </figure>`
+  ).join('');
+  return `<div class="elementor-gallery" style="display:grid;grid-template-columns:repeat(${Math.min(columns, 6)},1fr);gap:${gap}px;">${items}</div>`;
+}
+
+/** Core `image-gallery`: grid from `wp_gallery`. */
+function renderImageGallery(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const images = (settings.wp_gallery as Array<{ id?: number; url?: string }>) || [];
+  if (images.length === 0) return '';
+  const columns = parseInt((settings.gallery_columns as string) || '3', 10) || 3;
+  const spacing = settings.image_spacing === 'custom'
+    ? ((settings.image_spacing_custom as { size?: number })?.size ?? 0)
+    : 10;
+  const radius = dimStr(settings.image_border_radius) || '';
+  const items = images.map(img =>
+    `<figure class="gallery-item" style="margin:0;">
+      <img src="${esc(img.url || '')}" alt="" loading="lazy" style="width:100%;aspect-ratio:1/1;object-fit:cover;display:block;${radius ? `border-radius:${radius};` : ''}"${imgFallbackAttr()} />
+    </figure>`
+  ).join('');
+  return `<div class="elementor-image-gallery" style="display:grid;grid-template-columns:repeat(${Math.min(columns, 6)},1fr);gap:${spacing}px;">${items}</div>`;
+}
+
+/** Pro `animated-headline`: headline with highlight / rotating words. */
+function renderAnimatedHeadline(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const tag = (settings.tag as string) || 'h3';
+  const marker = (settings.marker as string) || 'underline';
+  const beforeText = (settings.before_text as string) || '';
+  const highlightedText = (settings.highlighted_text as string) || '';
+  const rotatingText = (settings.rotating_text as string) || '';
+  const animationType = (settings.animation_type as string) || 'clip';
+  const titleColor = resolveSetting(settings, 'title_color', resolvedStyles) || 'inherit';
+  const wordsColor = resolveSetting(settings, 'words_color', resolvedStyles) || titleColor;
+  const markerColor = resolveSetting(settings, 'marker_color', resolvedStyles) || 'inherit';
+  const typo = buildPrefixedTypoStyle(settings, 'text_typography', resolvedStyles);
+  const headlineClass = `elementor-headline elementor-headline-animation-type-${esc(animationType)} elementor-headline--style-${esc(marker)}`;
+  const words = rotatingText.split('\n').filter(w => w.trim());
+  let dynamic: string;
+  if (highlightedText) {
+    dynamic = `<span class="elementor-headline-dynamic-wrapper">
+      <span class="elementor-headline-dynamic-text elementor-headline-text-active" style="color:${wordsColor};">${esc(highlightedText)}</span>
+    </span>`;
+  } else if (words.length > 0) {
+    const inner = words.map((w, i) =>
+      `<span class="elementor-headline-dynamic-text${i === 0 ? ' elementor-headline-text-active' : ''}" style="color:${wordsColor};">${esc(w)}</span>`).join('');
+    dynamic = `<span class="elementor-headline-dynamic-wrapper" data-words="${esc(words.join('|'))}">${inner}</span>`;
+  } else {
+    dynamic = '';
+  }
+  return `<${tag} class="${headlineClass}" style="color:${titleColor};${typo}">
+    ${beforeText ? `<span class="elementor-headline-plain-text elementor-headline-text-wrapper">${esc(beforeText)}&nbsp;</span>` : ''}
+    ${dynamic}
+  </${tag}>`;
+}
+
+/** Pro `text-path`: circular SVG text path. */
+function renderTextPath(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const text = (settings.text as string) || '';
+  const size = ((settings.size as { size?: number })?.size) ?? 120;
+  const align = (settings.align as string) || 'center';
+  const color = resolveSetting(settings, 'text_color_normal', resolvedStyles) || 'inherit';
+  const typo = buildPrefixedTypoStyle(settings, 'text_typography', resolvedStyles);
+  const radius = size / 2 - 10;
+  const circumference = 2 * Math.PI * radius;
+  return `<div class="elementor-text-path" style="text-align:${esc(align)};">
+    <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${esc(text)}" style="overflow:visible;">
+      <defs><path id="sf-text-path" d="M ${size / 2},${size / 2} m -${radius},0 a ${radius},${radius} 0 1,1 ${radius * 2},0 a ${radius},${radius} 0 1,1 -${radius * 2},0" /></defs>
+      <text style="${typo}letter-spacing:4px;fill:${color};">
+        <textPath href="#sf-text-path" startOffset="50%" text-anchor="middle">${esc(text)}</textPath>
+      </text>
+    </svg>
+  </div>`;
+}
+
+/** Pro `flip-box`: front/back flip layers. */
+function renderFlipBox(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const titleA = (settings.title_text_a as string) || '';
+  const descA = (settings.description_text_a as string) || '';
+  const titleB = (settings.title_text_b as string) || '';
+  const descB = (settings.description_text_b as string) || '';
+  const buttonText = (settings.button_text as string) || '';
+  const link = ((settings.link as { url?: string })?.url) || '';
+  const titleTag = (settings.title_tag as string) || 'h3';
+  const flipEffect = (settings.flip_effect as string) || 'flip';
+  const height = ((settings.height as { size?: number })?.size) ?? 300;
+  const bgA = resolveSetting(settings, 'background_a_color', resolvedStyles) || '#3B82F6';
+  const bgB = resolveSetting(settings, 'background_b_color', resolvedStyles) || '#1e293b';
+  const icon = renderIconEl(settings.selected_icon);
+  const alignmentA = (settings.alignment_a as string) || 'center';
+  const alignmentB = (settings.alignment_b as string) || 'center';
+  const verticalA = (settings.vertical_position_a as string) || 'middle';
+  const verticalB = (settings.vertical_position_b as string) || 'middle';
+  const justifyContent = (v: string) => v === 'top' ? 'flex-start' : v === 'bottom' ? 'flex-end' : 'center';
+  const iconSize = ((settings.icon_size as { size?: number })?.size) ?? 35;
+  const titleColorA = resolveSetting(settings, 'title_a_color', resolvedStyles) || '#fff';
+  const titleColorB = resolveSetting(settings, 'title_b_color', resolvedStyles) || '#fff';
+  const descColorA = resolveSetting(settings, 'description_text_a_color', resolvedStyles) || 'rgba(255,255,255,0.85)';
+  const descColorB = resolveSetting(settings, 'description_text_b_color', resolvedStyles) || 'rgba(255,255,255,0.85)';
+  const btnColor = resolveSetting(settings, 'button_text_color', resolvedStyles) || '#fff';
+  const btnBg = resolveSetting(settings, 'button_background_color', resolvedStyles) || 'rgba(0,0,0,0.2)';
+  const layer = (align: string, vPos: string) => `display:flex;flex-direction:column;align-items:${align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center'};justify-content:${justifyContent(vPos)};text-align:${align};`;
+  return `<div class="elementor-flip-box" style="height:${height}px;perspective:1000px;">
+    <div class="elementor-flip-box__inner elementor-flip-box--effect-${esc(flipEffect)}" style="position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform 0.7s;">
+      <div class="elementor-flip-box__layer elementor-flip-box__front" style="position:absolute;inset:0;background-color:${bgA};padding:30px;${layer(alignmentA, verticalA)};border-radius:8px;">
+        <div class="elementor-flip-box__layer__overlay">
+          <div class="elementor-flip-box__layer__inner">
+            ${icon ? `<i class="${esc((settings.selected_icon as { library?: string })?.library || 'fa')} ${esc((settings.selected_icon as { value?: string })?.value || '')}" style="font-size:${iconSize}px;color:${titleColorA};" aria-hidden="true"></i>` : ''}
+            ${titleA ? `<${titleTag} class="elementor-flip-box__layer__title" style="color:${titleColorA};margin:10px 0 0;">${esc(titleA)}</${titleTag}>` : ''}
+            ${descA ? `<div class="elementor-flip-box__layer__description" style="color:${descColorA};margin-top:10px;">${esc(descA)}</div>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="elementor-flip-box__layer elementor-flip-box__back" style="position:absolute;inset:0;background-color:${bgB};padding:30px;${layer(alignmentB, verticalB)};border-radius:8px;transform:rotateY(180deg);">
+        <div class="elementor-flip-box__layer__overlay">
+          <div class="elementor-flip-box__layer__inner">
+            ${titleB ? `<${titleTag} class="elementor-flip-box__layer__title" style="color:${titleColorB};margin:0 0 10px;">${esc(titleB)}</${titleTag}>` : ''}
+            ${descB ? `<div class="elementor-flip-box__layer__description" style="color:${descColorB};margin-bottom:16px;">${esc(descB)}</div>` : ''}
+            ${buttonText && link ? `<a class="elementor-flip-box__button elementor-button elementor-size-sm" href="${esc(link)}" style="display:inline-block;background-color:${btnBg};color:${btnColor};padding:10px 20px;border-radius:3px;text-decoration:none;">${esc(buttonText)}</a>` : ''}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/** Pro `countdown`: digit boxes with labels. */
+function renderProCountdown(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const labels = {
+    days: (settings.label_days as string) || 'Days',
+    hours: (settings.label_hours as string) || 'Hours',
+    minutes: (settings.label_minutes as string) || 'Minutes',
+    seconds: (settings.label_seconds as string) || 'Seconds',
+  };
+  const boxBg = resolveSetting(settings, 'box_background_color', resolvedStyles) || 'transparent';
+  const digitsColor = resolveSetting(settings, 'digits_color', resolvedStyles) || 'inherit';
+  const labelColor = resolveSetting(settings, 'label_color', resolvedStyles) || 'inherit';
+  const boxSpacing = ((settings.box_spacing as { size?: number })?.size) ?? 10;
+  const boxPadding = dimStr(settings.box_padding) || '';
+  const digitsTypo = buildPrefixedTypoStyle(settings, 'digits_typography', resolvedStyles);
+  const labelTypo = buildPrefixedTypoStyle(settings, 'label_typography', resolvedStyles);
+  const boxStyle = `background-color:${boxBg};${boxPadding ? `padding:${boxPadding};` : ''}border-radius:5px;text-align:center;min-width:80px;`;
+  const item = (num: string, label: string) => `<div class="elementor-countdown-item" style="${boxStyle}">
+    <span class="elementor-countdown-digits" style="color:${digitsColor};font-size:2rem;font-weight:700;line-height:1.2;display:block;${digitsTypo}">${num}</span>
+    <span class="elementor-countdown-label" style="color:${labelColor};display:block;font-size:0.9rem;${labelTypo}">${esc(label)}</span>
+  </div>`;
+  return `<div class="elementor-countdown-wrapper" style="display:flex;gap:${boxSpacing}px;justify-content:center;flex-wrap:wrap;">
+    ${item('00', labels.days)}
+    ${item('00', labels.hours)}
+    ${item('00', labels.minutes)}
+    ${item('00', labels.seconds)}
+  </div>`;
+}
+
+// ============================================================================
+// ElementsKit widgets
+// ============================================================================
+
+/** ElementsKit team (`elementskit-team`): card with photo, name, socials. */
+function renderElementsKitTeam(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const image = (settings.ekit_team_image as { url?: string; alt?: string } | undefined)?.url || '';
+  const name = (settings.ekit_team_name as string) || 'Team Member';
+  const position = (settings.ekit_team_position as string) || '';
+  const description = (settings.ekit_team_description as string) || (settings.ekit_team_short_description as string) || '';
+  const phone = (settings.ekit_team_phone as string) || '';
+  const email = (settings.ekit_team_email as string) || '';
+  const socials = (settings.ekit_team_social_icons as Array<{ ekit_team_label?: string; ekit_team_icons?: { value?: string; library?: string }; ekit_team_link?: { url?: string } }>) || [];
+  const nameColor = resolveSetting(settings, 'ekit_team_name_color', resolvedStyles) || 'inherit';
+  const posColor = resolveSetting(settings, 'ekit_team_position_color', resolvedStyles) || '#999';
+  const socialHtml = socials.map(s => {
+    const icon = renderIconEl(s.ekit_team_icons);
+    if (!icon) return '';
+    const link = s.ekit_team_link?.url || '#';
+    return `<a href="${esc(link)}" target="_blank" rel="noopener" style="display:inline-flex;width:34px;height:34px;border-radius:50%;align-items:center;justify-content:center;background:rgba(0,0,0,0.08);color:inherit;text-decoration:none;margin:0 4px;">${icon}</a>`;
+  }).join('');
+  return `<div class="ekit-wid-con">
+    <div class="elementskit-team" style="text-align:center;">
+      <div class="elementskit-team__image" style="overflow:hidden;border-radius:12px;">
+        ${image ? `<img src="${esc(image)}" alt="${esc(name)}" loading="lazy" style="width:100%;display:block;object-fit:cover;"${imgFallbackAttr()} />` : '<div style="aspect-ratio:3/4;background:#e2e8f0;"></div>'}
+      </div>
+      <div class="elementskit-team__content" style="padding:16px 0;">
+        <h3 class="elementskit-team__name" style="margin:0 0 4px;color:${nameColor};font-size:1.2rem;">${esc(name)}</h3>
+        ${position ? `<p class="elementskit-team__position" style="margin:0 0 8px;color:${posColor};font-size:0.9rem;">${esc(position)}</p>` : ''}
+        ${description ? `<p class="elementskit-team__description" style="margin:0 0 12px;color:inherit;font-size:0.9rem;line-height:1.6;">${esc(description)}</p>` : ''}
+        ${phone || email ? `<p class="elementskit-team__contact" style="margin:0 0 8px;font-size:0.85rem;color:inherit;">${phone ? `${esc(phone)}${email ? ' | ' : ''}` : ''}${email ? esc(email) : ''}</p>` : ''}
+        ${socialHtml ? `<div class="elementskit-team__socials" style="margin-top:8px;">${socialHtml}</div>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+/** ElementsKit social media (`elementskit-social-media`): icon/label links. */
+function renderElementsKitSocialMedia(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const items = (settings.ekit_socialmedia_add_icons as Array<{ ekit_socialmedia_label?: string; ekit_socialmedia_icons?: { value?: string; library?: string }; ekit_socialmedia_link?: { url?: string }; _id?: string }>) || [];
+  const style = (settings.ekit_socialmedia_style as string) || 'icon';
+  const align = (settings.ekit_socialmedai_list_align as string) || 'left';
+  const list = items.map(it => {
+    const icon = renderIconEl(it.ekit_socialmedia_icons) || `<i class="icon icon-globe" aria-hidden="true"></i>`;
+    const link = it.ekit_socialmedia_link?.url || '#';
+    const label = it.ekit_socialmedia_label || '';
+    const text = style === 'text'
+      ? `<span style="font-weight:500;">${esc(label)}</span>`
+      : style === 'icon-text'
+        ? `<span style="font-weight:500;display:flex;align-items:center;gap:8px;">${icon}${esc(label)}</span>`
+        : icon;
+    return `<li style="list-style:none;">
+      <a href="${esc(link)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border:1px solid #e5e7eb;border-radius:6px;color:inherit;text-decoration:none;font-size:0.9rem;">${text}</a>
+    </li>`;
+  }).join('');
+  return `<div class="ekit-wid-con">
+    <ul class="ekit-social-media-list" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:${esc(align)};padding:0;margin:0;">${list}</ul>
+  </div>`;
+}
+
+/** ElementsKit social share (`elementskit-social-share`): share buttons. */
+function renderElementsKitSocialShare(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const items = (settings.ekit_socialshare_add_icons as Array<{ ekit_socialshare_label?: string; ekit_socialshare_icons?: { value?: string; library?: string }; _id?: string }>) || [];
+  const align = (settings.ekit_socialshare_list_align as string) || 'left';
+  const list = items.map((it, i) => {
+    const icon = renderIconEl(it.ekit_socialshare_icons) || `<i class="icon icon-share-2" aria-hidden="true"></i>`;
+    const label = it.ekit_socialshare_label || `Share ${i + 1}`;
+    return `<li style="list-style:none;">
+      <a href="#" onclick="return false;" style="display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border:1px solid #e5e7eb;border-radius:6px;color:inherit;text-decoration:none;font-size:0.9rem;">${icon}<span style="font-weight:500;">${esc(label)}</span></a>
+    </li>`;
+  }).join('');
+  return `<div class="ekit-wid-con">
+    <ul class="ekit-social-share-list" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:${esc(align)};padding:0;margin:0;">${list}</ul>
+  </div>`;
+}
+
+/** ElementsKit client logo (`elementskit-client-logo`): logo grid. */
+function renderElementsKitClientLogo(settings: Record<string, unknown>): string {
+  const logos = (settings.ekit_client_logo_repiter as Array<{ ekit_client_logo_list_title?: string; ekit_client_logo_image_normal?: { url?: string }; _id?: string }>) || [];
+  if (logos.length === 0) return `<div class="ekit-wid-con"><div class="elementskit-clients-slider" style="padding:20px;text-align:center;color:#999;">[Client Logos]</div></div>`;
+  const columns = ((settings.ekit_client_logo_slidetosho as { size?: number })?.size) || 4;
+  const minHeight = ((settings.ekit_client_logo_container_min_height as { size?: number })?.size) || 80;
+  const items = logos.map(l => {
+    const url = l.ekit_client_logo_image_normal?.url || '';
+    return `<div class="elementskit-clients-item" style="min-height:${minHeight}px;display:flex;align-items:center;justify-content:center;padding:16px;">
+      ${url ? `<img src="${esc(url)}" alt="${esc(l.ekit_client_logo_list_title || 'logo')}" loading="lazy" style="max-width:100%;max-height:${minHeight - 20}px;object-fit:contain;${imgFallbackAttr()}" />` : `<span style="color:#94a3b8;">${esc(l.ekit_client_logo_list_title || 'Logo')}</span>`}
+    </div>`;
+  }).join('');
+  return `<div class="ekit-wid-con">
+    <div class="elementskit-clients-slider" style="display:grid;grid-template-columns:repeat(${Math.min(columns, 6)},1fr);gap:12px;align-items:center;">${items}</div>
+  </div>`;
+}
+
+/** ElementsKit pricing (`elementskit-pricing`): pricing card. */
+function renderElementsKitPricing(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const title = (settings.ekit_pricing_table_title as string) || '';
+  const subtitle = (settings.ekit_pricing_table_subtitle as string) || '';
+  const currency = (settings.ekit_pricing_currency_icon as string) || '$';
+  const price = (settings.ekit_pricing_table_price as string) || '0';
+  const duration = (settings.ekit_pricing_table_duration as string) || '';
+  const content = (settings.ekit_pricing_table_content as string) || '';
+  const btnText = (settings.ekit_pricing_btn_text as string) || 'Get Started';
+  const items = (settings.ekit_pricing_table_content_repeater as Array<{ ekit_pricing_list?: string; ekit_pricing_check_icons?: { value?: string }; _id?: string }>) || [];
+  const titleColor = resolveSetting(settings, 'ekit_pricing_title_color', resolvedStyles) || 'inherit';
+  const priceColor = resolveSetting(settings, 'ekit_pricing_price_color', resolvedStyles) || 'inherit';
+  const btnBg = resolveSetting(settings, 'ekit_pricing_btn_bg_color_group_color', resolvedStyles)
+    || resolveSetting(settings, 'ekit_pricing_btn_bg_color_group_color_b', resolvedStyles)
+    || '#3B82F6';
+  const btnColor = resolveSetting(settings, 'ekit_pricing_btn_color', resolvedStyles) || '#fff';
+  const listHtml = items.map(it => {
+    const checkIcon = (it.ekit_pricing_check_icons as { value?: string } | undefined)?.value || 'fas fa-check';
+    return `<li style="list-style:none;display:flex;align-items:center;gap:10px;padding:8px 0;">
+      <i class="${esc(checkIcon)}" style="color:#22c55e;font-size:0.85rem;" aria-hidden="true"></i>
+      <span style="font-size:0.95rem;">${esc(it.ekit_pricing_list || '')}</span>
+    </li>`;
+  }).join('');
+  return `<div class="ekit-wid-con">
+    <div class="elementskit-pricing-card" style="text-align:center;padding:32px;border:1px solid #e5e7eb;border-radius:12px;background:#fff;">
+      ${title ? `<h3 class="elementskit-pricing-card__title" style="margin:0 0 4px;color:${titleColor};font-size:1.35rem;">${esc(title)}</h3>` : ''}
+      ${subtitle ? `<p class="elementskit-pricing-card__subtitle" style="margin:0 0 16px;color:#64748b;font-size:0.9rem;">${esc(subtitle)}</p>` : ''}
+      <div class="elementskit-pricing-card__price" style="margin:0 0 4px;color:${priceColor};">
+        <span style="font-size:1.5rem;vertical-align:top;">${esc(currency)}</span><span style="font-size:3rem;font-weight:700;">${esc(price)}</span>
+        ${duration ? `<span style="font-size:0.9rem;color:#64748b;">${esc(duration)}</span>` : ''}
+      </div>
+      ${content ? `<p class="elementskit-pricing-card__content" style="margin:8px 0 12px;color:#475569;font-size:0.9rem;">${esc(content)}</p>` : ''}
+      ${listHtml ? `<ul class="elementskit-pricing-card__features" style="padding:0;margin:16px 0;text-align:left;border-top:1px solid #f1f5f9;border-bottom:1px solid #f1f5f9;">${listHtml}</ul>` : ''}
+      ${btnText ? `<a href="#" class="elementskit-btn" style="display:inline-block;background:${btnBg};color:${btnColor};padding:12px 28px;border-radius:4px;text-decoration:none;font-weight:600;">${esc(btnText)}</a>` : ''}
+    </div>
+  </div>`;
+}
+
+/** ElementsKit WPForms (`elementskit-wp-forms`): styled form placeholder. */
+function renderElementsKitWPForms(settings: Record<string, unknown>): string {
+  const formId = (settings.ekit_wpform_form_id as string) || '';
+  const fieldBg = (settings.ekit_wpForms_field_bg_color as string) || '#ffffff';
+  const fieldBorder = (settings.ekit_wpForms_field_border_border as string) || 'solid';
+  const fieldRadius = dimStr(settings.ekit_wpForms_field_radius) || '3px';
+  const labelColor = (settings.ekit_wpForms_text_color_label as string) || 'inherit';
+  const btnBg = (settings.ekit_wpForms_button_bg_color_normal as string) || '#3B82F6';
+  const btnColor = (settings.ekit_wpForms_button_text_color_normal as string) || '#fff';
+  const fieldStyle = `width:100%;padding:12px;border:1px solid ${fieldBorder === 'none' ? 'transparent' : '#d3d3d3'};background-color:${fieldBg};border-radius:${fieldRadius};box-sizing:border-box;`;
+  return `<div class="ekit-wid-con">
+    <div class="elementskit-wpforms-container" style="max-width:480px;">
+      <div style="margin-bottom:16px;">
+        <label style="display:block;margin-bottom:6px;color:${labelColor};font-weight:500;">Name</label>
+        <input type="text" placeholder="Your Name" style="${fieldStyle}" />
+      </div>
+      <div style="margin-bottom:16px;">
+        <label style="display:block;margin-bottom:6px;color:${labelColor};font-weight:500;">Email</label>
+        <input type="email" placeholder="Your Email" style="${fieldStyle}" />
+      </div>
+      <div style="margin-bottom:16px;">
+        <label style="display:block;margin-bottom:6px;color:${labelColor};font-weight:500;">Message</label>
+        <textarea placeholder="Your Message" style="${fieldStyle}min-height:100px;resize:vertical;"></textarea>
+      </div>
+      <button type="submit" style="background:${btnBg};color:${btnColor};border:none;padding:14px 32px;border-radius:${fieldRadius};cursor:pointer;font-weight:600;">Submit</button>
+      ${formId ? `<p style="margin:8px 0 0;font-size:0.8rem;color:#999;text-align:center;">Form ID: ${esc(formId)}</p>` : ''}
+    </div>
+  </div>`;
+}
+
+/** ElementsKit post list (`elementskit-post-list`): icon list of posts. */
+function renderElementsKitPostList(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const items = (settings.icon_list as Array<{ text?: string; icon?: { value?: string }; _id?: string }>) || [];
+  const icons = settings.icons as { value?: string; library?: string } | undefined;
+  const list = items.map(it => {
+    const icon = it.icon?.value || icons?.value || '';
+    return `<li style="list-style:none;display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #f1f5f9;">
+      ${icon ? `<i class="${esc(icon)}" style="color:#3B82F6;font-size:1rem;" aria-hidden="true"></i>` : ''}
+      <a href="#" style="text-decoration:none;color:inherit;font-size:0.95rem;">${esc(it.text || 'Post Title')}</a>
+    </li>`;
+  }).join('');
+  return `<div class="ekit-wid-con">
+    <ul class="elementskit-post-list" style="padding:0;margin:0;">${list}</ul>
+  </div>`;
+}
+
+// ============================================================================
+// Jeg Elementor Kit widgets
+// ============================================================================
+
+/** JKit icon box (`jkit_icon_box`): icon header + title + description + button. */
+function renderJkitIconBox(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const icon = renderIconEl(settings.sg_icon_header);
+  const iconType = (settings.sg_icon_type as string) || 'icon';
+  const iconImage = (settings.sg_icon_image as { url?: string } | undefined)?.url || '';
+  const iconPosition = (settings.sg_setting_icon_position_responsive as string) || 'top';
+  const align = (settings.sg_setting_content_alignment_responsive as string) || 'center';
+  const titleText = (settings.sg_icon_text as string) || '';
+  const titleTag = (settings.sg_setting_html_tag as string) || 'h3';
+  const description = (settings.sg_icon_description as string) || '';
+  const btnLabel = (settings.sg_readmore_button_label as string) || '';
+  const btnLink = ((settings.sg_readmore_button_link as { url?: string })?.url) || '';
+  const badge = (settings.sg_badge_text as string) || '';
+  const titleColor = resolveSetting(settings, 'st_content_title_color_responsive', resolvedStyles)
+    || resolveSetting(settings, 'st_content_title_color', resolvedStyles) || 'inherit';
+  const descColor = resolveSetting(settings, 'st_content_description_color_responsive', resolvedStyles)
+    || resolveSetting(settings, 'st_content_description_color', resolvedStyles) || 'inherit';
+  const iconColor = resolveSetting(settings, 'st_icon_color_responsive', resolvedStyles) || 'inherit';
+  const iconSize = ((settings.st_icon_size_responsive as { size?: number })?.size) || ((settings.st_icon_size as { size?: number })?.size) || 40;
+  const iconPadding = dimStr(settings.st_icon_padding_responsive);
+  const iconBg = resolveSetting(settings, 'st_icon_bg_color_responsive', resolvedStyles) || '';
+  const containerBg = resolveSetting(settings, 'st_container_background_background_color', resolvedStyles) || '';
+  const containerBgB = resolveSetting(settings, 'st_container_background_background_color_b', resolvedStyles) || '';
+  const containerRadius = dimStr(settings.st_container_border_radius_responsive) || '';
+  const containerPadding = dimStr(settings.st_container_padding_responsive) || '';
+  let iconHtml = '';
+  if (iconType === 'image' && iconImage) {
+    iconHtml = `<img src="${esc(iconImage)}" alt="" loading="lazy" style="width:${iconSize}px;height:${iconSize}px;object-fit:cover;${imgFallbackAttr()}" />`;
+  } else if (icon) {
+    iconHtml = `<i class="${esc((settings.sg_icon_header as { library?: string })?.library || 'fa')} ${esc((settings.sg_icon_header as { value?: string })?.value || '')}" style="font-size:${iconSize}px;color:${iconColor};${iconPadding ? `padding:${iconPadding};` : ''}${iconBg ? `background:${iconBg};` : ''}border-radius:50%;display:inline-flex;align-items:center;justify-content:center;" aria-hidden="true"></i>`;
+  }
+  const rowLayout = iconPosition === 'left' || iconPosition === 'right';
+  const flex = rowLayout ? `display:flex;flex-direction:${iconPosition === 'right' ? 'row-reverse' : 'row'};gap:16px;align-items:flex-start;` : `text-align:${align};`;
+  const gradient = containerBg && containerBgB
+    ? `background:linear-gradient(${((settings.st_container_background_background_gradient_angle as { size?: number })?.size) ?? 135}deg, ${containerBgB}, ${containerBg});`
+    : containerBg ? `background-color:${containerBg};` : '';
+  return `<div class="jeg-elementor-kit jkit-icon-box" style="${gradient}${containerRadius ? `border-radius:${containerRadius};` : ''}${containerPadding ? `padding:${containerPadding};` : ''}position:relative;">
+    ${badge ? `<span style="position:absolute;top:0;right:0;background:#f59e0b;color:#fff;font-size:0.7rem;font-weight:700;padding:4px 10px;border-radius:0 0 0 8px;letter-spacing:0.05em;">${esc(badge)}</span>` : ''}
+    <div style="${flex}">
+      ${iconHtml ? `<div class="icon-wrapper" style="flex-shrink:0;">${iconHtml}</div>` : ''}
+      <div class="content-wrapper">
+        ${titleText ? `<${titleTag} class="icon-box-title" style="color:${titleColor};margin:0 0 8px;font-size:1.25rem;">${esc(titleText)}</${titleTag}>` : ''}
+        ${description ? `<p class="icon-box-description" style="color:${descColor};margin:0 0 12px;font-size:0.95rem;line-height:1.6;">${esc(description)}</p>` : ''}
+        ${btnLabel && btnLink ? `<a href="${esc(btnLink)}" style="display:inline-block;margin-top:8px;font-weight:600;text-decoration:underline;text-underline-offset:4px;">${esc(btnLabel)}</a>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+/** JKit button (`jkit_button`). */
+function renderJkitButton(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const label = (settings.sg_content_label as string) || 'Button';
+  const link = ((settings.sg_content_link as { url?: string })?.url) || '#';
+  const align = (settings.sg_setting_alignment_responsive as string) || (settings.sg_setting_alignment as string) || 'left';
+  const bg = resolveSetting(settings, 'st_button_normal_background_background_color', resolvedStyles)
+    || resolveSetting(settings, 'st_button_normal_background_background_color_b', resolvedStyles)
+    || '#3B82F6';
+  const hoverBg = resolveSetting(settings, 'st_button_hover_background_background_color', resolvedStyles) || bg;
+  const color = resolveSetting(settings, 'st_button_normal_color_responsive', resolvedStyles)
+    || resolveSetting(settings, 'st_button_normal_color', resolvedStyles) || '#fff';
+  const hoverColor = resolveSetting(settings, 'st_button_hover_color_responsive', resolvedStyles) || color;
+  const padding = dimStr(settings.st_button_padding_responsive) || '12px 24px';
+  const radius = dimStr(settings.st_border_normal_border_radius_responsive) || '';
+  const width = ((settings.st_button_width_responsive as { size?: number; unit?: string })?.size);
+  const widthUnit = ((settings.st_button_width_responsive as { size?: number; unit?: string })?.unit) || 'px';
+  const btnStyle = `background-color:${bg};color:${color};padding:${padding};${radius ? `border-radius:${radius};` : ''}${width ? `width:${width}${widthUnit};` : ''}border:none;cursor:pointer;font-weight:600;display:inline-block;text-align:center;text-decoration:none;`;
+  return `<div class="jeg-elementor-kit jkit-button" style="text-align:${esc(align)};">
+    <a href="${esc(link)}" style="${btnStyle}" onmouseover="this.style.backgroundColor='${hoverBg}';this.style.color='${hoverColor}';" onmouseout="this.style.backgroundColor='${bg}';this.style.color='${color}';">${esc(label)}</a>
+  </div>`;
+}
+
+/** JKit fun fact (`jkit_fun_fact`): icon + animated number + title. */
+function renderJkitFunFact(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const iconType = (settings.sg_icon_type as string) || 'icon';
+  const icon = renderIconEl(settings.sg_icon_choose);
+  const iconImage = (settings.sg_icon_image as { url?: string } | undefined)?.url || '';
+  const number = (settings.sg_content_number as string) || '0';
+  const prefix = (settings.sg_content_number_prefix as string) || '';
+  const suffix = (settings.sg_content_number_suffix as string) || '';
+  const title = (settings.sg_content_title as string) || '';
+  const titleTag = (settings.sg_setting_html_tag as string) || 'span';
+  const superOn = (settings.sg_setting_enable_super as string) === 'yes';
+  const superText = (settings.sg_content_super as string) || '';
+  const align = (settings.sg_setting_alignment_responsive as string) || 'center';
+  const numberColor = resolveSetting(settings, 'st_content_number_color_responsive', resolvedStyles) || 'inherit';
+  const titleColor = resolveSetting(settings, 'st_content_title_color_responsive', resolvedStyles) || 'inherit';
+  const iconColor = resolveSetting(settings, 'st_icon_color_responsive', resolvedStyles) || 'inherit';
+  const iconSize = ((settings.st_icon_size_responsive as { size?: number })?.size) || 40;
+  const numberTypo = buildPrefixedTypoStyle(settings, 'st_content_number_typography_content_typography', resolvedStyles);
+  const titleTypo = buildPrefixedTypoStyle(settings, 'st_content_title_typography_content_typography', resolvedStyles);
+  let iconHtml = '';
+  if (iconType === 'image' && iconImage) {
+    iconHtml = `<img src="${esc(iconImage)}" alt="" loading="lazy" style="width:${iconSize}px;height:${iconSize}px;object-fit:cover;${imgFallbackAttr()}" />`;
+  } else if (icon) {
+    iconHtml = `<i class="${esc((settings.sg_icon_choose as { library?: string })?.library || 'fa')} ${esc((settings.sg_icon_choose as { value?: string })?.value || '')}" style="font-size:${iconSize}px;color:${iconColor};" aria-hidden="true"></i>`;
+  }
+  return `<div class="jeg-elementor-kit jkit-funfact" style="text-align:${esc(align)};">
+    ${iconHtml ? `<div class="funfact-icon" style="margin-bottom:12px;">${iconHtml}</div>` : ''}
+    <div class="funfact-number" style="color:${numberColor};${numberTypo}">
+      ${prefix ? `<span>${esc(prefix)}</span>` : ''}
+      <span class="number" data-value="${esc(number)}" style="font-size:2.5rem;font-weight:700;line-height:1.1;">${esc(number)}</span>
+      ${superOn && superText ? `<sup style="top:-0.6em;font-size:1rem;">${esc(superText)}</sup>` : ''}
+      ${suffix ? `<span>${esc(suffix)}</span>` : ''}
+    </div>
+    ${title ? `<${titleTag} class="funfact-title" style="color:${titleColor};${titleTypo}margin-top:6px;display:block;">${esc(title)}</${titleTag}>` : ''}
+  </div>`;
+}
+
+/** JKit post block (`jkit_post_block`): recent-posts grid. */
+function renderJkitPostBlock(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const columns = ((settings.sg_content_column_responsive as { size?: number })?.size) || 3;
+  const number = ((settings.number_post as { size?: number })?.size) || ((settings.number_post as number) ?? 3);
+  const excerptMore = (settings.sg_content_excerpt_more as string) || '...';
+  const readMore = (settings.sg_content_readmore_text as string) || 'Read More';
+  const categoryColor = resolveSetting(settings, 'st_category_color_responsive', resolvedStyles) || 'inherit';
+  const titleColor = resolveSetting(settings, 'st_title_normal_color_responsive', resolvedStyles) || 'inherit';
+  const excerptColor = resolveSetting(settings, 'st_excerpt_color_responsive', resolvedStyles) || 'inherit';
+  const metaColor = resolveSetting(settings, 'st_meta_color_responsive', resolvedStyles) || '#999';
+  const readmoreBg = resolveSetting(settings, 'st_readmore_normal_background_background_color', resolvedStyles) || '#3B82F6';
+  const titleTypo = buildPrefixedTypoStyle(settings, 'st_title_normal_typography_content_typography', resolvedStyles);
+  const titles = ['Design Trends for the New Year', 'How Automation Boosts Productivity', 'A Beginner\'s Guide to Web Design', 'Case Study: Scaling a Startup', 'The Future of AI in Business', 'Remote Work Essentials'];
+  const posts = Array.from({ length: Math.min(number, 6) }, (_, i) => {
+    const title = titles[i % titles.length];
+    return `<article style="border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;background:#fff;">
+      <div style="aspect-ratio:16/10;background:linear-gradient(135deg,#cbd5e1,#94a3b8);"></div>
+      <div style="padding:16px;">
+        <span style="color:${categoryColor};font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;">Category</span>
+        <h3 style="margin:8px 0;color:${titleColor};font-size:1.05rem;${titleTypo}">${esc(title)}</h3>
+        <p style="margin:0 0 12px;color:${excerptColor};font-size:0.9rem;line-height:1.5;">Lorem ipsum dolor sit amet, consectetur adipiscing elit.${esc(excerptMore)}</p>
+        <div style="display:flex;justify-content:space-between;align-items:center;color:${metaColor};font-size:0.8rem;">
+          <span>John Doe &middot; Jan 12</span>
+          <a href="#" style="display:inline-block;background:${readmoreBg};color:#fff;padding:6px 14px;border-radius:4px;text-decoration:none;font-size:0.8rem;">${esc(readMore)}</a>
+        </div>
+      </div>
+    </article>`;
+  }).join('');
+  return `<div class="jeg-elementor-kit jkit-post-block">
+    <div style="display:grid;grid-template-columns:repeat(${Math.min(columns, 3)},1fr);gap:20px;">${posts}</div>
+  </div>`;
+}
+
+/** JKit nav menu (`jkit_nav_menu`): inline menu matching Jeg markup. */
+function renderJkitNavMenu(settings: Record<string, unknown>, resolvedStyles: ResolvedStyles): string {
+  const align = (settings.sg_menu_alignment_responsive as string) || 'center';
+  const color = resolveSetting(settings, 'st_menu_item_text_normal_color_responsive', resolvedStyles) || 'inherit';
+  const hoverColor = resolveSetting(settings, 'st_menu_item_text_hover_color_responsive', resolvedStyles) || color;
+  const activeColor = resolveSetting(settings, 'st_menu_item_text_active_color_responsive', resolvedStyles) || hoverColor;
+  const spacing = dimStr(settings.st_menu_item_spacing_responsive);
+  const wrapperHeight = ((settings.st_menu_wrapper_height_responsive as { size?: number })?.size);
+  const typo = buildPrefixedTypoStyle(settings, 'st_menu_item_typography_content_typography', resolvedStyles);
+  const links = ['Home', 'About', 'Services', 'Blog', 'Contact'];
+  const items = links.map((l, i) =>
+    `<a href="#" style="text-decoration:none;color:${i === 0 ? activeColor : color};font-weight:500;${typo}${spacing ? `padding:${spacing};` : 'padding:0 14px;'}" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${i === 0 ? activeColor : color}'">${esc(l)}</a>`).join('');
+  return `<div class="jeg-elementor-kit jkit-nav-menu" style="text-align:${esc(align)};${wrapperHeight ? `height:${wrapperHeight}px;display:flex;align-items:center;` : ''}">
+    <nav class="jkit-menu" aria-label="Menu" style="display:inline-flex;flex-wrap:wrap;">${items}</nav>
   </div>`;
 }
 

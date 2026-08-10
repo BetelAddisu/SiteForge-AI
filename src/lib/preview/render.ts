@@ -352,12 +352,18 @@ export function resolveKitStyles(kitStyles: ElementorKitStyles): ResolvedStyles 
  */
 export function renderElementorToHtml(
   elements: ElementorNode[],
-  options?: { title?: string; brandTokens?: BrandTokens; globalKitPageSettings?: Record<string, unknown> }
+  options?: {
+    title?: string;
+    brandTokens?: BrandTokens;
+    globalKitPageSettings?: Record<string, unknown>;
+    resolveTemplate?: (templateId: string) => ElementorNode[] | null;
+  }
 ): string {
   return renderDocument(elements, {
     title: options?.title,
     brandTokens: options?.brandTokens,
     globalKitPageSettings: options?.globalKitPageSettings,
     extractKit: extractKitStyles,
+    resolveTemplate: options?.resolveTemplate,
   });
 }

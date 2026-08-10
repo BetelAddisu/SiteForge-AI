@@ -46,6 +46,20 @@ export interface RenderContext {
   depth: number;
   /** Renders a child node (used by nested widgets, e.g. nested-accordion/tabs). */
   renderChild?: (node: ElementorNode) => string;
+  /**
+   * Resolve an Elementor Pro `template` widget's `template_id` (a WordPress
+   * post ID) to the referenced document's element tree. Mirrors Elementor's
+   * `frontend->get_builder_content_for_display()`. Returns null when the
+   * referenced template is missing/unavailable. When absent, template widgets
+   * render their unsupported placeholder.
+   */
+  resolveTemplate?: (templateId: string) => ElementorNode[] | null;
+  /**
+   * IDs of templates currently being rendered (recursion guard). Shared by
+   * reference across the whole render so an A -> B -> A cycle is detected and
+   * broken instead of recursing forever.
+   */
+  templateStack?: string[];
 }
 
 // ============================================================================
@@ -252,6 +266,17 @@ function buildContainerStyle(settings: Record<string, unknown>, resolvedStyles?:
     }
   } else if (bg === 'classic' && bgColor) {
     parts.push(`background:${bgColor}`);
+  } else if (bg === 'video') {
+    // A video background shows its fallback/poster image as the element's own
+    // background (Elementor renders the image behind the video). Without it the
+    // element is transparent until the video loads — or forever in a static preview.
+    const fallback = settings.background_video_fallback as { url?: string } | undefined;
+    if (fallback?.url) {
+      const position = (settings.background_position as string) || 'center center';
+      const repeat = (settings.background_repeat as string) || 'no-repeat';
+      const size = (settings.background_size as string) || 'cover';
+      parts.push(`background-image:url(${esc(fallback.url)});background-position:${position};background-repeat:${repeat};background-size:${size}`);
+    }
   }
 
   // Readable text color on this element: only emit when there is an actual
@@ -347,7 +372,7 @@ function renderBackgroundOverlay(settings: Record<string, unknown>, resolvedStyl
         }
         const poster = overlayImage?.url ? ` poster="${esc(overlayImage.url)}"` : '';
         overlay = `<div class="elementor-background-video-container">${ytMatch
-          ? `<iframe src="${esc(videoUrl)}" class="elementor-background-video" frameborder="0" allow="autoplay;encrypted-media" allowfullscreen${poster}></iframe>`
+          ? `<iframe src="${esc(videoUrl)}" class="elementor-background-video" frameborder="0" allow="autoplay;encrypted-media" allowfullscreen></iframe>`
           : `<video class="elementor-background-video" src="${esc(videoUrl)}" autoplay muted loop playsinline${poster}></video>`}</div>${overlay}`;
       }
     }
@@ -573,28 +598,59 @@ export function renderColumn(node: ElementorNode, ctx: RenderContext, inColumn =
 // Container
 // ============================================================================
 
+/** Convert Elementor's `flex_gap` object (`{column,row,isLinked,unit,size}`) to
+ * the `--gap`/`--row-gap`/`--column-gap` CSS variables Elementor emits. */
+function flexGapCssVars(gap: unknown): string {
+  if (!gap || typeof gap !== 'object') return '';
+  const g = gap as { column?: unknown; row?: unknown; size?: unknown; unit?: unknown };
+  const unit = typeof g.unit === 'string' && g.unit ? g.unit : 'px';
+  const rowRaw = g.row ?? g.size;
+  const colRaw = g.column ?? g.size;
+  const fmt = (v: unknown): string => (v === undefined || v === null || v === '') ? '' : `${v}${unit}`;
+  const r = fmt(rowRaw);
+  const c = fmt(colRaw);
+  if (!r && !c) return '';
+  return `--gap:${r || '0'} ${c || '0'};--row-gap:${r || '0'};--column-gap:${c || '0'};`;
+}
+
 export function renderContainer(node: ElementorNode, ctx: RenderContext, inColumn = false): string {
   const settings = node.settings || {};
   const resolvedStyles = resolvedStylesFromKit(ctx.kit);
   const isChild = node.isInner === true || ctx.depth > 0 || inColumn;
 
   const isBoxed = (settings.content_width as string) !== 'full';
-  const flexDir = (settings.flex_direction as string) || 'row';
+  const flexDir = (settings.flex_direction as string) || '';
   const classes = ['e-con', isChild ? 'e-child' : 'e-parent', isBoxed ? 'e-con-boxed' : 'e-con-full'];
   if (flexDir) classes.push(`e-con-${flexDir}`);
   if (settings.content_position) classes.push(`e-con-${settings.content_position}`);
 
+  // Elementor stores container flex layout under `flex_*`-prefixed keys and
+  // emits them as CSS variables on the `.e-con` element, consumed by the base
+  // `.e-con` rules (see `controls/groups/flex-container.php` + frontend.css).
+  const flexVars: string[] = [];
+  if (flexDir) {
+    flexVars.push(`--flex-direction:${flexDir}`);
+    flexVars.push(`--flex-wrap-mobile:${flexDir === 'row-reverse' ? 'wrap-reverse' : 'wrap'}`);
+  }
+  const justify = (settings.flex_justify_content as string) || (settings.justify_content as string) || '';
+  if (justify) flexVars.push(`--justify-content:${justify}`);
+  const align = (settings.flex_align_items as string) || (settings.align_items as string) || '';
+  if (align) flexVars.push(`--align-items:${align}`);
+  else if (settings.content_position) {
+    const posMap: Record<string, string> = { top: 'flex-start', middle: 'center', bottom: 'flex-end', center: 'center' };
+    flexVars.push(`--align-items:${posMap[String(settings.content_position)] || String(settings.content_position)}`);
+  }
+  const flexWrap = (settings.flex_wrap as string) || '';
+  if (flexWrap) flexVars.push(`--flex-wrap:${flexWrap}`);
+  const flexAlignContent = (settings.flex_align_content as string) || '';
+  if (flexAlignContent) flexVars.push(`--align-content:${flexAlignContent}`);
+  const gapVars = flexGapCssVars(settings.flex_gap);
+  if (gapVars) flexVars.push(gapVars);
+
   const conStyleParts: string[] = [];
   const baseStyle = buildContainerStyle(settings, resolvedStyles);
   if (baseStyle) conStyleParts.push(baseStyle);
-  // Flex alignment — Elementor emits these as per-breakpoint settings; apply
-  // the desktop values so rows/columns are positioned instead of stretching.
-  if (settings.justify_content) conStyleParts.push(`justify-content:${settings.justify_content}`);
-  if (settings.align_items) conStyleParts.push(`align-items:${settings.align_items}`);
-  else if (settings.content_position) {
-    const posMap: Record<string, string> = { top: 'flex-start', middle: 'center', bottom: 'flex-end', center: 'center' };
-    conStyleParts.push(`align-items:${posMap[String(settings.content_position)] || String(settings.content_position)}`);
-  }
+  if (flexVars.length) conStyleParts.push(flexVars.join(';'));
   const conStyle = conStyleParts.join(';');
 
   const attrs = baseAttributes(node, classes);

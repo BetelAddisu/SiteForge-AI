@@ -228,7 +228,7 @@ describe('renderWidget coverage', () => {
 
     expect(html).toContain('elementor-background-video-container');
     expect(html).toContain('youtube.com/embed/abc123');
-    expect(html).toContain('poster="https://example.com/poster.jpg"');
+    expect(html).toContain('background-image:url(https://example.com/poster.jpg)');
   });
 
   it('keeps structured system_colors authoritative over theme-style body_color', () => {
@@ -1365,25 +1365,53 @@ describe('renderWidget coverage', () => {
     }] as any;
     const html = renderElementorToHtml(tree);
 
-    expect(html).toContain('.e-con { display: flex; flex-direction: row; flex-wrap: wrap; position: relative; min-width: 0; min-height: 0; gap: var(--e-con-gap, 20px); }');
+    expect(html).toContain('.e-con { display: flex; flex-direction: var(--flex-direction, row); flex-wrap: var(--flex-wrap, wrap); position: relative; min-width: 0; min-height: 0; justify-content: var(--justify-content, flex-start); align-items: var(--align-items, flex-start); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }');
     expect(html).toContain('.e-con > .elementor-widget { width: auto; }');
   });
 
-  it('applies justify-content/align-items from container settings', () => {
+  it('emits container flex layout as Elementor CSS variables (flex_* keys)', () => {
     const tree = [{
       id: 'con-align',
       elType: 'container' as const,
       settings: {
         flex_direction: 'row',
-        justify_content: 'center',
-        content_position: 'middle',
+        flex_justify_content: 'space-between',
+        flex_align_items: 'center',
+        flex_wrap: 'wrap',
+        flex_gap: { column: '20', row: '10', isLinked: false, unit: 'px', size: null },
       },
       elements: [],
     }] as any;
     const html = renderElementorToHtml(tree);
 
-    expect(html).toContain('justify-content:center');
-    expect(html).toContain('align-items:center');
+    // Elementor containers store flex layout under `flex_*` keys and emit them
+    // as CSS variables on `.e-con`; the base `.e-con` rules consume them.
+    expect(html).toContain('--flex-direction:row');
+    expect(html).toContain('--justify-content:space-between');
+    expect(html).toContain('--align-items:center');
+    expect(html).toContain('--flex-wrap:wrap');
+    expect(html).toContain('--gap:10px 20px;--row-gap:10px;--column-gap:20px');
+    // The wrong (non-prefixed) keys must not be read as direct declarations.
+    expect(html).not.toMatch(/[^-:]justify-content:space-between/);
+  });
+
+  it('applies responsive flex overrides as !important CSS variables', () => {
+    const tree = [{
+      id: 'con-resp',
+      elType: 'container' as const,
+      settings: {
+        flex_direction: 'row',
+        flex_direction_tablet: 'column',
+        flex_justify_content: 'space-between',
+        flex_justify_content_tablet: 'center',
+      },
+      elements: [],
+    }] as any;
+    const html = renderElementorToHtml(tree);
+
+    // Inline desktop vars must lose to the media-query override, hence
+    // `!important` (same pattern as the column-width override).
+    expect(html).toContain('@media (max-width: 1024px) { .elementor-element-con-resp { --flex-direction:column !important;--justify-content:center !important; } }');
   });
 
   it('emits units on string dimensions (Elementor stores them as strings)', () => {
@@ -1925,5 +1953,196 @@ describe('Elementor wrapper parity (gap class, data-e-type, column overlay, widg
 
     expect(html).toMatch(/<aside[^>]*data-id="aside-con"/);
     expect(html).toMatch(/<aside[^>]*data-e-type="container"/);
+  });
+
+  // --- Elementor Pro `template` widget -------------------------------------
+
+  function makeTemplateWidget(templateId: string): any[] {
+    return [{
+      id: 's',
+      elType: 'section' as const,
+      settings: {},
+      elements: [{
+        id: 'c',
+        elType: 'column' as const,
+        settings: {},
+        elements: [{
+          id: 'w-template',
+          elType: 'widget' as const,
+          widgetType: 'template',
+          settings: { template_id: templateId },
+        }],
+      }],
+    }];
+  }
+
+  function makeTemplateHeading(text: string, id = 'tpl-h'): any[] {
+    return [{
+      id: `tpl-section`,
+      elType: 'section' as const,
+      settings: {},
+      elements: [{
+        id: `tpl-col`,
+        elType: 'column' as const,
+        settings: {},
+        elements: [{
+          id,
+          elType: 'widget' as const,
+          widgetType: 'heading',
+          settings: { heading: text },
+        }],
+      }],
+    }];
+  }
+
+  it('embeds a resolved template inside .elementor-template', () => {
+    const html = renderElementorToHtml(makeTemplateWidget('42'), {
+      resolveTemplate: (id) => (id === '42' ? makeTemplateHeading('Embedded Heading') : null),
+    });
+
+    expect(html).toContain('<div class="elementor-template">');
+    expect(html).toContain('Embedded Heading');
+    expect(html).not.toContain('not yet supported in preview');
+  });
+
+  it('renders nested template references (template embedding template)', () => {
+    const templates: Record<string, any[]> = {
+      '1': makeTemplateHeading('Level 1'),
+      '2': [{
+        id: 'tpl2-section',
+        elType: 'section' as const,
+        settings: {},
+        elements: [{
+          id: 'tpl2-col',
+          elType: 'column' as const,
+          settings: {},
+          elements: [
+            { id: 'tpl2-h', elType: 'widget' as const, widgetType: 'heading', settings: { heading: 'Level 2 Head' } },
+            { id: 'tpl2-w', elType: 'widget' as const, widgetType: 'template', settings: { template_id: '1' } },
+          ],
+        }],
+      }],
+    };
+    const html = renderElementorToHtml(makeTemplateWidget('2'), {
+      resolveTemplate: (id) => templates[id] ?? null,
+    });
+
+    expect(html).toContain('Level 2 Head');
+    expect(html).toContain('Level 1');
+    expect(html).toMatch(/<div class="elementor-template">/);
+  });
+
+  it('renders the unsupported placeholder when no resolver is supplied', () => {
+    const html = renderElementorToHtml(makeTemplateWidget('42'));
+
+    expect(html).toContain('not yet supported in preview');
+    expect(html).toContain('data-widget="template"');
+  });
+
+  it('renders nothing when the referenced template is missing', () => {
+    const html = renderElementorToHtml(makeTemplateWidget('404'), {
+      resolveTemplate: () => null,
+    });
+
+    expect(html).not.toContain('not yet supported in preview');
+    expect(html).not.toContain('class="elementor-template"');
+  });
+
+  it('breaks a template reference cycle (A -> B -> A) without hanging', () => {
+    const templates: Record<string, any[]> = {
+      A: [{
+        id: 'a-section',
+        elType: 'section' as const,
+        settings: {},
+        elements: [{
+          id: 'a-col',
+          elType: 'column' as const,
+          settings: {},
+          elements: [
+            { id: 'a-h', elType: 'widget' as const, widgetType: 'heading', settings: { heading: 'A Head' } },
+            { id: 'a-t', elType: 'widget' as const, widgetType: 'template', settings: { template_id: 'B' } },
+          ],
+        }],
+      }],
+      B: [{
+        id: 'b-section',
+        elType: 'section' as const,
+        settings: {},
+        elements: [{
+          id: 'b-col',
+          elType: 'column' as const,
+          settings: {},
+          elements: [
+            { id: 'b-h', elType: 'widget' as const, widgetType: 'heading', settings: { heading: 'B Head' } },
+            { id: 'b-t', elType: 'widget' as const, widgetType: 'template', settings: { template_id: 'A' } },
+          ],
+        }],
+      }],
+    };
+    const html = renderElementorToHtml(makeTemplateWidget('A'), {
+      resolveTemplate: (id) => templates[id] ?? null,
+    });
+
+    expect(html).toContain('A Head');
+    expect(html).toContain('B Head');
+    // The recursion back into A is skipped, so the content appears once.
+    expect(html.match(/A Head/g)).toHaveLength(1);
+  });
+
+  it('resolves global kit colors inside an embedded template', () => {
+    const template: any[] = [{
+      id: 'tpl-section',
+      elType: 'section' as const,
+      settings: {},
+      elements: [{
+        id: 'tpl-col',
+        elType: 'column' as const,
+        settings: {},
+        elements: [{
+          id: 'tpl-heading',
+          elType: 'widget' as const,
+          widgetType: 'heading',
+          settings: {
+            heading: 'Kit Color',
+            __globals__: { title_color: 'globals/colors?id=primary' },
+          },
+        }],
+      }],
+    }];
+    const html = renderElementorToHtml(makeTemplateWidget('77'), {
+      globalKitPageSettings: {
+        system_colors: [
+          { _id: 'primary', title: 'Primary', color: '#7000FF' },
+          { _id: 'secondary', title: 'Secondary', color: '#311073' },
+          { _id: 'text', title: 'Text', color: '#FFFFFF' },
+          { _id: 'accent', title: 'Accent', color: '#288FFF' },
+        ],
+      },
+      resolveTemplate: () => template,
+    });
+
+    expect(html).toContain('color:#7000FF');
+    expect(html).toContain('Kit Color');
+  });
+
+  it('collects responsive settings from elements inside an embedded template', () => {
+    const template: any[] = [{
+      id: 'tpl-section',
+      elType: 'section' as const,
+      settings: {},
+      elements: [{
+        id: 'tpl-col',
+        elType: 'column' as const,
+        settings: { _inline_size_tablet: '50' },
+        elements: [],
+      }],
+    }];
+    const html = renderElementorToHtml(makeTemplateWidget('88'), {
+      resolveTemplate: () => template,
+    });
+
+    expect(html).toContain('.elementor-element-tpl-col');
+    expect(html).toContain('@media (max-width: 1024px)');
+    expect(html).toContain('width:50% !important');
   });
 });
