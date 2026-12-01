@@ -8,7 +8,7 @@ Key code:
 - Editor UI: `src/components/editor/ElementorEditor.tsx` (+ `fields.tsx`; logic in `src/lib/editor/`: tree, history, widget-fields, bridge, live-patch), page `src/app/(dashboard)/projects/[id]/editor/page.tsx`, API `src/app/api/projects/[id]/editor/route.ts`
 - Real renderer (Elementor JSON → HTML, emits `data-id` per element): `src/lib/preview/render.ts`
 - Generation: `src/lib/generator/pipeline.ts`, matching `src/lib/elementor/template-matcher.ts`
-- Local sample kits: `templates/` (9 kits); the full library (~100+ kits) lives in R2.
+- Local sample kits: `templates/` (4 kits); the full library (~100+ kits) lives in R2.
 
 Rules:
 - Never invent facts about the code. Read it first. Tag claims Verified / To verify in PROGRESS.md.

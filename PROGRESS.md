@@ -107,6 +107,12 @@ Known / later:
 - Not yet: adding new widgets/sections (Phase 4 section library), drag-and-drop, version history, inline editing on the canvas.
 - Admin link visible to non-admins (page refuses them).
 
+## Phase 5 prep — WordPress test site (1 Dec 2026)
+- Betel's site `betsamisdemo.beteladdisu.com` (LiteSpeed, Elementor + Elementor Pro + ElementsKit). Credential (user `SiteForge`, Application Password) saved as a network secret on the "SiteForge-AI" cloud environment via the secure form; never seen by Claude.
+- Note: Betel pasted the WP user's *login* password in chat; advised to change it. It is not used anywhere.
+- Verified: REST API only reachable via `/?rest_route=` (Plain permalinks → `/wp-json/` 404). The server strips the `Authorization` header (even a wrong password gives `rest_not_logged_in`). Asked Betel to set permalinks to "Post name" and add the HTTP_AUTHORIZATION rewrite rule to `.htaccess`.
+- To do in Phase 5: WordPress client must discover the API root (Link header / `?rest_route=` fallback) instead of assuming `/wp-json/`.
+
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
 - 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.
