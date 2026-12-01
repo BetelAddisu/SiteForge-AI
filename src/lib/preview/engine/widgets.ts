@@ -1864,7 +1864,7 @@ function renderPosts(settings: Record<string, unknown>): string {
   const cols = (settings.columns as number) ?? 3;
   const dummyPosts = Array.from({ length: Math.min(number, 6) }, (_, i) => ({
     title: `${title || 'Post'} ${i + 1}`,
-    excerpt: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit.',
+    excerpt: 'A short summary of this article will appear here.',
   }));
   const items = dummyPosts.map(post =>
     `<div class="elementor-post" style="border:1px solid #eee;border-radius:8px;overflow:hidden;">
@@ -2271,7 +2271,7 @@ function renderThemePostContent(settings: Record<string, unknown>, resolvedStyle
   const typo = buildPrefixedTypoStyle(settings, 'typography', resolvedStyles);
   const style = `text-align:${align};${color ? `color:${color};` : ''}${typo}`;
   return `<div class="elementor-widget-container theme-post-content" style="${style}">
-    <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
+    <p>The content of this page appears here once it is published.</p>
     <p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>
   </div>`;
 }
@@ -2336,7 +2336,7 @@ function renderPostInfo(settings: Record<string, unknown>, resolvedStyles: Resol
     const iconVal = icon?.value || (it.icon as string) || '';
     const prefix = (it.text_prefix as string) || '';
     // Representative values per type so the row looks real.
-    const value = type === 'author' ? 'John Doe'
+    const value = type === 'author' ? 'Author'
       : type === 'date' ? 'January 5, 2025'
       : type === 'time' ? '8:00 am'
       : type === 'comments' ? '3 Comments'
@@ -2950,9 +2950,9 @@ function renderJkitPostBlock(settings: Record<string, unknown>, resolvedStyles: 
       <div style="padding:16px;">
         <span style="color:${categoryColor};font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;">Category</span>
         <h3 style="margin:8px 0;color:${titleColor};font-size:1.05rem;${titleTypo}">${esc(title)}</h3>
-        <p style="margin:0 0 12px;color:${excerptColor};font-size:0.9rem;line-height:1.5;">Lorem ipsum dolor sit amet, consectetur adipiscing elit.${esc(excerptMore)}</p>
+        <p style="margin:0 0 12px;color:${excerptColor};font-size:0.9rem;line-height:1.5;">A short summary of this article will appear here.${esc(excerptMore)}</p>
         <div style="display:flex;justify-content:space-between;align-items:center;color:${metaColor};font-size:0.8rem;">
-          <span>John Doe &middot; Jan 12</span>
+          <span>Author &middot; Date</span>
           <a href="#" style="display:inline-block;background:${readmoreBg};color:#fff;padding:6px 14px;border-radius:4px;text-decoration:none;font-size:0.8rem;">${esc(readMore)}</a>
         </div>
       </div>

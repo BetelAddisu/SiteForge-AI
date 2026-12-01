@@ -6,6 +6,7 @@
 import type { EditorNode } from '../editor/tree';
 import { setSettingPath } from '../editor/tree';
 import type { SectionRole } from '../library/sections';
+import { guessTextFields } from '../editor/widget-fields';
 
 export type SlotKind = 'heading' | 'subheading' | 'text' | 'button' | 'item-title' | 'item-text' | 'number' | 'label' | 'testimonial' | 'name';
 
@@ -54,6 +55,19 @@ const LIST_RULES: Record<string, { list: string; fields: FieldRule[] }> = {
   slides: { list: 'slides', fields: [{ path: 'heading', kind: 'heading' }, { path: 'description', kind: 'text' }, { path: 'button_text', kind: 'button' }] },
 };
 
+/** Slot kind from a setting name for widgets without an explicit rule. */
+export function guessKind(key: string, text: string): SlotKind {
+  const k = key.toLowerCase();
+  if (/(member|client|author|person)_?name/.test(k)) return 'name';
+  if (/review|testimonial|quote/.test(k)) return 'testimonial';
+  if (/button|btn|label|link_text|cta/.test(k)) return text.length > 40 ? 'text' : 'button';
+  if (/sub|before|after|prefix|suffix|focused|animated/.test(k)) return 'subheading';
+  if (/title|heading|header/.test(k) && !/desc/.test(k)) return 'heading';
+  if (/desc|content|text|editor|paragraph|excerpt/.test(k)) return text.length > 50 ? 'text' : 'item-text';
+  if (/name/.test(k)) return 'heading';
+  return text.length > 60 ? 'text' : 'label';
+}
+
 /** Collect slots from sections (one entry per top-level section, with its role). */
 export function collectSlots(sections: { node: EditorNode; role: SectionRole }[], maxSlots = 320): Slot[] {
   const slots: Slot[] = [];
@@ -69,6 +83,14 @@ export function collectSlots(sections: { node: EditorNode; role: SectionRole }[]
           if (typeof v === 'string' && strip(v)) {
             const kind = testimonialWidget || role !== 'testimonials' ? r.kind : r.kind === 'text' || r.kind === 'item-text' ? 'testimonial' : r.kind;
             slots.push({ key: `${n.id}:${r.path}`, nodeId: n.id, path: r.path, kind, html: !!r.html, original: v, plain: strip(v), sectionIndex, role, widgetType });
+          }
+        }
+        if (!RULES[widgetType] && !LIST_RULES[widgetType]) {
+          // Plugin widgets without a specific rule: find their readable text fields.
+          for (const f of guessTextFields(s)) {
+            const v = s[f.path];
+            if (typeof v !== 'string' || !strip(v)) continue;
+            slots.push({ key: `${n.id}:${f.path}`, nodeId: n.id, path: f.path, kind: guessKind(f.path, strip(v)), html: f.kind === 'richtext', original: v, plain: strip(v), sectionIndex, role, widgetType });
           }
         }
         const lr = LIST_RULES[n.widgetType];

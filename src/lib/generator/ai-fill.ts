@@ -44,6 +44,7 @@ ${facts}
 Rules:
 - Use only the facts above. Do not invent awards, years in business, prices, statistics, people's names, client names or addresses.
 - If a slot needs a fact that is not given (e.g. a statistic), write something general and true instead of a number.
+- Rewrite EVERY slot for this business. Never keep the template's own wording, product names, brand names or industry (e.g. coffee names in a florist site); replace them with this business's services or neutral text.
 - Service-related slots should use the real services above, in order.
 - Contact slots must use the real email/phone/address above, or a general call to action if none is given.
 - Return every key you were given, with plain text only (no HTML, no markdown).

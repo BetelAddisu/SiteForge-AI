@@ -214,3 +214,14 @@ describe('no template filler text', () => {
     }
   });
 });
+
+describe('plugin widgets without explicit rules', () => {
+  it('collects text from unknown JKit widgets', () => {
+    const node: EditorNode = { id: 'c', elType: 'container', elements: [
+      { id: 'b', elType: 'widget', widgetType: 'jkit_button', settings: { sg_content_label: 'Testy Coffee', sg_content_link: { url: '#' } } },
+      { id: 'f', elType: 'widget', widgetType: 'jkit_fun_fact', settings: { sg_content_title: 'Coffee Lovers' } },
+    ] };
+    const slots = collectSlots([{ node, role: 'hero' }]);
+    expect(slots.map((s) => [s.path, s.kind])).toEqual([['sg_content_label', 'button'], ['sg_content_title', 'heading']]);
+  });
+});
