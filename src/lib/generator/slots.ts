@@ -50,12 +50,12 @@ const LIST_RULES: Record<string, { list: string; fields: FieldRule[] }> = {
   tabs: { list: 'tabs', fields: [{ path: 'tab_title', kind: 'item-title' }, { path: 'tab_content', kind: 'item-text', html: true }] },
   'testimonial-carousel': { list: 'slides', fields: [{ path: 'content', kind: 'testimonial' }, { path: 'name', kind: 'name' }, { path: 'title', kind: 'label' }] },
   'elementskit-testimonial': { list: 'ekit_testimonial_data', fields: [{ path: 'review', kind: 'testimonial' }, { path: 'client_name', kind: 'name' }, { path: 'designation', kind: 'label' }] },
-  jkit_testimonials: { list: 'sg_testimonials_list', fields: [{ path: 'sg_testimonials_list_review', kind: 'testimonial' }, { path: 'sg_testimonials_list_client_name', kind: 'name' }, { path: 'sg_testimonials_list_client_position', kind: 'label' }] },
+  jkit_testimonials: { list: 'sg_testimonials_list', fields: [{ path: 'sg_testimonials_list_review', kind: 'testimonial' }, { path: 'sg_testimonials_list_client_name', kind: 'name' }, { path: 'sg_testimonials_list_designation', kind: 'label' }] },
   slides: { list: 'slides', fields: [{ path: 'heading', kind: 'heading' }, { path: 'description', kind: 'text' }, { path: 'button_text', kind: 'button' }] },
 };
 
 /** Collect slots from sections (one entry per top-level section, with its role). */
-export function collectSlots(sections: { node: EditorNode; role: SectionRole }[], maxSlots = 160): Slot[] {
+export function collectSlots(sections: { node: EditorNode; role: SectionRole }[], maxSlots = 320): Slot[] {
   const slots: Slot[] = [];
   sections.forEach(({ node, role }, sectionIndex) => {
     const visit = (n: EditorNode) => {

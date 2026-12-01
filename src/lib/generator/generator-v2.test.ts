@@ -201,3 +201,16 @@ describe('home page choice', () => {
     expect(pickHomeTemplate([t('Header', 'header', 1), t('Footer', 'footer', 1)])).toBeNull();
   });
 });
+
+describe('no template filler text', () => {
+  it('replaces every lorem ipsum slot even without AI', async () => {
+    const kit = await loadKit('acatrade');
+    for (const page of kit.pages) {
+      const sections = page.sections.map((s) => ({ node: s.node, role: s.role }));
+      const slots = collectSlots(sections);
+      const filled = applySlots(sections.map((s) => s.node), slots, deterministicFill(slots, profile));
+      const leftover = collectSlots(filled.map((node, i) => ({ node, role: sections[i].role }))).filter((s) => /lorem ipsum/i.test(s.plain));
+      expect(leftover.map((s) => `${page.name}: ${s.widgetType}.${s.path}`)).toEqual([]);
+    }
+  });
+});

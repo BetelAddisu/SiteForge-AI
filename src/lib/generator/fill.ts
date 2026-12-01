@@ -27,6 +27,7 @@ export const PLACEHOLDER = {
   quote: 'Add a real customer quote here.',
   name: 'Customer name',
   role: 'Customer role',
+  member: 'Team member name',
 };
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
@@ -77,6 +78,8 @@ export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new 
     if (s.kind === 'testimonial') { out[s.key] = PLACEHOLDER.quote; continue; }
     if (s.role === 'testimonials' && s.kind === 'name') { out[s.key] = PLACEHOLDER.name; continue; }
     if (s.role === 'testimonials' && s.kind === 'label') { out[s.key] = PLACEHOLDER.role; continue; }
+    // Never invent people either (team members etc.).
+    if (s.kind === 'name') { out[s.key] = PLACEHOLDER.member; continue; }
 
     // Footer copyright line
     if (/©|copyright|all rights reserved/i.test(s.plain)) { out[s.key] = `© ${year} ${p.businessName}. All rights reserved.`; continue; }
@@ -119,6 +122,16 @@ export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new 
       default:
         break;
     }
+  }
+  // Never leave template filler text: anything still "lorem ipsum" gets
+  // neutral text from the user's own facts (AI may overwrite it later).
+  let loremIdx = 0;
+  for (const s of slots) {
+    if (out[s.key] || !/lorem ipsum|dolor sit|consectetur adipiscing/i.test(s.plain)) continue;
+    const svc = services.length ? services[loremIdx++ % services.length] : undefined;
+    if (s.kind === 'heading' || s.kind === 'item-title') out[s.key] = svc ?? p.businessName;
+    else if (s.kind === 'subheading' || s.kind === 'label' || s.kind === 'button') out[s.key] = svc ?? p.industry ?? p.businessName;
+    else out[s.key] = desc ? shorten(desc, Math.max(60, s.plain.length * 1.2)) : `${p.businessName}${svc ? ` — ${svc}` : ''}.`;
   }
   return out;
 }

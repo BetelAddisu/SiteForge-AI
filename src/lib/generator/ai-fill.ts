@@ -29,7 +29,7 @@ export function buildPrompt(slots: Slot[], p: BusinessProfile): string {
   ].filter(Boolean).join('\n');
 
   const rows = slots
-    .filter((s) => s.kind !== 'testimonial' && !(s.role === 'testimonials' && (s.kind === 'name' || s.kind === 'label')))
+    .filter((s) => s.kind !== 'testimonial' && s.kind !== 'name' && !(s.role === 'testimonials' && s.kind === 'label'))
     .map((s) => {
       const budget = Math.max(12, Math.round(s.plain.length * 1.25));
       return `${s.key} | ${s.role} | ${s.kind} | max ${budget} chars | was: ${s.plain.slice(0, 160)}`;
@@ -42,7 +42,7 @@ Business facts (use these exactly; do not invent other facts):
 ${facts}
 
 Rules:
-- Use only the facts above. Do not invent awards, years in business, prices, statistics, client names or addresses.
+- Use only the facts above. Do not invent awards, years in business, prices, statistics, people's names, client names or addresses.
 - If a slot needs a fact that is not given (e.g. a statistic), write something general and true instead of a number.
 - Service-related slots should use the real services above, in order.
 - Contact slots must use the real email/phone/address above, or a general call to action if none is given.
@@ -59,30 +59,47 @@ export interface AiFillResult {
   slotsSent: number;
 }
 
+const CHUNK = 50;
+const PARALLEL = 4;
+
 export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { apiKey?: string; provider?: AIProviderType; model?: string } = {}): Promise<AiFillResult> {
   const apiKey = opts.apiKey ?? process.env.GEMINI_API_KEY;
-  const sendable = slots.filter((s) => s.kind !== 'testimonial');
+  const sendable = slots.filter((s) => s.kind !== 'testimonial' && s.kind !== 'name' && !(s.role === 'testimonials' && s.kind === 'label'));
   if (!apiKey || !sendable.length) return { replacements: {}, used: false, error: apiKey ? undefined : 'No AI key configured', slotsSent: 0 };
 
   const engine = new AIContentEngine({ apiKey, provider: opts.provider ?? ((process.env.AI_PROVIDER as AIProviderType) || 'gemini'), model: opts.model });
-  const res = await engine.generate(ResultSchema, buildPrompt(slots, p), { maxRetries: 1 });
-  if (!res.success || !res.data) return { replacements: {}, used: false, error: res.error ?? 'AI returned nothing', slotsSent: sendable.length };
+  // Big pages in several smaller calls: models drop items from very long lists.
+  const chunks: Slot[][] = [];
+  for (let i = 0; i < sendable.length; i += CHUNK) chunks.push(sendable.slice(i, i + CHUNK));
+  const results: { items: { key: string; text: string }[] }[] = [];
+  const errors: string[] = [];
+  for (let i = 0; i < chunks.length; i += PARALLEL) {
+    const batch = await Promise.all(chunks.slice(i, i + PARALLEL).map((c) => engine.generate(ResultSchema, buildPrompt(c, p), { maxRetries: 1 }).catch((e) => ({ success: false as const, error: String(e), data: undefined }))));
+    for (const r of batch) {
+      if (r.success && r.data) results.push(r.data);
+      else errors.push(r.error ?? 'AI returned nothing');
+    }
+  }
+  if (!results.length) return { replacements: {}, used: false, error: errors[0] ?? 'AI returned nothing', slotsSent: sendable.length };
 
   const known = new Map(slots.map((s) => [s.key, s]));
   const replacements: Record<string, string> = {};
-  for (const item of res.data.items) {
-    const slot = known.get(item.key);
-    if (!slot || slot.kind === 'testimonial') continue;
-    let text = item.text.replace(/<[^>]*>/g, '').replace(/\*\*/g, '').trim();
-    if (!text) continue;
-    const max = Math.max(16, Math.round(slot.plain.length * 1.6));
-    if (text.length > max) text = text.slice(0, max).replace(/\s+\S*$/, '') + '…';
-    replacements[item.key] = enforceFacts(text, p);
+  for (const data of results) {
+    for (const item of data.items) {
+      const slot = known.get(item.key);
+      if (!slot || slot.kind === 'testimonial' || slot.kind === 'name') continue;
+      let text = item.text.replace(/<[^>]*>/g, '').replace(/\*\*/g, '').trim();
+      if (!text || /lorem ipsum/i.test(text)) continue;
+      const max = Math.max(16, Math.round(slot.plain.length * 1.6));
+      if (text.length > max) text = text.slice(0, max).replace(/\s+\S*$/, '') + '…';
+      replacements[item.key] = enforceFacts(text, p);
+    }
   }
   for (const s of slots) {
     if (s.kind === 'testimonial') replacements[s.key] = PLACEHOLDER.quote;
     else if (s.role === 'testimonials' && s.kind === 'name') replacements[s.key] = PLACEHOLDER.name;
+    else if (s.kind === 'name') replacements[s.key] = PLACEHOLDER.member;
     else if (s.role === 'testimonials' && s.kind === 'label') replacements[s.key] = PLACEHOLDER.role;
   }
-  return { replacements, used: true, slotsSent: sendable.length };
+  return { replacements, used: true, slotsSent: sendable.length, ...(errors.length ? { error: `${errors.length} of ${chunks.length} AI batches failed` } : {}) };
 }
