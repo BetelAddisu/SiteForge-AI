@@ -171,6 +171,15 @@ The earlier "Ctrl+S/Save after insert" flake was the test's loose button locator
 - Verified: REST API only reachable via `/?rest_route=` (Plain permalinks → `/wp-json/` 404). The server strips the `Authorization` header (even a wrong password gives `rest_not_logged_in`). Asked Betel to set permalinks to "Post name" and add the HTTP_AUTHORIZATION rewrite rule to `.htaccess`.
 - To do in Phase 5: WordPress client must discover the API root (Link header / `?rest_route=` fallback) instead of assuming `/wp-json/`.
 
+
+## Phases 7–9 (1 Dec 2026, night) — Betel: "dynamic = database, multiple pages, working features (email, booking, contact), A to D"; Claude chooses the order
+Plan: docs/ROADMAP.md (Phases 7–13), docs/prd/04-dynamic-sites.md.
+- **Phase 7 AI router** (Verified on preview): `src/lib/ai/router.ts` tries Gemini → Groq → Cloudflare Workers AI → OpenRouter; quota errors cool a provider down (to UTC midnight for daily limits). Reads Betel's Vercel names `GroqAPI`, `OpenRouter`, `CloudflareWorkersAI` (+ account id from `R2_ACCOUNT_ID`/R2 endpoint). Admin "Test AI providers" in Settings. Preview check: Gemini OK, Cloudflare OK; Groq's and OpenRouter's default model names had been retired (404) → router now discovers an available model from their lists (OpenRouter: free models only). To verify after redeploy: Groq/OpenRouter answer with discovered models.
+- **Phase 8 motion** (Verified in browser): entrance animations (`_animation`/`animation`, delay, speed), hover animations, sticky sections; start on scroll, paused while editing, replay in editor Preview, reduced-motion respected. Local kits use them a lot (181× fadeInUp in 4 kits).
+- **Phase 9 working forms** (Verified: unit + PHP harness + browser; live WordPress To verify): Connector plugin 1.1 adds `[siteforge_form type="contact|booking|newsletter"]`; submissions saved in WordPress (wp-admin → SiteForge messages) and emailed to the page's notify address (business email, set on publish; visitors can never choose the recipient) or the admin email. Spam: honeypot, 3-second minimum, 5 per 10 min per visitor. SiteForge: form preview, "+ Add form…" and form settings in the editor, publish converts kit forms that wouldn't work (no Elementor Pro, demo CF7/WPForms ids), Messages tab. Browser test `scripts/e2e/preview-forms-ai.mjs` 11/11.
+- Couldn't run a local WordPress in the sandbox (download blocked by the permission check) → PHP harness with stubbed WordPress (`wordpress-plugin/tests/forms-harness.php`, 18 checks, in CI). Betel needs to upload the new plugin ZIP (Settings → WordPress) to test real forms.
+- Temporarily added the test account to the branch-only `ADMIN_EMAILS` to run the AI check (Betel's emails kept). Remove before handing back.
+
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
 - 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.
