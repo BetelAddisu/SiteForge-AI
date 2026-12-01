@@ -1,0 +1,161 @@
+/**
+ * Immutable helpers for an Elementor element tree. Every function returns a
+ * new tree and never mutates its input, so undo/redo snapshots stay intact.
+ */
+
+export interface EditorNode {
+  id: string;
+  elType: string;
+  widgetType?: string;
+  settings?: Record<string, unknown>;
+  elements?: EditorNode[];
+  [key: string]: unknown;
+}
+
+export interface NodeLocation {
+  node: EditorNode;
+  parent: EditorNode | null;
+  siblings: EditorNode[];
+  index: number;
+  /** Ancestors from the root down to (not including) the node. */
+  ancestors: EditorNode[];
+}
+
+export function findNode(tree: EditorNode[], id: string): NodeLocation | null {
+  const walk = (list: EditorNode[], parent: EditorNode | null, ancestors: EditorNode[]): NodeLocation | null => {
+    for (let i = 0; i < list.length; i++) {
+      const node = list[i];
+      if (node.id === id) return { node, parent, siblings: list, index: i, ancestors };
+      if (node.elements?.length) {
+        const found = walk(node.elements, node, [...ancestors, node]);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  return walk(tree, null, []);
+}
+
+/** Map over the tree, replacing the node with `id` by `fn(node)` (or removing it if fn returns null). */
+function mapNode(tree: EditorNode[], id: string, fn: (node: EditorNode) => EditorNode | EditorNode[] | null): EditorNode[] {
+  let changed = false;
+  const walk = (list: EditorNode[]): EditorNode[] => {
+    const out: EditorNode[] = [];
+    let listChanged = false;
+    for (const node of list) {
+      if (!changed && node.id === id) {
+        changed = true;
+        listChanged = true;
+        const result = fn(node);
+        if (Array.isArray(result)) out.push(...result);
+        else if (result) out.push(result);
+        continue;
+      }
+      if (!changed && node.elements?.length) {
+        const children = walk(node.elements);
+        if (children !== node.elements) {
+          listChanged = true;
+          out.push({ ...node, elements: children });
+          continue;
+        }
+      }
+      out.push(node);
+    }
+    return listChanged ? out : list;
+  };
+  return walk(tree);
+}
+
+/** Set one setting by dotted path, e.g. "title", "link.url", "space.size", "icon_list.2.text". */
+export function setSettingPath(settings: Record<string, unknown> | undefined, path: string, value: unknown): Record<string, unknown> {
+  const keys = path.split('.');
+  const root: Record<string, unknown> = { ...(settings ?? {}) };
+  let cursor: Record<string, unknown> | unknown[] = root;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const k = keys[i];
+    const nextKey = keys[i + 1];
+    const current: unknown = (cursor as Record<string, unknown>)[k];
+    let copy: Record<string, unknown> | unknown[];
+    if (Array.isArray(current)) copy = [...current];
+    else if (current && typeof current === 'object') copy = { ...(current as Record<string, unknown>) };
+    else copy = /^\d+$/.test(nextKey) ? [] : {};
+    (cursor as Record<string, unknown>)[k] = copy;
+    cursor = copy;
+  }
+  (cursor as Record<string, unknown>)[keys[keys.length - 1]] = value;
+  return root;
+}
+
+export function getSettingPath(settings: Record<string, unknown> | undefined, path: string): unknown {
+  let cursor: unknown = settings;
+  for (const k of path.split('.')) {
+    if (cursor == null || typeof cursor !== 'object') return undefined;
+    cursor = (cursor as Record<string, unknown>)[k];
+  }
+  return cursor;
+}
+
+export function updateSetting(tree: EditorNode[], id: string, path: string, value: unknown): EditorNode[] {
+  return mapNode(tree, id, (node) => ({ ...node, settings: setSettingPath(node.settings, path, value) }));
+}
+
+export function deleteNode(tree: EditorNode[], id: string): EditorNode[] {
+  return mapNode(tree, id, () => null);
+}
+
+/** Elementor-style id: 7 lowercase hex characters, unique within `taken`. */
+export function newElementId(taken: Set<string>, random: () => number = Math.random): string {
+  for (;;) {
+    const id = Math.floor(random() * 0xfffffff).toString(16).padStart(7, '0');
+    if (!taken.has(id)) {
+      taken.add(id);
+      return id;
+    }
+  }
+}
+
+export function collectIds(tree: EditorNode[], into = new Set<string>()): Set<string> {
+  for (const n of tree) {
+    into.add(n.id);
+    if (n.elements) collectIds(n.elements, into);
+  }
+  return into;
+}
+
+/** Deep copy with fresh ids for the node and all of its children. */
+export function cloneWithNewIds(node: EditorNode, taken: Set<string>): EditorNode {
+  const copy = JSON.parse(JSON.stringify(node)) as EditorNode;
+  const reassign = (n: EditorNode) => {
+    n.id = newElementId(taken);
+    n.elements?.forEach(reassign);
+  };
+  reassign(copy);
+  return copy;
+}
+
+/** Insert a copy right after the original. Returns the new tree and the copy's id. */
+export function duplicateNode(tree: EditorNode[], id: string): { tree: EditorNode[]; newId: string | null } {
+  const taken = collectIds(tree);
+  let newId: string | null = null;
+  const next = mapNode(tree, id, (node) => {
+    const copy = cloneWithNewIds(node, taken);
+    newId = copy.id;
+    return [node, copy];
+  });
+  return { tree: next, newId };
+}
+
+export function moveNode(tree: EditorNode[], id: string, direction: 'up' | 'down'): EditorNode[] {
+  const loc = findNode(tree, id);
+  if (!loc) return tree;
+  const target = direction === 'up' ? loc.index - 1 : loc.index + 1;
+  if (target < 0 || target >= loc.siblings.length) return tree;
+  const reordered = [...loc.siblings];
+  [reordered[loc.index], reordered[target]] = [reordered[target], reordered[loc.index]];
+  if (!loc.parent) return reordered;
+  return mapNode(tree, loc.parent.id, (parent) => ({ ...parent, elements: reordered }));
+}
+
+export function countNodes(tree: EditorNode[]): number {
+  return tree.reduce((n, el) => n + 1 + (el.elements ? countNodes(el.elements) : 0), 0);
+}

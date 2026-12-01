@@ -66,6 +66,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         businessName: project.businessName,
         status: project.status,
       },
+      // Same inputs the Preview tab's renderer uses, so the canvas matches it.
+      renderOptions: {
+        title: project.businessName,
+        brandTokens: project.brandTokens ?? undefined,
+      },
     });
   } catch (error) {
     console.error('Error getting project for editor:', error);
