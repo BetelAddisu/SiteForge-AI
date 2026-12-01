@@ -183,3 +183,22 @@ export function ensureUniqueIds(tree: EditorNode[]): EditorNode[] {
     });
   return fix(tree);
 }
+
+/**
+ * Insert a section at the top level of the page: right after the top-level
+ * block that contains `afterId` (or at the end when not given/found).
+ * Returns the new tree and the inserted node's id.
+ */
+export function insertSection(tree: EditorNode[], section: EditorNode, afterId?: string | null): { tree: EditorNode[]; id: string } {
+  const copy = cloneWithNewIds(section, collectIds(tree));
+  let index = tree.length;
+  if (afterId) {
+    const loc = findNode(tree, afterId);
+    if (loc) {
+      const topId = loc.ancestors[0]?.id ?? loc.node.id;
+      const top = tree.findIndex((n) => n.id === topId);
+      if (top !== -1) index = top + 1;
+    }
+  }
+  return { tree: [...tree.slice(0, index), copy, ...tree.slice(index)], id: copy.id };
+}

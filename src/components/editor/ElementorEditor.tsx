@@ -8,17 +8,18 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   ChevronDown, ChevronRight, ChevronUp, Copy, CornerLeftUp, Eye, EyeOff, Layers, Monitor, Redo, Save,
-  Smartphone, Tablet, Trash2, Undo, AlertTriangle, Loader2,
+  Smartphone, Tablet, Trash2, Undo, AlertTriangle, Loader2, LayoutTemplate,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { renderElementorToHtml, type BrandTokens, type ElementorNode } from '@/lib/preview/render';
 import { injectBridge } from '@/lib/editor/bridge';
 import {
-  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, moveNode, updateSetting, type EditorNode,
+  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, insertSection, moveNode, updateSetting, type EditorNode,
 } from '@/lib/editor/tree';
 import { historyReducer, initHistory, isDirty } from '@/lib/editor/history';
 import { getFieldsFor, nodeLabel } from '@/lib/editor/widget-fields';
 import { Field, sanitizeRichText } from './fields';
+import { SectionLibrary } from './SectionLibrary';
 import { livePatchFor } from '@/lib/editor/live-patch';
 
 export type ElementorElement = EditorNode;
@@ -49,6 +50,7 @@ export default function ElementorEditor({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [device, setDevice] = useState<Device>('desktop');
   const [previewMode, setPreviewMode] = useState(false);
+  const [leftPanel, setLeftPanel] = useState<'layers' | 'library'>('layers');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
@@ -93,6 +95,15 @@ export default function ElementorEditor({
     change(next);
     setSelectedId(newId);
   }, [selected, tree, change]);
+
+  const doInsertSection = useCallback(
+    (content: EditorNode) => {
+      const { tree: next, id } = insertSection(tree, content, selectedId);
+      change(next);
+      setSelectedId(id);
+    },
+    [tree, selectedId, change]
+  );
 
   const doMove = useCallback(
     (dir: 'up' | 'down') => {
@@ -296,6 +307,14 @@ export default function ElementorEditor({
             );
           })}
           <div className="mx-2 h-6 w-px bg-slate-200" />
+          <Button
+            variant={leftPanel === 'library' && !previewMode ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => { setPreviewMode(false); setLeftPanel((p) => (p === 'library' ? 'layers' : 'library')); }}
+            data-testid="add-section"
+          >
+            <LayoutTemplate className="mr-1 h-4 w-4" /> Add section
+          </Button>
           <Button variant={previewMode ? 'default' : 'outline'} size="sm" onClick={() => setPreviewMode((p) => !p)}>
             {previewMode ? <EyeOff className="mr-1 h-4 w-4" /> : <Eye className="mr-1 h-4 w-4" />}
             {previewMode ? 'Back to editing' : 'Preview'}
@@ -317,7 +336,16 @@ export default function ElementorEditor({
       </div>
 
       <div className="flex flex-1 overflow-hidden">
-        {!previewMode && (
+        {!previewMode && leftPanel === 'library' && (
+          <aside className="flex w-72 shrink-0 flex-col border-r bg-white">
+            <SectionLibrary
+              onInsert={(content) => doInsertSection(content)}
+              onClose={() => setLeftPanel('layers')}
+              insertHint={selected ? 'Inserts below the selected block.' : 'Inserts at the end of the page. Select a block first to insert below it.'}
+            />
+          </aside>
+        )}
+        {!previewMode && leftPanel === 'layers' && (
           <aside className="flex w-64 shrink-0 flex-col border-r bg-white">
             <div className="flex items-center gap-2 border-b bg-slate-50 px-3 py-2 text-sm font-medium">
               <Layers className="h-4 w-4" /> Layers
