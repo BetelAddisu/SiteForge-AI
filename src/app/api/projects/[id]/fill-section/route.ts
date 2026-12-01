@@ -1,0 +1,45 @@
+/**
+ * POST /api/projects/:id/fill-section  { section, role, useAI? }
+ * Rewrites a section's text for this project's business (same rules as
+ * generation: real facts, no invented people, no lorem ipsum). Used when a
+ * section is inserted from the library.
+ */
+import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/auth/server';
+import { prisma } from '@/lib/prisma';
+import type { EditorNode } from '@/lib/editor/tree';
+import { SECTION_ROLES, type SectionRole } from '@/lib/library/sections';
+import { collectSlots, applySlots } from '@/lib/generator/slots';
+import { deterministicFill, applySocialLinks } from '@/lib/generator/fill';
+import { aiFill } from '@/lib/generator/ai-fill';
+import { profileFromProject } from '@/lib/generator/v2';
+
+export const maxDuration = 30;
+
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireUser();
+  if (auth instanceof NextResponse) return auth;
+  const { id } = await params;
+  const project = await prisma.project.findFirst({ where: { id, userId: auth.appUser.id } });
+  if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+
+  const body = await request.json().catch(() => null);
+  const section = body?.section as EditorNode | undefined;
+  if (!section || typeof section !== 'object' || typeof section.elType !== 'string') {
+    return NextResponse.json({ error: 'section is required' }, { status: 400 });
+  }
+  if (JSON.stringify(section).length > 600_000) return NextResponse.json({ error: 'Section too large' }, { status: 413 });
+  const role: SectionRole = SECTION_ROLES.includes(body?.role) ? body.role : 'other';
+
+  const profile = profileFromProject(project);
+  const slots = collectSlots([{ node: section, role }], 120);
+  const replacements = deterministicFill(slots, profile);
+  let ai: { used: boolean; error?: string } = { used: false };
+  if (body?.useAI !== false && slots.length) {
+    const r = await aiFill(slots, profile).catch((e) => ({ replacements: {}, used: false, error: String(e), slotsSent: 0 }));
+    Object.assign(replacements, r.replacements);
+    ai = { used: r.used, error: r.error };
+  }
+  const [filled] = applySocialLinks(applySlots([section], slots, replacements), profile.socialLinks);
+  return NextResponse.json({ section: filled, slots: slots.length, ai });
+}

@@ -23,6 +23,9 @@ let failed = 0;
 try {
   await page.goto(base.toString(), { waitUntil: 'domcontentloaded' });
   await page.goto(`${base.origin}/login`, { waitUntil: 'domcontentloaded' });
+  // Wait until React has hydrated the form, or typed values get wiped.
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.waitForTimeout(500);
   await page.fill('#email', creds.email);
   await page.fill('#password', creds.password);
   await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login')), page.click('button[type=submit]')]);

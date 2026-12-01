@@ -24,6 +24,8 @@ export async function GET(request: Request) {
   // Only sections from the section-by-section importer (they record their page kind).
   const where: Prisma.TemplateSectionWhereInput = {
     metadata: { path: ['pageKind'], string_contains: '' },
+    // Error / coming-soon pages aren't useful building blocks.
+    NOT: [{ metadata: { path: ['pageKind'], equals: 'error' } }, { metadata: { path: ['pageKind'], equals: 'coming-soon' } }],
     ...(role && SECTION_ROLES.includes(role as never) ? { type: role } : {}),
     ...(kit ? { template: { kitId: kit } } : {}),
     ...(q ? { OR: [{ title: { contains: q, mode: 'insensitive' } }, { template: { kitName: { contains: q, mode: 'insensitive' } } }] } : {}),

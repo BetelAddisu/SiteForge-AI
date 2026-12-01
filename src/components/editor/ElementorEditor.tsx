@@ -34,6 +34,7 @@ type Device = 'desktop' | 'tablet' | 'mobile';
 const DEVICE_WIDTH: Record<Device, number> = { desktop: 1280, tablet: 768, mobile: 390 };
 
 export default function ElementorEditor({
+  projectId,
   initialData,
   onSave,
   renderOptions,
@@ -339,6 +340,7 @@ export default function ElementorEditor({
         {!previewMode && leftPanel === 'library' && (
           <aside className="flex w-72 shrink-0 flex-col border-r bg-white">
             <SectionLibrary
+              projectId={projectId}
               onInsert={(content) => doInsertSection(content)}
               onClose={() => setLeftPanel('layers')}
               insertHint={selected ? 'Inserts below the selected block.' : 'Inserts at the end of the page. Select a block first to insert below it.'}

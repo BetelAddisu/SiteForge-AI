@@ -33,16 +33,20 @@ export function SectionLibrary({
   onInsert,
   onClose,
   insertHint,
+  projectId,
 }: {
   onInsert: (content: EditorNode, meta: { title: string; kitName: string }) => void;
   onClose: () => void;
   insertHint: string;
+  /** When given, inserted sections are rewritten for this project's business. */
+  projectId?: string;
 }) {
   const [role, setRole] = useState('hero');
   const [kit, setKit] = useState('');
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   const [ownLook, setOwnLook] = useState(true);
+  const [fillContent, setFillContent] = useState(true);
   const [rows, setRows] = useState<SectionRow[]>([]);
   const [kits, setKits] = useState<{ id: string; name: string }[]>([]);
   const [total, setTotal] = useState(0);
@@ -92,7 +96,18 @@ export function SectionLibrary({
       const res = await fetch(`/api/library/sections/${row.id}?style=${ownLook ? 'own' : 'site'}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not load this section');
-      onInsert(data.content as EditorNode, { title: row.title ?? ROLE_LABELS[row.role] ?? 'Section', kitName: row.kitName ?? '' });
+      let content = data.content as EditorNode;
+      if (projectId && fillContent) {
+        const filled = await fetch(`/api/projects/${projectId}/fill-section`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ section: content, role: row.role }),
+        });
+        const f = await filled.json().catch(() => ({}));
+        if (filled.ok && f.section) content = f.section as EditorNode;
+        else setError("Inserted with the template's text (couldn't write your content). You can edit it.");
+      }
+      onInsert(content, { title: row.title ?? ROLE_LABELS[row.role] ?? 'Section', kitName: row.kitName ?? '' });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Insert failed');
     } finally {
@@ -132,6 +147,12 @@ export function SectionLibrary({
           <input type="checkbox" className="mt-0.5" checked={ownLook} onChange={(e) => setOwnLook(e.target.checked)} />
           <span>Keep the section&apos;s own colours and fonts <span className="text-slate-400">(off: use this site&apos;s)</span></span>
         </label>
+        {projectId && (
+          <label className="flex items-start gap-2 text-xs text-slate-600">
+            <input type="checkbox" className="mt-0.5" checked={fillContent} onChange={(e) => setFillContent(e.target.checked)} />
+            <span>Write the text for my business</span>
+          </label>
+        )}
         <p className="text-[11px] text-slate-400">{insertHint}</p>
       </div>
       <div className="flex-1 space-y-2 overflow-auto p-2">

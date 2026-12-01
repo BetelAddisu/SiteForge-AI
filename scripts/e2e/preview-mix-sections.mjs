@@ -40,13 +40,16 @@ let projectId = null;
 try {
   await page.goto(base.toString(), { waitUntil: 'domcontentloaded' });
   await page.goto(`${origin}/login`, { waitUntil: 'domcontentloaded' });
+  // Wait until React has hydrated the form, or typed values get wiped.
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.waitForTimeout(500);
   await page.fill('#email', creds.email);
   await page.fill('#password', creds.password);
   await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login')), page.click('button[type=submit]')]);
 
   // Start from an empty page with one simple block.
   projectId = await page.evaluate(async () => {
-    const r = await fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ businessName: 'E2E mix test (auto-deleted)' }) });
+    const r = await fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ businessName: 'E2E mix test (auto-deleted)', industry: 'Florist', description: 'Fresh flowers and event decoration in Addis Ababa.', mainService: 'Wedding flowers', services: ['Event decoration'], contact: { email: 'hello@mix.example' } }) });
     const id = (await r.json()).project.id;
     const els = [{ id: 'start01', elType: 'container', settings: {}, elements: [{ id: 'start02', elType: 'widget', widgetType: 'heading', settings: { title: 'Start of page' } }] }];
     await fetch(`/api/projects/${id}/editor`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ elementorData: { version: '0.4', elements: els } }) });
@@ -82,11 +85,18 @@ try {
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${shots}/editor-mixed-kits.png` });
 
+  const focused = await page.evaluate(() => `${document.activeElement?.tagName}${document.activeElement?.getAttribute('aria-label') ? `[${document.activeElement.getAttribute('aria-label')}]` : ''}`);
   await page.keyboard.press('Control+s');
-  await page.getByText('Saved', { exact: true }).waitFor({ timeout: 20000 });
+  const savedByKey = await page.getByText('Saved', { exact: true }).waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
+  check('Ctrl+S saves after inserting', savedByKey, `focus was on ${focused}`);
+  if (!savedByKey) {
+    await page.click('button:has-text("Save")');
+    await page.getByText('Saved', { exact: true }).waitFor({ timeout: 20000 });
+  }
   const saved = await page.evaluate(async (id) => (await (await fetch(`/api/projects/${id}/editor`)).json()).elementorData.elements, projectId);
   check('page saved with the start block + 3 inserted sections', saved.length === 4, `${saved.length} top-level blocks`);
   const inserted = JSON.stringify(saved.slice(1));
+  check('inserted sections have no lorem ipsum', !/lorem ipsum/i.test(inserted), `${(inserted.match(/lorem ipsum/gi) || []).length} found`);
   check('inserted sections keep their own kit look (no kit references left)', !inserted.includes('globals/colors?id=primary'));
   const ids = []; const walk = (ns) => ns.forEach((x) => { ids.push(x.id); walk(x.elements || []); }); walk(saved);
   check('all element ids unique', new Set(ids).size === ids.length, `${ids.length} elements`);
