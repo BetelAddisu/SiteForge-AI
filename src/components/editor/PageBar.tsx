@@ -62,8 +62,8 @@ export function PageBar({ projectId, current, pages, hasSharedParts, onSwitch, o
         {hasSharedParts && (
           <>
             <span className="mx-1 h-5 w-px bg-slate-200" />
-            <Button size="sm" variant={current.slug === '__header' ? 'default' : 'ghost'} onClick={() => onSwitch('__header')}>Header</Button>
-            <Button size="sm" variant={current.slug === '__footer' ? 'default' : 'ghost'} onClick={() => onSwitch('__footer')}>Footer</Button>
+            <Button size="sm" variant={current.slug === '__header' ? 'default' : 'ghost'} onClick={() => onSwitch('__header')} aria-pressed={current.slug === '__header'}>Header</Button>
+            <Button size="sm" variant={current.slug === '__footer' ? 'default' : 'ghost'} onClick={() => onSwitch('__footer')} aria-pressed={current.slug === '__footer'}>Footer</Button>
           </>
         )}
         <span className="mx-1 h-5 w-px bg-slate-200" />
