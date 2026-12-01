@@ -18,7 +18,7 @@ Rules:
 - No paid services before the grant. Never paste secrets in chat.
 - Playwright in the cloud sandbox: launch with `executablePath: '/opt/pw-browsers/chromium'` (project pins its own Playwright version).
 
-Secrets (names only, see .env.example): NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, DATABASE_URL, DIRECT_URL, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, GEMINI_API_KEY, AI_PROVIDER, UNSPLASH_ACCESS_KEY, NEXT_PUBLIC_APP_URL, APP_URL, ENCRYPTION_KEY (WordPress passwords).
+Secrets (names only, see .env.example): NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, DATABASE_URL, DIRECT_URL, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, GEMINI_API_KEY, AI_PROVIDER, GroqAPI (or GROQ_API_KEY), OpenRouter, CloudflareWorkersAI (+ R2_ACCOUNT_ID as the Cloudflare account) — AI router in `src/lib/ai/router.ts`, UNSPLASH_ACCESS_KEY, NEXT_PUBLIC_APP_URL, APP_URL, ENCRYPTION_KEY (WordPress passwords).
 
 Testing logged-in: `scripts/e2e/preview-smoke.mjs` (needs a Vercel share link + local test-account file; see PROGRESS.md). Mind free tiers (Supabase egress): keep automated runs small.
 Current status: Phases 1–2 merged; Phases 3–6 built and verified on the branch preview (not merged), 1 Dec 2026. Phase 5 live WordPress test waits on Betel's .htaccess + plugin install. Gemini free tier ≈ 20 requests/day: test generation sparingly.

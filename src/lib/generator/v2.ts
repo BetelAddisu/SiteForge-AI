@@ -27,7 +27,7 @@ export interface GenerateResult {
   template?: string;
   sections?: number;
   slots?: number;
-  ai?: { used: boolean; error?: string };
+  ai?: { used: boolean; error?: string; providers?: string[] };
 }
 
 type Json = Record<string, unknown>;
@@ -164,7 +164,7 @@ export async function generateSite(projectId: string, opts: { useAI?: boolean } 
     if (opts.useAI !== false) {
       const r = await aiFill(slots, profile).catch((e) => ({ replacements: {}, used: false, error: String(e), slotsSent: 0 }));
       Object.assign(replacements, r.replacements);
-      ai = { used: r.used, error: r.error };
+      ai = { used: r.used, error: r.error, providers: 'providers' in r ? r.providers : undefined };
     }
 
 

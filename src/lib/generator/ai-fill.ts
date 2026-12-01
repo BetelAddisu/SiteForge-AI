@@ -6,7 +6,7 @@
  * and testimonials stay placeholders (never invented reviews).
  */
 import { z } from 'zod';
-import { AIContentEngine, type AIProviderType } from '../elementor/schemas';
+import { generateJson, type ProviderId } from '../ai/router';
 import type { Slot } from './slots';
 import { PLACEHOLDER, allServices, enforceFacts, fullAddress, type BusinessProfile } from './fill';
 
@@ -58,36 +58,35 @@ export interface AiFillResult {
   used: boolean;
   error?: string;
   slotsSent: number;
+  /** Which AI providers answered. */
+  providers?: string[];
 }
 
 const CHUNK = 100; // fewer requests: the Gemini free tier allows only ~20 per day
 const PARALLEL = 4;
 
-export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { apiKey?: string; provider?: AIProviderType; model?: string } = {}): Promise<AiFillResult> {
-  const apiKey = opts.apiKey ?? process.env.GEMINI_API_KEY;
+export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { only?: ProviderId[]; env?: Record<string, string | undefined> } = {}): Promise<AiFillResult> {
   const sendable = slots.filter((s) => s.kind !== 'testimonial' && s.kind !== 'name' && !(s.role === 'testimonials' && s.kind === 'label'));
-  if (!apiKey || !sendable.length) return { replacements: {}, used: false, error: apiKey ? undefined : 'No AI key configured', slotsSent: 0 };
+  if (!sendable.length) return { replacements: {}, used: false, slotsSent: 0 };
 
-  const engine = new AIContentEngine({ apiKey, provider: opts.provider ?? ((process.env.AI_PROVIDER as AIProviderType) || 'gemini'), model: opts.model });
   // Big pages in several smaller calls: models drop items from very long lists.
   const chunks: Slot[][] = [];
   for (let i = 0; i < sendable.length; i += CHUNK) chunks.push(sendable.slice(i, i + CHUNK));
   const results: { items: { key: string; text: string }[] }[] = [];
   const errors: string[] = [];
+  const providers = new Set<string>();
   for (let i = 0; i < chunks.length; i += PARALLEL) {
-    const batch = await Promise.all(chunks.slice(i, i + PARALLEL).map((c) => engine.generate(ResultSchema, buildPrompt(c, p), { maxRetries: 1 }).catch((e) => ({ success: false as const, error: String(e), data: undefined }))));
+    // The router tries Gemini → Groq → Cloudflare → OpenRouter until one answers.
+    const batch = await Promise.all(chunks.slice(i, i + PARALLEL).map((c) => generateJson(ResultSchema, buildPrompt(c, p), { only: opts.only, env: opts.env }).catch((e) => ({ success: false as const, error: String(e), data: undefined, provider: undefined, tried: [] }))));
     for (const r of batch) {
-      if (r.success && r.data) results.push(r.data);
+      if (r.success && r.data) { results.push(r.data); if (r.provider) providers.add(r.provider); }
       else errors.push(r.error ?? 'AI returned nothing');
     }
   }
-  // Daily quota reached on Gemini → try Groq (free) when a key is configured.
-  if (!results.length && process.env.GROQ_API_KEY && !opts.provider && errors.some((e) => /429|quota|RESOURCE_EXHAUSTED/i.test(e))) {
-    return aiFill(slots, p, { apiKey: process.env.GROQ_API_KEY, provider: 'groq' });
-  }
   if (!results.length) {
-    const quota = errors.some((e) => /429|quota|RESOURCE_EXHAUSTED/i.test(e));
-    return { replacements: {}, used: false, error: quota ? 'AI daily limit reached (free tier). Text was filled from your details instead.' : errors[0] ?? 'AI returned nothing', slotsSent: sendable.length };
+    const noKey = errors.every((e) => /No AI key/i.test(e));
+    const quota = errors.some((e) => /daily limit|429|quota|RESOURCE_EXHAUSTED/i.test(e));
+    return { replacements: {}, used: false, error: noKey ? 'No AI key configured' : quota ? 'AI daily limit reached on all free providers. Text was filled from your details instead.' : errors[0] ?? 'AI returned nothing', slotsSent: sendable.length };
   }
 
   const known = new Map(slots.map((s) => [s.key, s]));
@@ -109,5 +108,5 @@ export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { apiKey?:
     else if (s.kind === 'name') replacements[s.key] = PLACEHOLDER.member;
     else if (s.role === 'testimonials' && s.kind === 'label') replacements[s.key] = PLACEHOLDER.role;
   }
-  return { replacements, used: true, slotsSent: sendable.length, ...(errors.length ? { error: `${errors.length} of ${chunks.length} AI batches failed` } : {}) };
+  return { replacements, used: true, slotsSent: sendable.length, providers: [...providers], ...(errors.length ? { error: `${errors.length} of ${chunks.length} AI batches failed` } : {}) };
 }

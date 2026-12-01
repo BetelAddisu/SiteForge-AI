@@ -42,6 +42,22 @@ export default function SettingsPage() {
   // API Keys state
   const [geminiKey, setGeminiKey] = useState(false);
   const [unsplashKey, setUnsplashKey] = useState(false);
+  const [aiProviders, setAiProviders] = useState<{ id: string; label: string; configured: boolean; missing?: string }[]>([]);
+  const [aiCheck, setAiCheck] = useState<{ id: string; ok: boolean; ms: number; error?: string }[] | null>(null);
+  const [checkingAi, setCheckingAi] = useState(false);
+  const runAiCheck = async () => {
+    setCheckingAi(true);
+    setAiCheck(null);
+    try {
+      const r = await fetch('/api/admin/ai-check', { method: 'POST' });
+      const j = await r.json();
+      setAiCheck(r.ok ? j.results : [{ id: 'all', ok: false, ms: 0, error: j.error || `Error ${r.status}` }]);
+    } catch (e) {
+      setAiCheck([{ id: 'all', ok: false, ms: 0, error: String(e) }]);
+    } finally {
+      setCheckingAi(false);
+    }
+  };
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -71,6 +87,7 @@ export default function SettingsPage() {
           // API keys are server-side env vars; only surface whether they are set
           setGeminiKey(!!data.apiKeys.gemini);
           setUnsplashKey(!!data.apiKeys.unsplash);
+          if (Array.isArray(data.apiKeys.aiProviders)) setAiProviders(data.apiKeys.aiProviders);
         }
       }
     } catch (err) {
@@ -379,6 +396,27 @@ export default function SettingsPage() {
                   </a>{' '}
                   and add it to your hosting environment (e.g. Vercel project settings).
                 </p>
+              </div>
+
+              <div className="space-y-2" data-testid="ai-providers">
+                <Label>AI providers (tried in this order; the next one takes over when one reaches its free daily limit)</Label>
+                <ul className="space-y-1 text-sm">
+                  {aiProviders.map((p) => {
+                    const check = aiCheck?.find((c) => c.id === p.id);
+                    return (
+                      <li key={p.id} className="flex flex-wrap items-center gap-2">
+                        <span className={`inline-block h-2 w-2 rounded-full ${p.configured ? 'bg-green-500' : 'bg-slate-300'}`} />
+                        <span className="font-medium">{p.label}</span>
+                        <span className="text-muted-foreground">{p.configured ? 'key set' : `not set (${p.missing})`}</span>
+                        {check && <span className={check.ok ? 'text-green-700' : 'text-red-700'}>{check.ok ? `answered in ${(check.ms / 1000).toFixed(1)} s` : check.error}</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {aiCheck?.find((c) => c.id === 'all') && <p className="text-sm text-red-700">{aiCheck.find((c) => c.id === 'all')?.error}</p>}
+                <Button type="button" variant="outline" size="sm" onClick={runAiCheck} disabled={checkingAi}>
+                  {checkingAi ? 'Testing…' : 'Test AI providers (admin, uses 1 request each)'}
+                </Button>
               </div>
 
               <div className="space-y-2">
