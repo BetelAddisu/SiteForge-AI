@@ -225,3 +225,11 @@ describe('plugin widgets without explicit rules', () => {
     expect(slots.map((s) => [s.path, s.kind])).toEqual([['sg_content_label', 'button'], ['sg_content_title', 'heading']]);
   });
 });
+
+describe('lists inside unknown widgets', () => {
+  it('collects text from repeater items of plugin widgets', () => {
+    const node: EditorNode = { id: 'w', elType: 'widget', widgetType: 'some_plugin_list', settings: { list: [{ _id: 'a', list_title: 'Lorem ipsum dolor sit amet', badge_title: 'New' }] } };
+    const slots = collectSlots([{ node, role: 'features' }]);
+    expect(slots.map((s) => s.path)).toContain('list.0.list_title');
+  });
+});

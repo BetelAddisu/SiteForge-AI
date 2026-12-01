@@ -76,9 +76,10 @@ try {
       if (!usedKits.includes(kit)) { picked = i; usedKits.push(kit); break; }
     }
     if (picked === -1) throw new Error(`no ${role} section from a new kit`);
-    const before = await (await canvas()).locator(':scope body > div [data-element_type]').count().catch(() => 0);
     await cards.nth(picked).locator('button[aria-label^="Insert"]').click();
-    await page.waitForTimeout(1500);
+    // Inserting rewrites the text for the business (AI); wait until the card's spinner is gone.
+    await page.waitForFunction(() => !document.querySelector('[data-testid=library-card] .animate-spin'), null, { timeout: 45000 });
+    await page.waitForTimeout(800);
     check(`inserted a ${role} section from "${usedKits[usedKits.length - 1]}"`, true);
   }
   check('three different kits used', new Set(usedKits).size === 3, usedKits.join(' | '));
@@ -86,9 +87,10 @@ try {
   await page.screenshot({ path: `${shots}/editor-mixed-kits.png` });
 
   const focused = await page.evaluate(() => `${document.activeElement?.tagName}${document.activeElement?.getAttribute('aria-label') ? `[${document.activeElement.getAttribute('aria-label')}]` : ''}`);
+  const ts = Date.now();
   await page.keyboard.press('Control+s');
-  const savedByKey = await page.getByText('Saved', { exact: true }).waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
-  check('Ctrl+S saves after inserting', savedByKey, `focus was on ${focused}`);
+  const savedByKey = await page.getByText('Saved', { exact: true }).waitFor({ timeout: 45000 }).then(() => true).catch(() => false);
+  check('Ctrl+S saves after inserting', savedByKey, `focus was on ${focused}; took ${((Date.now() - ts) / 1000).toFixed(1)}s`);
   if (!savedByKey) {
     await page.click('button:has-text("Save")');
     await page.getByText('Saved', { exact: true }).waitFor({ timeout: 20000 });
@@ -96,7 +98,9 @@ try {
   const saved = await page.evaluate(async (id) => (await (await fetch(`/api/projects/${id}/editor`)).json()).elementorData.elements, projectId);
   check('page saved with the start block + 3 inserted sections', saved.length === 4, `${saved.length} top-level blocks`);
   const inserted = JSON.stringify(saved.slice(1));
-  check('inserted sections have no lorem ipsum', !/lorem ipsum/i.test(inserted), `${(inserted.match(/lorem ipsum/gi) || []).length} found`);
+  const li = inserted.search(/lorem ipsum/i);
+  check('inserted sections have no lorem ipsum', li === -1, li === -1 ? '' : `…${inserted.slice(Math.max(0, li - 160), li + 40)}…`);
+  console.log(`saved page size: ${(JSON.stringify(saved).length / 1024).toFixed(0)} KB`);
   check('inserted sections keep their own kit look (no kit references left)', !inserted.includes('globals/colors?id=primary'));
   const ids = []; const walk = (ns) => ns.forEach((x) => { ids.push(x.id); walk(x.elements || []); }); walk(saved);
   check('all element ids unique', new Set(ids).size === ids.length, `${ids.length} elements`);

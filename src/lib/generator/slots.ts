@@ -86,11 +86,24 @@ export function collectSlots(sections: { node: EditorNode; role: SectionRole }[]
           }
         }
         if (!RULES[widgetType] && !LIST_RULES[widgetType]) {
-          // Plugin widgets without a specific rule: find their readable text fields.
+          // Plugin widgets without a specific rule: find their readable text fields…
           for (const f of guessTextFields(s)) {
             const v = s[f.path];
             if (typeof v !== 'string' || !strip(v)) continue;
             slots.push({ key: `${n.id}:${f.path}`, nodeId: n.id, path: f.path, kind: guessKind(f.path, strip(v)), html: f.kind === 'richtext', original: v, plain: strip(v), sectionIndex, role, widgetType });
+          }
+          // …including inside their repeater lists (e.g. list[].list_title).
+          for (const [listKey, list] of Object.entries(s)) {
+            if (!Array.isArray(list) || listKey.startsWith('_')) continue;
+            list.forEach((item, i) => {
+              if (!item || typeof item !== 'object' || Array.isArray(item)) return;
+              for (const f of guessTextFields(item as Record<string, unknown>)) {
+                const v = (item as Record<string, unknown>)[f.path];
+                if (typeof v !== 'string' || !strip(v)) continue;
+                const path = `${listKey}.${i}.${f.path}`;
+                slots.push({ key: `${n.id}:${path}`, nodeId: n.id, path, kind: guessKind(f.path, strip(v)), html: f.kind === 'richtext', original: v, plain: strip(v), sectionIndex, role, widgetType });
+              }
+            });
           }
         }
         const lr = LIST_RULES[n.widgetType];
