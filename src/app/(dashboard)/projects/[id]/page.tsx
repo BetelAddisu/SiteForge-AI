@@ -81,6 +81,43 @@ const emptyContentForm: ContentFormState = {
   services: [],
 };
 
+function CopyLayoutCard({ projectId, onDone }: { projectId: string; onDone: () => void | Promise<void> }) {
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/import-url`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Copy failed');
+      setMessage({ ok: true, text: `Copied ${data.sections?.length ?? 0} sections (${(data.sections ?? []).join(', ')}) and the site's colours/fonts. Your text was written for your business; images are placeholders to replace.` });
+      await onDone();
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : 'Copy failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card data-testid="copy-layout">
+      <CardHeader>
+        <CardTitle>Copy the layout of a website</CardTitle>
+        <CardDescription>Paste a page you like. SiteForge copies its structure, colours and fonts; the text is written for your business and images become placeholders. Your current page is replaced.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex gap-2">
+          <Input placeholder="https://example.com" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Website address" />
+          <Button onClick={run} disabled={busy || !url.trim()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Copy layout'}</Button>
+        </div>
+        {message && <p role="status" className={`text-sm ${message.ok ? 'text-green-700' : 'text-red-600'}`}>{message.text}</p>}
+        <p className="text-xs text-muted-foreground">Only copy layouts you are allowed to reuse. Text and images are never copied.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function ProjectDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -533,118 +570,29 @@ export default function ProjectDetailPage() {
         </TabsContent>
 
         <TabsContent value="content">
-          <Card>
-            <CardHeader>
-              <CardTitle>Website Content</CardTitle>
-              <CardDescription>
-                Edit the AI-generated copy for your site. Saving applies your edits to the website immediately.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!project.generatedContent ? (
-                <div className="flex flex-col items-center justify-center py-12 text-center">
-                  <FileText className="h-12 w-12 text-muted-foreground mb-4" />
-                  <h3 className="text-lg font-medium">Content Not Generated Yet</h3>
-                  <p className="text-muted-foreground mt-2 max-w-md">
-                    Click "Generate Website" to create AI-powered content for your website based on your business details.
-                  </p>
-                  <Button className="mt-4" onClick={handleGenerate} disabled={generating}>
-                    <Sparkles className="mr-2 h-4 w-4" />
-                    Generate Content
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Edit your text</CardTitle>
+                <CardDescription>All text, images and sections are edited in the Visual Editor: click anything on the page to change it.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {project.elementorData ? (
+                  <Button asChild>
+                    <Link href={`/projects/${project.id}/editor`}>Open the Visual Editor</Link>
                   </Button>
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  <div className="space-y-4 rounded-lg border p-4">
-                    <h4 className="font-medium">Hero Section</h4>
-                    <div className="space-y-2">
-                      <Label>Heading</Label>
-                      <Input
-                        value={contentForm.heroHeading}
-                        onChange={(e) => setContentForm({ ...contentForm, heroHeading: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Subheading</Label>
-                      <Input
-                        value={contentForm.heroSubheading}
-                        onChange={(e) => setContentForm({ ...contentForm, heroSubheading: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Call-to-action text</Label>
-                      <Input
-                        value={contentForm.heroCta}
-                        onChange={(e) => setContentForm({ ...contentForm, heroCta: e.target.value })}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-4 rounded-lg border p-4">
-                    <h4 className="font-medium">About Section</h4>
-                    <div className="space-y-2">
-                      <Label>Heading</Label>
-                      <Input
-                        value={contentForm.aboutHeading}
-                        onChange={(e) => setContentForm({ ...contentForm, aboutHeading: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Paragraphs (separate paragraphs with a blank line)</Label>
-                      <Textarea
-                        rows={6}
-                        value={contentForm.aboutParagraphs}
-                        onChange={(e) => setContentForm({ ...contentForm, aboutParagraphs: e.target.value })}
-                      />
-                    </div>
-                  </div>
-
-                  {contentForm.services.length > 0 && (
-                    <div className="space-y-4 rounded-lg border p-4">
-                      <h4 className="font-medium">Services</h4>
-                      {contentForm.services.map((service, i) => (
-                        <div key={i} className="space-y-2 rounded-md bg-muted/40 p-3">
-                          <Label>Service {i + 1} title</Label>
-                          <Input
-                            value={service.title}
-                            onChange={(e) => {
-                              const next = [...contentForm.services];
-                              next[i] = { ...next[i], title: e.target.value };
-                              setContentForm({ ...contentForm, services: next });
-                            }}
-                          />
-                          <Label>Description</Label>
-                          <Textarea
-                            rows={2}
-                            value={service.description}
-                            onChange={(e) => {
-                              const next = [...contentForm.services];
-                              next[i] = { ...next[i], description: e.target.value };
-                              setContentForm({ ...contentForm, services: next });
-                            }}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-3">
-                    <Button onClick={handleSaveContent} disabled={savingContent}>
-                      {savingContent ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                      Save & Apply to Website
-                    </Button>
-                    {contentSaveMessage && (
-                      <p className={`text-sm ${contentSaveMessage.includes('Failed') || contentSaveMessage.includes('could not') ? 'text-red-600' : 'text-green-700'}`}>
-                        {contentSaveMessage}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                ) : (
+                  <Button onClick={handleGenerate} disabled={generating}>
+                    <Sparkles className="mr-2 h-4 w-4" />
+                    Generate the website first
+                  </Button>
+                )}
+                <p className="text-xs text-muted-foreground">To start over with fresh text, use Generate Website again (your current page is replaced).</p>
+              </CardContent>
+            </Card>
+            <CopyLayoutCard projectId={project.id} onDone={loadProject} />
+          </div>
         </TabsContent>
-
         <TabsContent value="preview">
           <Card>
             <CardHeader>
