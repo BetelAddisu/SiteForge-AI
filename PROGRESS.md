@@ -74,12 +74,17 @@ Re-probe of a fresh production build: all 10 probed API paths 401 (incl. `/api/t
 
 Before this can go live (Betel, in Vercel → Project site-forge-ai → Settings → Environment Variables):
 - `ADMIN_EMAILS` = Betel's login email (otherwise nobody can get in after deploy).
-- `ENCRYPTION_KEY` = long random string (if not already set).
+- `ENCRYPTION_KEY`: already set in Vercel (Verified, names only).
 - Supabase → Authentication → URL Configuration: add `<site URL>/set-password` to Redirect URLs.
 - Supabase → Authentication → Sign In / Providers: turn off "Allow new users to sign up" (the app refuses them anyway; this stops junk accounts).
 - Supabase → Authentication → Emails → "Invite user" template: link to `{{ .SiteURL }}/set-password?token_hash={{ .TokenHash }}&type=invite` (the default link also works now, this one is more robust).
 
-Not yet done in Phase 1: test account + logged-in browser tests (sandbox can't reach *.vercel.app or Supabase yet; needs an environment with those hosts).
+Logged-in tests (Verified, 1 Dec 2026):
+- Cloud environment "SiteForge-AI" (personal, approved by Betel): allows only the Supabase project host and this branch's stable preview alias `site-forge-ai-git-claude-fe-4f7542-beteladdisu09-5700s-projects.vercel.app`, plus package registries. Setup script `npm ci` (unproven until a fresh session starts on it).
+- Test account `e2e-tester@siteforge.test` created directly in Supabase Auth (confirmed, not admin). Password generated locally and never printed; only its bcrypt hash was sent. Kept in the session scratchpad only — a new session resets it the same way.
+- Vercel env `ALLOWED_EMAILS=e2e-tester@siteforge.test`, Preview target, branch `claude/fervent-curie-l0c32n` only (production unaffected; safe to delete).
+- `scripts/e2e/preview-smoke.mjs` against the real preview: 11/11 checks passed (anonymous refused, redirect keeps target, login works, non-admin blocked from debug/admin/invite, can't read other users, WordPress test refuses internal address). Screenshot: `docs/phase1/preview-logged-in-projects.png`. ~15 requests per run (free-tier friendly).
+- Polish for later: Admin link is shown to non-admins (the page itself refuses them).
 
 Follow-up noted: `src/lib/business-miner/index.ts` uses plain `fetch` on user URLs (not called by any route today) — switch to `safeFetch` when it gets used.
 

@@ -20,4 +20,5 @@ Rules:
 
 Secrets (names only, see .env.example): NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, DATABASE_URL, DIRECT_URL, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, GEMINI_API_KEY, AI_PROVIDER, UNSPLASH_ACCESS_KEY, NEXT_PUBLIC_APP_URL, APP_URL, ENCRYPTION_KEY (WordPress passwords).
 
-Current status: Phase 0 (understand) done 1 Dec 2026 — see PROGRESS.md. Editor confirmed broken in a real browser. Waiting on Betel's answers before Phase 1.
+Testing logged-in: `scripts/e2e/preview-smoke.mjs` (needs a Vercel share link + local test-account file; see PROGRESS.md). Mind free tiers (Supabase egress): keep automated runs small.
+Current status: Phase 1 (security) done and verified on the preview, 1 Dec 2026, not merged. Next: Phase 2 (working editor). Betel to set ADMIN_EMAILS before merge.
