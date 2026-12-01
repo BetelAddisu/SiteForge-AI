@@ -122,12 +122,22 @@ function FieldInput({ id, field, value, unit, elementId, onChange }: FieldProps 
   }
 }
 
+// DOMPurify's default allow-list (keeps images, tables, lists, inline styles
+// from the kits) minus anything interactive. Inline styles may not position
+// content over the editor UI.
 const SANITIZE = {
-  ALLOWED_TAGS: ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 'a', 'ul', 'ol', 'li', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote'],
-  ALLOWED_ATTR: ['href', 'target', 'rel', 'style', 'class'],
+  FORBID_TAGS: ['style', 'script', 'form', 'input', 'button', 'select', 'textarea', 'iframe', 'object', 'embed'],
 };
+const UNSAFE_CSS = /(^|;)\s*(position|z-index|inset|top|left|right|bottom|transform)\s*:[^;]*/gi;
+let hookInstalled = false;
 
 export function sanitizeRichText(html: string): string {
+  if (!hookInstalled && typeof DOMPurify.addHook === 'function') {
+    DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
+      if (data.attrName === 'style') data.attrValue = data.attrValue.replace(UNSAFE_CSS, '$1');
+    });
+    hookInstalled = true;
+  }
   return DOMPurify.sanitize(html, SANITIZE) as string;
 }
 
@@ -137,25 +147,25 @@ export function sanitizeRichText(html: string): string {
  */
 function RichText({ id, value, onChange }: { id: string; value: string; onChange: (html: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const lastEmitted = useRef<string>(value);
+  // What the editable area showed last, and the raw value it came from.
+  const shown = useRef<string>('');
+  const source = useRef<string | null>(null);
 
   useEffect(() => {
-    if (ref.current && value !== lastEmitted.current) {
-      ref.current.innerHTML = sanitizeRichText(value);
-      lastEmitted.current = value;
-    }
+    if (!ref.current || value === source.current) return;
+    ref.current.innerHTML = sanitizeRichText(value);
+    shown.current = ref.current.innerHTML;
+    source.current = value;
   }, [value]);
-
-  useEffect(() => {
-    if (ref.current) ref.current.innerHTML = sanitizeRichText(value);
-    // initial only; later updates handled above
-     
-  }, []);
 
   const emit = () => {
     if (!ref.current) return;
-    const html = sanitizeRichText(ref.current.innerHTML);
-    lastEmitted.current = html;
+    const current = ref.current.innerHTML;
+    // Only a real edit counts: focusing and leaving changes nothing.
+    if (current === shown.current) return;
+    const html = sanitizeRichText(current);
+    shown.current = current;
+    source.current = html;
     onChange(html);
   };
 

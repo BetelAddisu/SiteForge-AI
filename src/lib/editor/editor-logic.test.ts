@@ -198,3 +198,40 @@ describe('every local kit page', () => {
     expect(headings).toBeGreaterThan(200);
   });
 });
+
+import { ensureUniqueIds } from './tree';
+import { livePatchFor } from './live-patch';
+
+describe('review fixes', () => {
+  it('ensureUniqueIds renames repeated ids and keeps unique trees untouched', () => {
+    const t = tree();
+    expect(ensureUniqueIds(t)).toBe(t);
+    const dup: EditorNode[] = [
+      { id: 'a', elType: 'container', elements: [{ id: 'x', elType: 'widget', widgetType: 'heading' }] },
+      { id: 'a', elType: 'container', elements: [{ id: 'x', elType: 'widget', widgetType: 'heading' }] },
+    ];
+    const fixed = ensureUniqueIds(dup);
+    const ids = [...collectIds(fixed)];
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
+    expect(fixed[0].id).toBe('a');
+    expect(fixed[0].elements![0].id).toBe('x');
+  });
+
+  it('livePatchFor targets the rendered text element', () => {
+    const h = { id: '1', elType: 'widget', widgetType: 'heading' } as EditorNode;
+    expect(livePatchFor(h, 'title', 'Hi')).toEqual({ selector: '.elementor-heading-title', text: 'Hi' });
+    expect(livePatchFor(h, 'link.url', 'x')).toBeNull();
+    const t = { id: '2', elType: 'widget', widgetType: 'text-editor' } as EditorNode;
+    expect(livePatchFor(t, 'editor', '<p>a</p>')).toBeNull(); // needs a sanitizer
+    expect(livePatchFor(t, 'editor', '<p>a</p><script>x</script>', (h) => h.replace(/<script.*<\/script>/, ''))).toEqual({ selector: '.elementor-text-editor', html: '<p>a</p>' });
+  });
+
+  it('redo never grows the stack past the limit', () => {
+    let s = initHistory(tree());
+    for (let i = 0; i < HISTORY_LIMIT; i++) s = historyReducer(s, { type: 'change', tree: updateSetting(s.present, 'h1', 'title', `v${i}`) });
+    s = historyReducer(s, { type: 'undo' });
+    s = historyReducer(s, { type: 'redo' });
+    expect(s.past.length).toBeLessThanOrEqual(HISTORY_LIMIT);
+  });
+});

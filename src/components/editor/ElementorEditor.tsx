@@ -14,11 +14,12 @@ import { Button } from '@/components/ui/button';
 import { renderElementorToHtml, type BrandTokens, type ElementorNode } from '@/lib/preview/render';
 import { injectBridge } from '@/lib/editor/bridge';
 import {
-  deleteNode, duplicateNode, findNode, getSettingPath, moveNode, updateSetting, type EditorNode,
+  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, moveNode, updateSetting, type EditorNode,
 } from '@/lib/editor/tree';
 import { historyReducer, initHistory, isDirty } from '@/lib/editor/history';
 import { getFieldsFor, nodeLabel } from '@/lib/editor/widget-fields';
-import { Field } from './fields';
+import { Field, sanitizeRichText } from './fields';
+import { livePatchFor } from '@/lib/editor/live-patch';
 
 export type ElementorElement = EditorNode;
 
@@ -41,7 +42,7 @@ export default function ElementorEditor({
   onSave: (data: ElementorData) => Promise<void>;
   renderOptions?: { title?: string; brandTokens?: BrandTokens; globalKitPageSettings?: Record<string, unknown> };
 }) {
-  const [history, dispatch] = useReducer(historyReducer, initialData.elements ?? [], initHistory);
+  const [history, dispatch] = useReducer(historyReducer, initialData.elements ?? [], (els: EditorNode[]) => initHistory(ensureUniqueIds(els)));
   const tree = history.present;
   const dirty = isDirty(history);
 
@@ -52,18 +53,28 @@ export default function ElementorEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
 
-  const selected = selectedId ? findNode(tree, selectedId) : null;
+  const selected = useMemo(() => (selectedId ? findNode(tree, selectedId) : null), [tree, selectedId]);
+  const selectedPathKey = selected?.ancestors.map((a) => a.id).join('/') ?? '';
+  const selectedPath = useMemo(() => (selectedPathKey ? selectedPathKey.split('/') : []), [selectedPathKey]);
   // Selection vanished (deleted / undone): clear it.
   useEffect(() => {
     if (selectedId && !findNode(tree, selectedId)) setSelectedId(null);
   }, [tree, selectedId]);
 
   // ---- edits ---------------------------------------------------------------
+  const postToCanvasRef = useRef<((msg: Record<string, unknown>) => void) | null>(null);
   const change = useCallback((next: EditorNode[], mergeKey?: string) => dispatch({ type: 'change', tree: next, mergeKey }), []);
 
   const setField = useCallback(
     (path: string, value: unknown) => {
       if (!selectedId) return;
+      const loc = findNode(tree, selectedId);
+      if (!loc || getSettingPath(loc.node.settings, path) === value) return;
+      const patch = livePatchFor(loc.node, path, value, sanitizeRichText);
+      if (patch) {
+        quickEdit.current = true;
+        postToCanvasRef.current?.({ type: 'sf-patch', id: selectedId, ...patch });
+      }
       change(updateSetting(tree, selectedId, path, value), `${selectedId}:${path}`);
     },
     [tree, selectedId, change]
@@ -91,7 +102,7 @@ export default function ElementorEditor({
   );
 
   const save = useCallback(async () => {
-    if (saving) return;
+    if (saving || !dirty) return;
     setSaving(true);
     setSaveError(null);
     const snapshot = tree;
@@ -104,32 +115,52 @@ export default function ElementorEditor({
     } finally {
       setSaving(false);
     }
-  }, [saving, tree, onSave, initialData]);
+  }, [saving, dirty, tree, onSave, initialData]);
 
   // ---- keyboard shortcuts ----------------------------------------------------
+  // Used for keys pressed in the app and keys forwarded from the canvas iframe.
+  const handleShortcut = useCallback(
+    (key: string, mod: boolean, shift: boolean): boolean => {
+      const lower = key.toLowerCase();
+      if (mod && lower === 's') {
+        save();
+        return true;
+      }
+      if (previewMode) return false; // nothing is selected visibly in Preview
+      if (mod && lower === 'z') {
+        dispatch({ type: shift ? 'redo' : 'undo' });
+        return true;
+      }
+      if (mod && lower === 'y') {
+        dispatch({ type: 'redo' });
+        return true;
+      }
+      if ((key === 'Delete' || key === 'Backspace') && selected) {
+        doDelete();
+        return true;
+      }
+      if (key === 'Escape' && selected) {
+        setSelectedId(selected.parent?.id ?? null);
+        return true;
+      }
+      return false;
+    },
+    [save, previewMode, selected, doDelete]
+  );
+  const shortcutRef = useRef(handleShortcut);
+  shortcutRef.current = handleShortcut;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.closest?.('input, textarea, [contenteditable="true"]');
+      const typing = (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable="true"]');
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        save();
-      } else if (mod && e.key.toLowerCase() === 'z' && !typing) {
-        e.preventDefault();
-        dispatch({ type: e.shiftKey ? 'redo' : 'undo' });
-      } else if (mod && e.key.toLowerCase() === 'y' && !typing) {
-        e.preventDefault();
-        dispatch({ type: 'redo' });
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && selected) {
-        e.preventDefault();
-        doDelete();
-      } else if (e.key === 'Escape' && !typing) {
-        setSelectedId(selected?.parent?.id ?? null);
-      }
+      // While typing, only Ctrl+S is ours; undo/delete keys belong to the text box.
+      if (typing && !(mod && e.key.toLowerCase() === 's')) return;
+      if (shortcutRef.current(e.key, mod, e.shiftKey)) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [save, doDelete, selected]);
+  }, []);
 
   // ---- unsaved-changes warning ----------------------------------------------
   useEffect(() => {
@@ -148,12 +179,20 @@ export default function ElementorEditor({
   const [srcDoc, setSrcDoc] = useState<string>('');
   const [renderError, setRenderError] = useState<string | null>(null);
   const firstRender = useRef(true);
+  // Per-render secret: messages from the canvas must echo it.
+  const nonceRef = useRef<string>('');
+  const pendingNonce = useRef<string>('');
+  // Text edits are shown instantly via sf-patch, so the full redraw can wait.
+  const quickEdit = useRef(false);
 
   useEffect(() => {
     const run = () => {
       try {
         const html = renderElementorToHtml(tree as ElementorNode[], renderOptions);
-        setSrcDoc(injectBridge(html));
+        const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        pendingNonce.current = nonce;
+        retries.current = 0;
+        setSrcDoc(injectBridge(html, nonce));
         setRenderError(null);
       } catch (err) {
         console.error('Editor render failed', err);
@@ -165,7 +204,9 @@ export default function ElementorEditor({
       run();
       return;
     }
-    const t = setTimeout(run, 200);
+    const delay = quickEdit.current ? 1200 : 200;
+    quickEdit.current = false;
+    const t = setTimeout(run, delay);
     return () => clearTimeout(t);
   }, [tree, renderOptions]);
 
@@ -179,8 +220,9 @@ export default function ElementorEditor({
   useEffect(() => {
     if (!srcDoc) return;
     readyFor.current = null;
+    const expected = pendingNonce.current;
     const t = setTimeout(() => {
-      if (readyFor.current !== srcDoc && retries.current < 3) {
+      if (readyFor.current !== expected && retries.current < 3) {
         retries.current += 1;
         setFrameKey((k) => k + 1);
       }
@@ -191,9 +233,8 @@ export default function ElementorEditor({
   const postToCanvas = useCallback((msg: Record<string, unknown>) => {
     iframeRef.current?.contentWindow?.postMessage(msg, '*');
   }, []);
+  postToCanvasRef.current = postToCanvas;
 
-  const srcDocRef = useRef(srcDoc);
-  srcDocRef.current = srcDoc;
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
   const previewRef = useRef(previewMode);
@@ -202,13 +243,20 @@ export default function ElementorEditor({
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!iframeRef.current || e.source !== iframeRef.current.contentWindow) return;
-      const d = e.data as { type?: string; id?: string | null; y?: number };
+      const d = e.data as { type?: string; id?: string | null; y?: number; nonce?: string; key?: string; mod?: boolean; shift?: boolean };
       if (d?.type === 'sf-ready') {
-        readyFor.current = srcDocRef.current;
+        // A late "ready" from an older render must not count for the new one.
+        if (d.nonce !== pendingNonce.current) return;
+        nonceRef.current = d.nonce;
+        readyFor.current = d.nonce;
         retries.current = 0;
         postToCanvas({ type: 'sf-mode', mode: previewRef.current ? 'preview' : 'edit' });
         postToCanvas({ type: 'sf-scroll', y: scrollY.current });
         postToCanvas({ type: 'sf-highlight', id: selectedRef.current, scroll: false });
+      } else if (!d?.nonce || (d.nonce !== nonceRef.current && d.nonce !== pendingNonce.current)) {
+        return; // not from the page we rendered (e.g. it navigated elsewhere)
+      } else if (d.type === 'sf-key' && typeof d.key === 'string') {
+        shortcutRef.current(d.key, Boolean(d.mod), Boolean(d.shift));
       } else if (d?.type === 'sf-select') {
         setSelectedId(typeof d.id === 'string' ? d.id : null);
       } else if (d?.type === 'sf-scrolled' && typeof d.y === 'number') {
@@ -275,7 +323,7 @@ export default function ElementorEditor({
               <Layers className="h-4 w-4" /> Layers
             </div>
             <div className="flex-1 overflow-auto p-1" data-testid="layers">
-              <LayerTree nodes={tree} selectedId={selectedId} onSelect={setSelectedId} selectedPath={selected?.ancestors.map((a) => a.id) ?? []} />
+              <LayerTree nodes={tree} selectedId={selectedId} onSelect={setSelectedId} selectedPath={selectedPath} />
             </div>
           </aside>
         )}
@@ -345,7 +393,11 @@ function PropertyPanel({
   onMove: (dir: 'up' | 'down') => void;
   onSelectParent: (id: string) => void;
 }) {
-  const { fields, repeater } = useMemo(() => getFieldsFor(node), [node]);
+  // Work out the field list once per element: recomputing it from the live
+  // value would make guessed fields vanish or change type while typing.
+  const repeaterCount = useMemo(() => getFieldsFor(node).repeater?.items.length ?? 0, [node]);
+   
+  const { fields, repeater } = useMemo(() => getFieldsFor(node), [node.id, node.widgetType, repeaterCount]);
   const content = fields.filter((f) => f.group === 'content');
   const style = fields.filter((f) => f.group === 'style');
   const render = (f: (typeof fields)[number]) => (
@@ -418,7 +470,7 @@ function LayerTree({
   );
 }
 
-function LayerItem({
+const LayerItem = React.memo(function LayerItem({
   node, selectedId, selectedPath, onSelect, depth,
 }: {
   node: EditorNode;
@@ -464,4 +516,4 @@ function LayerItem({
       )}
     </li>
   );
-}
+});

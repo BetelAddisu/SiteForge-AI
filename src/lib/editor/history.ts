@@ -65,7 +65,7 @@ export function historyReducer(state: HistoryState, action: HistoryAction): Hist
       const [next, ...rest] = state.future;
       return {
         ...state,
-        past: [...state.past, state.present],
+        past: [...state.past, state.present].slice(-HISTORY_LIMIT),
         present: next,
         future: rest,
         lastKey: null,

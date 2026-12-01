@@ -159,3 +159,27 @@ export function moveNode(tree: EditorNode[], id: string, direction: 'up' | 'down
 export function countNodes(tree: EditorNode[]): number {
   return tree.reduce((n, el) => n + 1 + (el.elements ? countNodes(el.elements) : 0), 0);
 }
+
+/**
+ * Give any repeated id a fresh one (first occurrence keeps its id). Pages
+ * assembled from several sources can contain duplicates, which would make
+ * selection and edits hit the wrong copy. Returns the same array if no
+ * duplicates exist.
+ */
+export function ensureUniqueIds(tree: EditorNode[]): EditorNode[] {
+  const all: string[] = [];
+  const gather = (list: EditorNode[]) => list.forEach((n) => { all.push(n.id); if (n.elements) gather(n.elements); });
+  gather(tree);
+  const taken = new Set(all);
+  if (taken.size === all.length && all.every((id) => typeof id === 'string' && id)) return tree;
+  const seen = new Set<string>();
+  const fix = (list: EditorNode[]): EditorNode[] =>
+    list.map((n) => {
+      let id = n.id;
+      if (typeof id !== 'string' || !id || seen.has(id)) id = newElementId(taken);
+      seen.add(id);
+      const elements = n.elements ? fix(n.elements) : n.elements;
+      return id === n.id && elements === n.elements ? n : { ...n, id, ...(elements ? { elements } : {}) };
+    });
+  return fix(tree);
+}

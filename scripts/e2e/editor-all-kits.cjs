@@ -22,7 +22,7 @@ const SHOTS = process.argv[2];
       const canvas = async () => {
         for (let k = 0; k < 40; k++) {
           const fr = p.mainFrame().childFrames()[0];
-          if (fr && (await fr.$('[data-id]').catch(() => null))) return fr;
+          if (fr && (await fr.$('#sf-label').catch(() => null)) && (await fr.$('[data-id]').catch(() => null))) return fr;
           await p.waitForTimeout(250);
         }
         const fr = p.frames().filter(x => x !== p.mainFrame());
@@ -37,8 +37,25 @@ const SHOTS = process.argv[2];
       const warn = await p.$('text=could not be drawn');
       if (warn) errs.push('render warning: ' + (await warn.innerText()).slice(0, 120));
 
+      const extra = [];
+      // (a) Focusing a text block's rich text and leaving must not create a change.
+      stage = 'rich text blur';
+      const teLoc = frame.locator('[data-widget_type="text-editor.default"]:visible').first();
+      if (await teLoc.count()) {
+        await teLoc.dispatchEvent('click');
+        const rt = p.locator('[data-testid=properties] [role=textbox]');
+        await rt.waitFor();
+        await rt.click();
+        await p.locator('[data-testid=properties] .truncate.text-sm.font-medium').first().click();
+        await p.waitForTimeout(200);
+        extra.push(['focus+blur rich text leaves page unchanged', await p.locator('button:has-text("Save")').isDisabled()]);
+        extra.push(['no undo step from focus+blur', await p.locator('button[aria-label=Undo]').isDisabled()]);
+      }
+
       // Interaction test on the first heading
-      const h = await frame.$('[data-widget_type="heading.default"]');
+      stage = 'heading';
+      const hLoc = (await canvas()).locator('[data-widget_type="heading.default"]:visible').first();
+      const h = (await hLoc.count()) ? await hLoc.elementHandle() : null;
       if (h) {
         const hid = await h.getAttribute('data-id');
         const before = (await h.innerText()).trim();
@@ -80,6 +97,30 @@ const SHOTS = process.argv[2];
         const saved = await p.evaluate(() => JSON.stringify(window.__saved || null));
         steps.push(['save sends edited tree', saved.includes('XYZ')]);
         steps.push(['clean after save', await saveBtn.isDisabled()]);
+        // (b) Shortcuts work while focus is inside the canvas.
+        stage = 'shortcuts';
+        let fk = await canvas();
+        const n0 = await fk.$$eval('[data-id]', els => els.length);
+        await fk.locator(`[data-id="${hid}"]`).click();
+        await p.keyboard.press('Delete');
+        await p.waitForTimeout(700);
+        fk = await canvas();
+        const n1 = await fk.$$eval('[data-id]', els => els.length);
+        steps.push(['Delete key after canvas click removes element', n1 < n0]);
+        await p.keyboard.press('Control+z');
+        await p.waitForTimeout(700);
+        fk = await canvas();
+        steps.push(['Ctrl+Z after canvas click restores it', (await fk.$$eval('[data-id]', els => els.length)) === n0]);
+        // (c) Backspace in Preview does nothing.
+        await fk.locator(`[data-id="${hid}"]`).click();
+        await p.click('button:has-text("Preview")');
+        await p.waitForTimeout(300);
+        await p.keyboard.press('Backspace');
+        await p.waitForTimeout(700);
+        fk = await canvas();
+        steps.push(['Backspace in Preview deletes nothing', (await fk.$$eval('[data-id]', els => els.length)) === n0]);
+        await p.click('button:has-text("Back to editing")');
+        steps.push(...extra);
         const failed = steps.filter(s => !s[1]).map(s => s[0]);
         if (failed.length) summary.interact.fail.push({ f, failed }); else summary.interact.ok++;
         if (i === 0 || f.includes('creato__templates__home') || f.includes('digicy-digital-agency-elementor-template-kit__home')) {
@@ -87,7 +128,7 @@ const SHOTS = process.argv[2];
         }
       }
     } catch (e) {
-      errs.push('script: ' + e.message.split('\n')[0].slice(0, 200));
+      errs.push('script at ' + stage + ': ' + e.message.split('\n')[0].slice(0, 200));
     }
     if (errs.length) summary.loadErrors.push({ f, errs: [...new Set(errs)].slice(0, 3) });
     await p.close();
