@@ -72,6 +72,7 @@ model Project {
   // Elementor data (final JSON to publish)
   elementorData  Json?       // { version: "0.3", elements: [...] }
   kitSettings    Json?       // Kit global settings (colours/fonts) with the user's brand applied; passed to the renderer
+  siteParts      Json?       // Multi-page sites: { header: [...], footer: [...] } shown on every page
   
   // Preview
   previewImage String?       // Supabase Storage URL
@@ -85,6 +86,7 @@ model Project {
   assets       Asset[]
   aiJobs       AIJob[]
   deployments  Deployment[]
+  pages        ProjectPage[]
   
   @@index([userId])
   @@index([status])
@@ -103,6 +105,23 @@ enum ProjectStatus {
 // =============================================================================
 // TEMPLATE KIT (Groups related templates into a design system)
 // =============================================================================
+
+/// Extra pages of a multi-page site. The home page stays in Project.elementorData.
+model ProjectPage {
+  id            String   @id @default(cuid())
+  projectId     String
+  slug          String   // url part, e.g. "about"
+  title         String   // menu label
+  position      Int      @default(0)
+  elementorData Json     // { version, elements: [...] }
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, slug])
+  @@index([projectId])
+}
 
 model TemplateKit {
   id            String   @id @default(cuid())

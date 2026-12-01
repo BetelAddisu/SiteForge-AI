@@ -55,6 +55,8 @@ export interface RenderContext {
    * render their unsupported placeholder.
    */
   resolveTemplate?: (templateId: string) => ElementorNode[] | null;
+  /** The site's pages, for navigation menu widgets (multi-page sites). */
+  menu?: { label: string; href: string; active?: boolean }[];
   /**
    * IDs of templates currently being rendered (recursion guard). Shared by
    * reference across the whole render so an A -> B -> A cycle is detected and

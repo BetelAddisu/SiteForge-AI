@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createServerSupabaseClient } from '@/lib/database/server-supabase';
 import { renderElementorToHtml, type ElementorNode } from '@/lib/preview/render';
+import { HOME, buildMenu } from '@/lib/pages/site';
+import { getComposedPage, listPages } from '@/lib/pages/store';
 
 /**
  * Renders a project's actual generated Elementor content as a live HTML
@@ -35,14 +37,19 @@ export async function GET(
       return new NextResponse('Project not found', { status: 404 });
     }
 
-    const elementorData = project.elementorData as { elements?: ElementorNode[] } | null;
+    const url = new URL(request.url);
+    const slug = url.searchParams.get('page') ?? HOME;
+    const elements = await getComposedPage(project, slug);
+    if (elements === null) return new NextResponse('Page not found', { status: 404 });
+    const pages = await listPages(project.id);
+    // Menu links stay inside this preview (each page is ?page=<slug>).
+    const menu = pages.length > 1 ? buildMenu(pages, slug, (s) => `?page=${encodeURIComponent(s)}`) : undefined;
     const brandTokens = project.brandTokens as
       | { colors?: { primary?: string; secondary?: string }; typography?: { headingFont?: string; bodyFont?: string } }
       | undefined;
 
-    console.log('[Render] Project:', project.id, 'elementorData.elements count:', elementorData?.elements?.length ?? 0);
-
-    const html = renderElementorToHtml(elementorData?.elements ?? [], {
+    const html = renderElementorToHtml(elements as ElementorNode[], {
+      menu,
       title: project.businessName,
       brandTokens,
       // Kit colours/fonts (with the user's brand applied) — without this the
@@ -50,8 +57,8 @@ export async function GET(
       globalKitPageSettings: (project.kitSettings as Record<string, unknown> | null) ?? undefined,
     });
 
-    const download = new URL(request.url).searchParams.get('download');
-    const filename = `${project.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'website'}.html`;
+    const download = url.searchParams.get('download');
+    const filename = `${slug ? `${slug}-` : ''}${project.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'website'}.html`;
     return new NextResponse(html, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',

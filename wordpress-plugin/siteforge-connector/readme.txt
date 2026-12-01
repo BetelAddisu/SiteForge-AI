@@ -2,12 +2,14 @@
 Requires at least: 5.6
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 
 Lets SiteForge AI publish Elementor pages to this site.
 
 == Changelog ==
+= 1.2.0 =
+* Multi-page sites: SiteForge keeps a menu per project; pages with their own header use the Elementor Canvas template.
 = 1.1.0 =
 * Working contact, booking-request and newsletter forms.
 

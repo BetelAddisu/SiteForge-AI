@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SiteForge Connector
  * Description: Lets SiteForge AI publish Elementor pages to this site (and optionally copy their images into the Media Library).
- * Version: 1.1.0
+ * Version: 1.2.0
  * Requires at least: 5.6
  * Requires PHP: 7.4
  * Author: SiteForge AI
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SITEFORGE_CONNECTOR_VERSION', '1.1.0');
+define('SITEFORGE_CONNECTOR_VERSION', '1.2.0');
 
 require_once __DIR__ . '/forms.php';
 
@@ -25,6 +25,11 @@ add_action('rest_api_init', function () {
     register_rest_route('siteforge/v1', '/status', [
         'methods'             => 'GET',
         'callback'            => 'siteforge_connector_status',
+        'permission_callback' => 'siteforge_connector_can_edit',
+    ]);
+    register_rest_route('siteforge/v1', '/menu', [
+        'methods'             => 'POST',
+        'callback'            => 'siteforge_connector_save_menu',
         'permission_callback' => 'siteforge_connector_can_edit',
     ]);
     register_rest_route('siteforge/v1', '/pages', [
@@ -49,6 +54,7 @@ function siteforge_connector_status() {
         'canPublish'        => current_user_can('publish_pages'),
         'canUpload'         => current_user_can('upload_files'),
         'forms'             => true,
+        'menus'             => true,
     ];
 }
 
@@ -121,7 +127,8 @@ function siteforge_connector_save_page(WP_REST_Request $request) {
     update_post_meta($page_id, '_elementor_edit_mode', 'builder');
     update_post_meta($page_id, '_elementor_template_type', 'wp-page');
     update_post_meta($page_id, '_elementor_version', ELEMENTOR_VERSION);
-    update_post_meta($page_id, '_wp_page_template', 'elementor_header_footer');
+    // A page that brings its own header/footer hides the theme's (no double header).
+    update_post_meta($page_id, '_wp_page_template', !empty($params['fullPage']) ? 'elementor_canvas' : 'elementor_header_footer');
     // Elementor expects slashed JSON in this meta.
     update_post_meta($page_id, '_elementor_data', wp_slash(wp_json_encode($elements)));
 
@@ -195,4 +202,49 @@ function siteforge_connector_import_images(array $elements, array &$stats) {
     $result = $walk($elements);
     remove_filter('http_request_timeout', $timeout);
     return $result;
+}
+
+/**
+ * POST /siteforge/v1/menu { slug, name, items: [{ pageId, title }] }
+ * Creates or replaces the menu SiteForge keeps for one project (slug "siteforge-…").
+ * Only SiteForge menus and SiteForge pages are touched.
+ */
+function siteforge_connector_save_menu(WP_REST_Request $request) {
+    $p    = $request->get_json_params();
+    $slug = isset($p['slug']) ? sanitize_title($p['slug']) : '';
+    if (strpos($slug, 'siteforge-') !== 0) {
+        return new WP_Error('siteforge_bad_menu', 'Menu slug must start with siteforge-.', ['status' => 400]);
+    }
+    $name  = isset($p['name']) ? sanitize_text_field($p['name']) : $slug;
+    $items = isset($p['items']) && is_array($p['items']) ? array_slice($p['items'], 0, 30) : [];
+
+    $menu = wp_get_nav_menu_object($slug);
+    if (!$menu) {
+        $menu_id = wp_create_nav_menu($slug); // name = slug, so widgets can find it by slug
+        if (is_wp_error($menu_id)) {
+            return $menu_id;
+        }
+    } else {
+        $menu_id = (int) $menu->term_id;
+        foreach ((array) wp_get_nav_menu_items($menu_id) as $old) {
+            wp_delete_post($old->ID, true);
+        }
+    }
+    $count = 0;
+    foreach ($items as $i => $item) {
+        $page_id = isset($item['pageId']) ? absint($item['pageId']) : 0;
+        if (!$page_id || get_post_meta($page_id, '_siteforge_page', true) !== '1') {
+            continue;
+        }
+        wp_update_nav_menu_item($menu_id, 0, [
+            'menu-item-title'     => isset($item['title']) ? sanitize_text_field($item['title']) : get_the_title($page_id),
+            'menu-item-object'    => 'page',
+            'menu-item-object-id' => $page_id,
+            'menu-item-type'      => 'post_type',
+            'menu-item-status'    => 'publish',
+            'menu-item-position'  => $i + 1,
+        ]);
+        $count++;
+    }
+    return ['id' => $menu_id, 'slug' => $slug, 'name' => $name, 'count' => $count];
 }

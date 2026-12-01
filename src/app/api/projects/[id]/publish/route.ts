@@ -13,6 +13,9 @@ import { bakeGlobals } from '@/lib/generator/kit-style';
 import type { EditorNode } from '@/lib/editor/tree';
 import { convertForms, hasForms } from '@/lib/forms/siteforge-form';
 import { profileFromProject } from '@/lib/generator/v2';
+import { HOME, asSiteParts } from '@/lib/pages/site';
+import { getComposedPage, listPages } from '@/lib/pages/store';
+import { hasOwnHeader, setNavMenus, siteMenuSlug } from '@/lib/pages/publish';
 
 export const maxDuration = 120;
 
@@ -24,7 +27,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const project = await prisma.project.findFirst({ where: { id, userId: auth.appUser.id } });
   if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
-  const elements = (project.elementorData as { elements?: EditorNode[] } | null)?.elements ?? [];
+  const pageSlug = typeof body?.page === 'string' ? body.page : HOME;
+  const pages = await listPages(id);
+  const pageInfo = pages.find((p) => p.slug === pageSlug);
+  const composed = pageInfo ? await getComposedPage(project, pageSlug) : null;
+  if (!pageInfo || !composed) return NextResponse.json({ error: 'Page not found' }, { status: 404 });
+  // Multi-page sites: nav menus point at the WordPress menu SiteForge keeps for this project.
+  const multi = pages.length > 1;
+  const elements = multi ? setNavMenus(composed, siteMenuSlug(id)) : composed;
   if (!elements.length) return NextResponse.json({ error: 'No page yet. Generate the website first.' }, { status: 400 });
 
   try {
@@ -50,22 +60,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const baked = kitSettings ? pageElements.map((n) => bakeGlobals(n, kitSettings)) : pageElements;
     // Only update a page we published earlier ON THIS SITE (the user may have switched sites).
     const siteHost = new URL(connection.siteUrl).host;
-    const deployments = await prisma.deployment.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' }, take: 10 });
-    const previous = deployments.find((d) => { try { return d.wordpressUrl && new URL(d.wordpressUrl).host === siteHost; } catch { return false; } });
+    const deployments = await prisma.deployment.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' }, take: 50 });
+    const slugOf = (d: { logs: unknown }) => ((d.logs as { slug?: string } | null)?.slug ?? HOME);
+    const previous = deployments.find((d) => { try { return d.wordpressUrl && new URL(d.wordpressUrl).host === siteHost && slugOf(d) === pageSlug; } catch { return false; } });
     const wantPublish = body?.status === 'publish';
     const result = await client.publishPage({
       id: previous?.pageId ? Number(previous.pageId) || undefined : undefined,
-      title: project.businessName,
-      slug: project.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 60),
+      title: pageSlug === HOME ? project.businessName : pageInfo.title,
+      slug: pageSlug === HOME ? project.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 60) : pageSlug,
+      // The page brings its own header/footer → hide the theme's (no double header).
+      fullPage: Boolean(asSiteParts(project.siteParts)?.header.length) || hasOwnHeader(composed),
       status: wantPublish ? 'publish' : 'draft',
       elementorData: baked,
       importImages: body?.importImages !== false,
       // Form messages from this page go to the business email (else WordPress's admin email).
       notifyEmail: profile.contact?.email || '',
     });
-    await recordDeployment(id, result.id, result.link);
-    if (result.status === 'publish') await prisma.project.update({ where: { id }, data: { status: 'PUBLISHED' } });
-    return NextResponse.json({ success: true, page: result, connector: { version: status.version, elementorPro: Boolean(status.elementorPro) }, forms: { onPage: withForms, converted: forms.converted, notifyEmail: profile.contact?.email || null } });
+    await recordDeployment(id, result.id, result.link, pageSlug);
+    if (result.status === 'publish' && pageSlug === HOME) await prisma.project.update({ where: { id }, data: { status: 'PUBLISHED' } });
+    return NextResponse.json({ success: true, page: result, connector: { version: status.version, elementorPro: Boolean(status.elementorPro) }, slug: pageSlug, forms: { onPage: withForms, converted: forms.converted, notifyEmail: profile.contact?.email || null } });
   } catch (error) {
     if (error instanceof WordPressError) return NextResponse.json({ error: error.message, code: error.code }, { status: 502 });
     if (error instanceof UnsafeUrlError) return NextResponse.json({ error: `That site address can't be used: ${error.message}` }, { status: 400 });

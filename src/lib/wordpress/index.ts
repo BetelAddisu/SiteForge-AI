@@ -118,6 +118,6 @@ export async function removeWordPressConnection(userId: string): Promise<void> {
 }
 
 /** Record a publish in the deployments table (best effort). */
-export async function recordDeployment(projectId: string, pageId: number, url: string): Promise<void> {
-  await prisma.deployment.create({ data: { projectId, wordpressUrl: url, pageId: String(pageId), status: 'COMPLETE' } }).catch(() => {});
+export async function recordDeployment(projectId: string, pageId: number, url: string, slug = ''): Promise<void> {
+  await prisma.deployment.create({ data: { projectId, wordpressUrl: url, pageId: String(pageId), status: 'COMPLETE', logs: { slug } } }).catch(() => {});
 }

@@ -361,6 +361,7 @@ export function renderElementorToHtml(
     brandTokens?: BrandTokens;
     globalKitPageSettings?: Record<string, unknown>;
     resolveTemplate?: (templateId: string) => ElementorNode[] | null;
+    menu?: { label: string; href: string; active?: boolean }[];
   }
 ): string {
   return renderDocument(elements, {
@@ -369,5 +370,6 @@ export function renderElementorToHtml(
     globalKitPageSettings: options?.globalKitPageSettings,
     extractKit: extractKitStyles,
     resolveTemplate: options?.resolveTemplate,
+    menu: options?.menu,
   });
 }

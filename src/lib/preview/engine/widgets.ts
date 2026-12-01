@@ -468,8 +468,16 @@ function buildHoverContainerStyle(settings: Record<string, unknown>): string {
   return parts.join(';');
 }
 
+
+/** Menu items: the project's real pages when known (multi-page sites), else the kit's placeholder labels. */
+type NavItem = { label: string; href: string; active?: boolean };
+function navItems(settings: Record<string, unknown>, fallback: string[]): NavItem[] {
+  const menu = settings.__sfMenu as NavItem[] | undefined;
+  return Array.isArray(menu) && menu.length ? menu : fallback.map((label) => ({ label, href: '#' }));
+}
+
 export function renderWidgetContent(node: ElementorNode, ctx: RenderContext): string {
-  const settings = node.settings || {};
+  const settings: Record<string, unknown> = ctx.menu ? { ...(node.settings || {}), __sfMenu: ctx.menu } : node.settings || {};
   const resolvedStyles = resolvedStylesFromKit(ctx.kit);
   switch (node.widgetType) {
     case 'heading': return renderHeading(settings, resolvedStyles);
@@ -1008,9 +1016,8 @@ function renderEKitNavMenu(settings: Record<string, unknown>, resolvedStyles: Re
   const barHeight = ((settings.elementskit_menubar_height as { size?: number })?.size) ?? 70;
   // The template stores a WP menu reference by name; render the kit's page
   // structure as a sensible placeholder nav.
-  const menuItems = ['Home', 'Services', 'Portfolios', 'About', 'Pricing', 'Contact'];
-  const links = menuItems.map(label =>
-    `<a href="#" class="ekit-nav-menu-item" style="color:${textColor};text-decoration:none;font-weight:500;font-size:15px;padding:0 16px;transition:color 0.2s;" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${textColor}'">${esc(label)}</a>`
+  const links = navItems(settings, ['Home', 'Services', 'Portfolios', 'About', 'Pricing', 'Contact']).map(({ label, href }) =>
+    `<a href="${esc(href)}" class="ekit-nav-menu-item" style="color:${textColor};text-decoration:none;font-weight:500;font-size:15px;padding:0 16px;transition:color 0.2s;" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${textColor}'">${esc(label)}</a>`
   ).join('');
   const logoHtml = logoUrl
     ? `<img src="${esc(logoUrl)}" alt="${esc(logo?.alt || 'logo')}" style="height:36px;width:auto;${imgFallbackAttr()}" />`
@@ -1720,9 +1727,8 @@ function renderNavigationMenu(settings: Record<string, unknown>, resolvedStyles:
   const align = (settings.navmenu_align as string) || 'left';
   const color = resolveSetting(settings, 'color_menu_item', resolvedStyles) || 'inherit';
   const justify = align === 'justify';
-  const links = ['Home', 'About', 'Services', 'Contact'];
-  const items = links.map(l =>
-    `<a href="#" style="text-decoration:none;color:${color};font-weight:500;">${l}</a>`).join('');
+  const items = navItems(settings, ['Home', 'About', 'Services', 'Contact']).map(({ label, href }) =>
+    `<a href="${esc(href)}" style="text-decoration:none;color:${color};font-weight:500;">${esc(label)}</a>`).join('');
   return `<div class="jeg-elementor-kit jkit-nav-menu" style="text-align:${justify ? 'center' : esc(align)};">
     <nav class="navigation-menu" aria-label="Menu" style="display:inline-flex;flex-wrap:wrap;gap:24px;">${items}</nav>
   </div>`;
@@ -2204,9 +2210,8 @@ function renderProNavMenu(settings: Record<string, unknown>, resolvedStyles: Res
   const hoverColor = resolveSetting(settings, 'pointer_color_menu_item_hover', resolvedStyles) || color;
   const typo = buildPrefixedTypoStyle(settings, 'menu_typography', resolvedStyles);
   const justify = align === 'justify';
-  const links = ['Home', 'About', 'Services', 'Contact'];
-  const items = links.map(l =>
-    `<a href="#" style="text-decoration:none;color:${color};font-weight:500;${typo}padding:0 14px;" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${color}'">${esc(l)}</a>`).join('');
+  const items = navItems(settings, ['Home', 'About', 'Services', 'Contact']).map(({ label, href }) =>
+    `<a href="${esc(href)}" style="text-decoration:none;color:${color};font-weight:500;${typo}padding:0 14px;" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${color}'">${esc(label)}</a>`).join('');
   return `<div class="elementor-nav-menu" style="text-align:${justify ? 'center' : esc(align)};">
     <nav class="elementor-nav-menu--main" aria-label="Menu" style="display:inline-flex;flex-wrap:wrap;">${items}</nav>
   </div>`;
@@ -2976,9 +2981,8 @@ function renderJkitNavMenu(settings: Record<string, unknown>, resolvedStyles: Re
   const spacing = dimStr(settings.st_menu_item_spacing_responsive);
   const wrapperHeight = ((settings.st_menu_wrapper_height_responsive as { size?: number })?.size);
   const typo = buildPrefixedTypoStyle(settings, 'st_menu_item_typography_content_typography', resolvedStyles);
-  const links = ['Home', 'About', 'Services', 'Blog', 'Contact'];
-  const items = links.map((l, i) =>
-    `<a href="#" style="text-decoration:none;color:${i === 0 ? activeColor : color};font-weight:500;${typo}${spacing ? `padding:${spacing};` : 'padding:0 14px;'}" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${i === 0 ? activeColor : color}'">${esc(l)}</a>`).join('');
+  const items = navItems(settings, ['Home', 'About', 'Services', 'Blog', 'Contact']).map(({ label: l, href, active }, i, all) =>
+    `<a href="${esc(href)}" style="text-decoration:none;color:${(all.some((x) => x.active) ? active : i === 0) ? activeColor : color};font-weight:500;${typo}${spacing ? `padding:${spacing};` : 'padding:0 14px;'}" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${(all.some((x) => x.active) ? active : i === 0) ? activeColor : color}'">${esc(l)}</a>`).join('');
   return `<div class="jeg-elementor-kit jkit-nav-menu" style="text-align:${esc(align)};${wrapperHeight ? `height:${wrapperHeight}px;display:flex;align-items:center;` : ''}">
     <nav class="jkit-menu" aria-label="Menu" style="display:inline-flex;flex-wrap:wrap;">${items}</nav>
   </div>`;

@@ -39,15 +39,35 @@ export default function ElementorEditor({
   initialData,
   onSave,
   renderOptions,
+  frame,
+  menu,
+  onDirtyChange,
+  onEditShared,
 }: {
   projectId?: string;
   initialData: ElementorData;
   onSave: (data: ElementorData) => Promise<void>;
   renderOptions?: { title?: string; brandTokens?: BrandTokens; globalKitPageSettings?: Record<string, unknown> };
+  /** Multi-page sites: the shared header/footer, shown around the page but edited separately. */
+  frame?: { before: EditorNode[]; after: EditorNode[] };
+  /** The site's pages, for navigation menus on the canvas. */
+  menu?: { label: string; href: string; active?: boolean }[];
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Called when someone clicks the shared header/footer on the canvas. */
+  onEditShared?: (part: 'header' | 'footer') => void;
 }) {
   const [history, dispatch] = useReducer(historyReducer, initialData.elements ?? [], (els: EditorNode[]) => initHistory(ensureUniqueIds(els)));
   const tree = history.present;
   const dirty = isDirty(history);
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  const [sharedHint, setSharedHint] = useState<'header' | 'footer' | null>(null);
+  const frameIds = useMemo(() => {
+    const ids = { header: new Set<string>(), footer: new Set<string>() };
+    const walk = (ns: EditorNode[], set: Set<string>) => ns.forEach((n) => { set.add(n.id); if (n.elements) walk(n.elements, set); });
+    walk(frame?.before ?? [], ids.header);
+    walk(frame?.after ?? [], ids.footer);
+    return ids;
+  }, [frame]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [device, setDevice] = useState<Device>('desktop');
@@ -201,7 +221,8 @@ export default function ElementorEditor({
   useEffect(() => {
     const run = () => {
       try {
-        const html = renderElementorToHtml(tree as ElementorNode[], renderOptions);
+        const all = frame ? [...frame.before, ...tree, ...frame.after] : tree;
+        const html = renderElementorToHtml(all as ElementorNode[], { ...renderOptions, menu });
         const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
         pendingNonce.current = nonce;
         retries.current = 0;
@@ -221,7 +242,7 @@ export default function ElementorEditor({
     quickEdit.current = false;
     const t = setTimeout(run, delay);
     return () => clearTimeout(t);
-  }, [tree, renderOptions]);
+  }, [tree, renderOptions, frame, menu]);
 
   // Chrome occasionally ignores a srcdoc set while the iframe is still doing
   // its first (blank) load, leaving the canvas empty. The iframe is only
@@ -248,6 +269,8 @@ export default function ElementorEditor({
   }, []);
   postToCanvasRef.current = postToCanvas;
 
+  const frameIdsRef = useRef(frameIds);
+  frameIdsRef.current = frameIds;
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
   const previewRef = useRef(previewMode);
@@ -271,7 +294,10 @@ export default function ElementorEditor({
       } else if (d.type === 'sf-key' && typeof d.key === 'string') {
         shortcutRef.current(d.key, Boolean(d.mod), Boolean(d.shift));
       } else if (d?.type === 'sf-select') {
-        setSelectedId(typeof d.id === 'string' ? d.id : null);
+        const id = typeof d.id === 'string' ? d.id : null;
+        const shared = id && frameIdsRef.current.header.has(id) ? 'header' : id && frameIdsRef.current.footer.has(id) ? 'footer' : null;
+        setSharedHint(shared);
+        setSelectedId(shared ? null : id);
       } else if (d?.type === 'sf-scrolled' && typeof d.y === 'number') {
         scrollY.current = d.y;
       }
@@ -410,6 +436,12 @@ export default function ElementorEditor({
               />
             ) : (
               <div className="p-6 text-center text-sm text-slate-500">
+                {sharedHint ? (
+                  <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-left text-amber-800" data-testid="shared-hint">
+                    This is the {sharedHint}, shared by all pages.{' '}
+                    {onEditShared && <button type="button" className="underline" onClick={() => onEditShared(sharedHint)}>Edit the {sharedHint}</button>}
+                  </div>
+                ) : null}
                 Click anything on the page (or in Layers) to edit it.
                 <p className="mt-3 text-xs text-slate-400">Shortcuts: Ctrl+Z undo · Ctrl+Shift+Z redo · Ctrl+S save · Delete removes · Esc selects parent</p>
               </div>

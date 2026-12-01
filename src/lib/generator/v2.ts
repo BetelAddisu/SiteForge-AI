@@ -204,3 +204,23 @@ export async function generateSite(projectId: string, opts: { useAI?: boolean } 
 export function isStaleGeneration(project: Pick<Project, 'status' | 'updatedAt'>, now = Date.now()): boolean {
   return project.status === 'GENERATING' && now - project.updatedAt.getTime() > STALE_GENERATION_MS;
 }
+
+/**
+ * Multi-page sites: build one more page (e.g. "About") from the project's kit,
+ * without its header/footer (those are shared), with text from the user's
+ * details (no AI call, to save the free quota). Null if the kit has no such page.
+ */
+export async function buildKitPage(project: Project, title: string, match: RegExp): Promise<EditorNode[] | null> {
+  if (!project.kitId) return null;
+  const templates = await prisma.template.findMany({ where: { kitId: project.kitId }, select: { id: true, name: true, category: true } });
+  const t = templates.find((x) => match.test(x.name) && !['header', 'footer', 'error', 'coming-soon', 'global-styles'].includes(x.category));
+  if (!t) return null;
+  const body = (await loadSections(t.id)).filter((s) => s.role !== 'header' && s.role !== 'footer');
+  if (!body.length) return null;
+  const profile = profileFromProject(project);
+  const slots = collectSlots(body);
+  const replacements = deterministicFill(slots, profile, undefined, { replaceAll: true });
+  let elements = applySlots(body.map((s) => s.node), slots, replacements);
+  elements = applySocialLinks(elements, profile.socialLinks);
+  return ensureUniqueIds(elements);
+}

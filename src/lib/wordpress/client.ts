@@ -33,6 +33,8 @@ export interface ConnectorStatus {
   canUpload: boolean;
   /** Connector 1.1+: working forms (contact, booking, newsletter). */
   forms?: boolean;
+  /** Connector 1.2+: site menus for multi-page sites. */
+  menus?: boolean;
 }
 
 export interface FormEntry {
@@ -118,8 +120,13 @@ export class WordPressClient {
     }
   }
 
-  async publishPage(page: { id?: number; title: string; slug?: string; status: 'draft' | 'publish'; elementorData: unknown[]; html?: string; importImages?: boolean; notifyEmail?: string }): Promise<PublishResult> {
+  async publishPage(page: { id?: number; title: string; slug?: string; status: 'draft' | 'publish'; elementorData: unknown[]; html?: string; importImages?: boolean; notifyEmail?: string; fullPage?: boolean }): Promise<PublishResult> {
     return this.request<PublishResult>('/siteforge/v1/pages', { method: 'POST', body: JSON.stringify(page) });
+  }
+
+  /** Create/update the site menu (Connector 1.2+). Items in order. */
+  async saveMenu(menu: { slug: string; name: string; items: { pageId: number; title: string }[] }): Promise<{ id: number; slug: string; count: number }> {
+    return this.request('/siteforge/v1/menu', { method: 'POST', body: JSON.stringify(menu) });
   }
 
   /** Form messages stored by the connector (newest first). */

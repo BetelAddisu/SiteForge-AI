@@ -342,24 +342,38 @@ export default function ProjectDetailPage() {
     setPublishLinks(null);
     
     try {
-      const response = await fetch(`/api/projects/${project.id}/publish`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: mode, importImages: true }),
-      });
-
-      const data = await response.json().catch(() => ({}));
-      
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to publish');
+      // One request per page (each may copy images; this keeps every request short).
+      const list = await fetch(`/api/projects/${project.id}/pages`).then((r) => r.json()).catch(() => ({ pages: [{ slug: '', title: 'Home' }] }));
+      const pages: { slug: string; title: string }[] = list.pages?.length ? list.pages : [{ slug: '', title: 'Home' }];
+      let images = 0;
+      let failedImages = 0;
+      let home: { link: string; editLink: string } | null = null;
+      let lastStatus = '';
+      for (const [i, pg] of pages.entries()) {
+        if (pages.length > 1) setPublishSuccess(`Sending page ${i + 1} of ${pages.length}: ${pg.title}…`);
+        const response = await fetch(`/api/projects/${project.id}/publish`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: mode, importImages: true, page: pg.slug }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(`${pages.length > 1 ? `${pg.title}: ` : ''}${data.error || 'Failed to publish'}`);
+        images += data.page?.images?.imported ?? 0;
+        failedImages += data.page?.images?.failed ?? 0;
+        lastStatus = data.page?.status ?? lastStatus;
+        if (pg.slug === '' && data.page?.link) home = { link: data.page.link, editLink: data.page.editLink };
       }
-      
-      const imgs = data.page?.images;
+      let menuNote = '';
+      if (pages.length > 1) {
+        const m = await fetch(`/api/projects/${project.id}/publish-menu`, { method: 'POST' });
+        const mj = await m.json().catch(() => ({}));
+        menuNote = m.ok ? ` Menu updated with ${mj.menu?.count ?? pages.length} pages.` : ` Menu not updated: ${mj.error || m.status}.`;
+      }
       setPublishSuccess(
-        `${data.page?.status === 'publish' ? 'Published' : 'Saved as a draft'} on WordPress.` +
-        (imgs && (imgs.imported || imgs.failed) ? ` Images copied to your Media Library: ${imgs.imported}${imgs.failed ? ` (${imgs.failed} could not be copied)` : ''}.` : '')
+        `${lastStatus === 'publish' ? 'Published' : 'Saved as drafts'} on WordPress${pages.length > 1 ? ` (${pages.length} pages)` : ''}.` +
+        (images || failedImages ? ` Images copied to your Media Library: ${images}${failedImages ? ` (${failedImages} could not be copied)` : ''}.` : '') + menuNote
       );
-      if (data.page?.link) setPublishLinks({ link: data.page.link, editLink: data.page.editLink });
+      if (home) setPublishLinks(home);
       await loadProject();
     } catch (err) {
       console.error('Publish error:', err);

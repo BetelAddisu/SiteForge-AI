@@ -43,6 +43,8 @@ export interface RenderDocumentOptions {
    * When absent, `template` widgets render their unsupported placeholder.
    */
   resolveTemplate?: (templateId: string) => ElementorNode[] | null;
+  /** The site's pages for navigation menus. */
+  menu?: { label: string; href: string; active?: boolean }[];
 }
 
 /**
@@ -90,6 +92,7 @@ export function renderDocument(elements: ElementorNode[], options: RenderDocumen
     devices: ['desktop', 'tablet', 'mobile'],
     depth: 0,
     resolveTemplate: options?.resolveTemplate,
+    menu: options?.menu,
     templateStack: [],
   };
 
