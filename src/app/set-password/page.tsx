@@ -24,14 +24,44 @@ export default function SetPasswordPage() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((_event: string, session: unknown) => {
-      if (session) setHasSession(true);
-    });
-    supabase.auth.getSession().then(({ data }: { data: { session: unknown } }) => {
+    let cancelled = false;
+    (async () => {
+      const query = new URLSearchParams(window.location.search);
+      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      let linkError: string | null = query.get('error_description') || hash.get('error_description');
+      try {
+        if (query.get('token_hash')) {
+          // Recommended invite template: {{ .SiteURL }}/set-password?token_hash={{ .TokenHash }}&type=invite
+          const type = (query.get('type') || 'invite') as 'invite' | 'recovery' | 'email';
+          const { error } = await supabase.auth.verifyOtp({ token_hash: query.get('token_hash')!, type });
+          if (error) linkError = error.message;
+        } else if (query.get('code')) {
+          const { error } = await supabase.auth.exchangeCodeForSession(query.get('code')!);
+          if (error) linkError = error.message;
+        } else if (hash.get('access_token') && hash.get('refresh_token')) {
+          // Default Supabase invite link (implicit flow), which the PKCE browser client ignores.
+          const { error } = await supabase.auth.setSession({
+            access_token: hash.get('access_token')!,
+            refresh_token: hash.get('refresh_token')!,
+          });
+          if (error) linkError = error.message;
+        }
+      } catch (err) {
+        linkError = err instanceof Error ? err.message : 'Could not open the invitation link';
+      }
+      // Remove tokens from the address bar.
+      if (window.location.search || window.location.hash) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+      const { data } = await supabase.auth.getSession();
+      if (cancelled) return;
       setHasSession(Boolean(data.session));
+      if (!data.session && linkError) setError(linkError);
       setReady(true);
-    });
-    return () => data.subscription.unsubscribe();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [supabase]);
 
   const submit = async (e: React.FormEvent) => {
@@ -62,6 +92,7 @@ export default function SetPasswordPage() {
             <p className="text-sm text-muted-foreground">
               This link is invalid or has expired. Ask the admin to send a new invitation.
             </p>
+            {error && <p className="mt-2 text-xs text-muted-foreground">Details: {error}</p>}
           </CardContent>
         ) : (
           <form onSubmit={submit}>

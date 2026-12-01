@@ -6,6 +6,7 @@
  *   (comma separated). Set it in Vercel, never in code.
  * - Everyone else needs an invitation sent by an admin. Supabase marks invited
  *   accounts with `invited_at`; self-registered accounts don't have it.
+ * - In every case the email must be confirmed (email_confirmed_at).
  * - ALLOWED_EMAILS (optional, comma separated) lets extra people in without an
  *   invitation email, e.g. the automated test account.
  */
@@ -13,6 +14,8 @@
 export interface AccessUser {
   email?: string | null;
   invited_at?: string | null;
+  /** Set by Supabase once the person proved they own the address. */
+  email_confirmed_at?: string | null;
 }
 
 export function parseEmailList(value: string | undefined | null): string[] {
@@ -45,6 +48,9 @@ export function hasAppAccess(
   if (!user) return false;
   const e = normalize(user.email);
   if (!e) return false;
+  // Lists match on the email text, so the address must be proven first;
+  // otherwise anyone could register an admin's address and get in.
+  if (!user.email_confirmed_at) return false;
   if (isAdminEmail(e, env.ADMIN_EMAILS)) return true;
   if (parseEmailList(env.ALLOWED_EMAILS).includes(e)) return true;
   return Boolean(user.invited_at);

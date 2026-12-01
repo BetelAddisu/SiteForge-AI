@@ -26,17 +26,22 @@ describe('isAdminEmail', () => {
 
 describe('hasAppAccess', () => {
   const env = { ADMIN_EMAILS: 'admin@x.com', ALLOWED_EMAILS: 'tester@x.com' };
+  const ok = '2026-12-01T00:00:00Z';
   it('lets admins in', () => {
-    expect(hasAppAccess({ email: 'admin@x.com' }, env)).toBe(true);
+    expect(hasAppAccess({ email: 'admin@x.com', email_confirmed_at: ok }, env)).toBe(true);
   });
   it('lets allow-listed users in', () => {
-    expect(hasAppAccess({ email: 'TESTER@x.com' }, env)).toBe(true);
+    expect(hasAppAccess({ email: 'TESTER@x.com', email_confirmed_at: ok }, env)).toBe(true);
   });
   it('lets invited users in', () => {
-    expect(hasAppAccess({ email: 'new@x.com', invited_at: '2026-12-01T00:00:00Z' }, env)).toBe(true);
+    expect(hasAppAccess({ email: 'new@x.com', invited_at: ok, email_confirmed_at: ok }, env)).toBe(true);
   });
   it('refuses self-registered users', () => {
-    expect(hasAppAccess({ email: 'stranger@x.com', invited_at: null }, env)).toBe(false);
+    expect(hasAppAccess({ email: 'stranger@x.com', invited_at: null, email_confirmed_at: ok }, env)).toBe(false);
+  });
+  it('refuses an unconfirmed account even with an admin email (squatting)', () => {
+    expect(hasAppAccess({ email: 'admin@x.com', email_confirmed_at: null }, env)).toBe(false);
+    expect(hasAppAccess({ email: 'tester@x.com' }, env)).toBe(false);
   });
   it('refuses missing users and missing emails', () => {
     expect(hasAppAccess(null, env)).toBe(false);

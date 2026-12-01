@@ -61,12 +61,27 @@ Done (Verified: tsc, lint, 281/281 tests, production build, anonymous HTTP probe
 - CI: added lint + production build. Removed stale `supabase_migration.sql`.
 - Probe result: 14 API routes → 401 anonymously; `/dashboard`, `/admin`, `/templates`, editor → redirect to login. Screenshots: `docs/phase1/`.
 
+Fresh review (separate agent, diff only) — 8 findings, all fixed with regression tests (303 tests total):
+1. SSRF: IPv4 hidden in IPv6 forms (`[::ffff:a9fe:a9fe]`, NAT64, 6to4, Teredo, site-local) passed → full IPv6 expansion + checks.
+2. Invite links would fail (PKCE browser client ignores `#access_token`) → `/set-password` accepts token_hash (recommended), code, and hash links.
+3. Allow-listed/admin emails didn't need confirmation (address squatting) → access requires `email_confirmed_at`.
+4. Lockout risk if ADMIN_EMAILS empty → server logs a warning; documented go-live step.
+5. `safeFetch` forwarded the WordPress password to other sites on redirect and replayed POSTs → strips credentials cross-site, POST→GET on 301/302/303.
+6. Login `?next=` open redirect (`/\evil.com`) → same-origin URL check (`src/lib/auth/redirect.ts`).
+7. API paths ending in `.png`/`.js` were excluded by the matcher → `/api/:path*` always matched, and every remaining no-auth route now calls `requireUser` too.
+8. Re-invited email hit the unique-email constraint; email edits silently dropped; refreshed cookies lost on redirects → all fixed.
+Re-probe of a fresh production build: all 10 probed API paths 401 (incl. `/api/templates/x.png`), login keeps `?next=` with query.
+
 Before this can go live (Betel, in Vercel → Project site-forge-ai → Settings → Environment Variables):
 - `ADMIN_EMAILS` = Betel's login email (otherwise nobody can get in after deploy).
 - `ENCRYPTION_KEY` = long random string (if not already set).
-- Supabase → Authentication → URL Configuration: add `<site URL>/set-password` to Redirect URLs; optionally turn off "Allow new users to sign up" (the app refuses them anyway).
+- Supabase → Authentication → URL Configuration: add `<site URL>/set-password` to Redirect URLs.
+- Supabase → Authentication → Sign In / Providers: turn off "Allow new users to sign up" (the app refuses them anyway; this stops junk accounts).
+- Supabase → Authentication → Emails → "Invite user" template: link to `{{ .SiteURL }}/set-password?token_hash={{ .TokenHash }}&type=invite` (the default link also works now, this one is more robust).
 
 Not yet done in Phase 1: test account + logged-in browser tests (sandbox can't reach *.vercel.app or Supabase yet; needs an environment with those hosts).
+
+Follow-up noted: `src/lib/business-miner/index.ts` uses plain `fetch` on user URLs (not called by any route today) — switch to `safeFetch` when it gets used.
 
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).

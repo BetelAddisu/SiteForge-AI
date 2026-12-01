@@ -41,31 +41,40 @@ export async function middleware(request: NextRequest) {
 
   if (isPublicPath(pathname)) return response;
 
+  // Keep any refreshed session cookies on the responses we build ourselves.
+  const withCookies = (res: NextResponse) => {
+    response.cookies.getAll().forEach((c) => res.cookies.set(c));
+    return res;
+  };
+
   if (!user) {
-    if (isApi) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (isApi) return withCookies(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }));
     const login = request.nextUrl.clone();
     login.pathname = '/login';
-    login.search = `?next=${encodeURIComponent(pathname)}`;
-    return NextResponse.redirect(login);
+    login.search = `?next=${encodeURIComponent(pathname + new URL(request.url).search)}`;
+    return withCookies(NextResponse.redirect(login));
   }
 
   if (!hasAppAccess(user)) {
     if (isApi) {
-      return NextResponse.json(
-        { error: 'SiteForge is invite-only. Ask an admin for an invitation.' },
-        { status: 403 }
+      return withCookies(
+        NextResponse.json({ error: 'SiteForge is invite-only. Ask an admin for an invitation.' }, { status: 403 })
       );
     }
     const login = request.nextUrl.clone();
     login.pathname = '/login';
     login.search = '?error=invite-only';
-    return NextResponse.redirect(login);
+    return withCookies(NextResponse.redirect(login));
   }
 
   return response;
 }
 
 export const config = {
-  // Everything except Next.js internals and static files.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js|woff2?)$).*)'],
+  // Every API route (whatever it ends in), plus every page except Next.js
+  // internals and static files.
+  matcher: [
+    '/api/:path*',
+    '/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js|woff2?)$).*)',
+  ],
 };

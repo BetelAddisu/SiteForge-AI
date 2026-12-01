@@ -7,10 +7,14 @@
  */
 
 import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/auth/server';
 import { getStorageProvider } from '@/lib/storage';
 import { getZipFromR2, extractKitSlug, slugify, type Manifest } from '@/lib/templates/manifest';
 
 export async function GET(request: Request) {
+  const auth = await requireUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const kit = searchParams.get('kit');

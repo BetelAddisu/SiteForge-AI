@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/context';
+import { safeNextPath } from '@/lib/auth/redirect';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,9 +37,7 @@ export default function LoginPage() {
       setError(result.error);
       setLoading(false);
     } else {
-      // Only follow same-site relative paths (no open redirect).
-      const next = new URLSearchParams(window.location.search).get('next');
-      router.push(next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard');
+      router.push(safeNextPath(window.location.search, window.location.origin));
     }
   };
 

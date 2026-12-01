@@ -34,17 +34,43 @@ export async function requireUser(): Promise<AuthContext | NextResponse> {
 
   // The email always comes from the verified session, never from a request body.
   const email = authUser.email ?? '';
-  const appUser = await prisma.user.upsert({
-    where: { supabaseId: authUser.id },
-    update: {},
-    create: {
-      supabaseId: authUser.id,
-      email,
-      name: (authUser.user_metadata?.full_name as string | undefined) ?? null,
-    },
-  });
-
+  const appUser = await findOrCreateAppUser(authUser, email);
   return { authUser, appUser, isAdmin: isAdminEmail(email) };
+}
+
+let warnedNoAdmin = false;
+
+async function findOrCreateAppUser(authUser: AuthUser, email: string): Promise<AppUser> {
+  if (!process.env.ADMIN_EMAILS && !warnedNoAdmin) {
+    warnedNoAdmin = true;
+    console.warn('[auth] ADMIN_EMAILS is empty: nobody can open the Admin page or send invites.');
+  }
+
+  const existing = await prisma.user.findUnique({ where: { supabaseId: authUser.id } });
+  if (existing) return existing;
+
+  // Same (confirmed) email but a new Supabase account, e.g. deleted and
+  // re-invited: re-link the existing profile instead of failing on the
+  // unique email constraint. Safe because access requires a confirmed email.
+  const byEmail = email ? await prisma.user.findUnique({ where: { email } }) : null;
+  if (byEmail) {
+    return prisma.user.update({ where: { id: byEmail.id }, data: { supabaseId: authUser.id } });
+  }
+
+  try {
+    return await prisma.user.create({
+      data: {
+        supabaseId: authUser.id,
+        email,
+        name: (authUser.user_metadata?.full_name as string | undefined) ?? null,
+      },
+    });
+  } catch (err) {
+    // Two first requests at once: the other one created it.
+    const raced = await prisma.user.findUnique({ where: { supabaseId: authUser.id } });
+    if (raced) return raced;
+    throw err;
+  }
 }
 
 export async function requireAdmin(): Promise<AuthContext | NextResponse> {

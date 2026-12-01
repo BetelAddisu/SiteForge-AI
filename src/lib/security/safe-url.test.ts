@@ -11,6 +11,30 @@ describe('isPrivateAddress', () => {
   );
 });
 
+describe('IPv6 forms that hide IPv4 (via the URL parser)', () => {
+  it.each([
+    'http://[::ffff:a9fe:a9fe]/',
+    'http://[::ffff:127.0.0.1]/',
+    'http://[::7f00:1]/',
+    'http://[64:ff9b::a9fe:a9fe]/',
+    'http://[2002:7f00:1::]/',
+    'http://[::1]/',
+    'http://[0:0:0:0:0:0:0:1]/',
+    'http://[fec0::1]/',
+    'http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/',
+  ])('rejects %s', (u) => {
+    expect(() => parsePublicUrl(u)).toThrow(UnsafeUrlError);
+  });
+  it('accepts a public IPv6 literal', () => {
+    expect(parsePublicUrl('http://[2606:4700:4700::1111]/').hostname).toBe('[2606:4700:4700::1111]');
+  });
+  it('treats decimal/hex IPv4 tricks as their real address', () => {
+    for (const u of ['http://2130706433/', 'http://0x7f.1/', 'http://127.0.0.1./', 'http://017700000001/']) {
+      expect(() => parsePublicUrl(u)).toThrow(UnsafeUrlError);
+    }
+  });
+});
+
 describe('parsePublicUrl', () => {
   it('accepts normal websites', () => {
     expect(parsePublicUrl('https://example.com/wp').hostname).toBe('example.com');
@@ -63,6 +87,40 @@ describe('safeFetch redirects', () => {
     const res = await safeFetch('http://ok.example', {}, { resolve: async () => ['93.184.215.14'] });
     expect(res.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops the Authorization header when redirected to another site', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://other.example/x' } }))
+      .mockResolvedValueOnce(new Response('ok', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await safeFetch('https://ok.example', { headers: { Authorization: 'Basic c2VjcmV0' } }, { resolve: async () => ['93.184.215.14'] });
+    const first = new Headers(fetchMock.mock.calls[0][1].headers);
+    const second = new Headers(fetchMock.mock.calls[1][1].headers);
+    expect(first.get('authorization')).toBe('Basic c2VjcmV0');
+    expect(second.get('authorization')).toBeNull();
+  });
+
+  it('keeps the Authorization header on a same-site redirect', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 301, headers: { location: '/wp-json/' } }))
+      .mockResolvedValueOnce(new Response('ok', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await safeFetch('https://ok.example/a', { headers: { Authorization: 'Basic x' } }, { resolve: async () => ['93.184.215.14'] });
+    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('authorization')).toBe('Basic x');
+  });
+
+  it('turns a POST into a GET without body after a 303/302', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: '/done' } }))
+      .mockResolvedValueOnce(new Response('ok', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await safeFetch('https://ok.example/post', { method: 'POST', body: '{"a":1}' }, { resolve: async () => ['93.184.215.14'] });
+    expect(fetchMock.mock.calls[1][1].method).toBe('GET');
+    expect(fetchMock.mock.calls[1][1].body).toBeUndefined();
   });
 
   it('gives up after too many redirects', async () => {
