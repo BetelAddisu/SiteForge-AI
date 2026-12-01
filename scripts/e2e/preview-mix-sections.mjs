@@ -87,7 +87,17 @@ try {
   await page.screenshot({ path: `${shots}/editor-mixed-kits.png` });
 
   const ts = Date.now();
-  await page.click('button:has-text("Save")');
+  const saveInfo = await page.evaluate(() => {
+    const b = [...document.querySelectorAll('button')].filter((x) => /^\s*Save\s*$/.test(x.textContent || ''));
+    return b.map((x) => ({ disabled: x.disabled, visible: !!x.offsetParent, text: x.textContent?.trim() }));
+  });
+  console.log('save buttons:', JSON.stringify(saveInfo));
+  page.on('request', (r) => { if (r.method() === 'PUT') console.log('PUT', r.url().replace(origin, ''), (r.postData() || '').length, 'bytes'); });
+  page.on('response', (r) => { if (r.request().method() === 'PUT') r.text().then((t) => console.log('PUT response', r.status(), t.slice(0, 200))).catch(() => {}); });
+  page.on('console', (m) => { if (m.type() === 'error') console.log('console error:', m.text().slice(0, 200)); });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.waitForTimeout(5000);
+  console.log('toolbar:', (await page.locator('[data-testid=editor] > div').first().innerText()).replace(/\s+/g, ' ').slice(0, 160));
   await page.getByText('Saved', { exact: true }).waitFor({ timeout: 45000 });
   check('saved with the Save button', true, `${((Date.now() - ts) / 1000).toFixed(1)}s`);
   const saved = await page.evaluate(async (id) => (await (await fetch(`/api/projects/${id}/editor`)).json()).elementorData.elements, projectId);

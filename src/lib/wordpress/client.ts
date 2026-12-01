@@ -6,7 +6,7 @@
  * - Publishing uses the SiteForge Connector plugin (siteforge/v1), because
  *   core WordPress does not let the API write Elementor's page data.
  */
-import { safeFetch } from '../security/safe-url';
+import { safeFetch, UnsafeUrlError } from '../security/safe-url';
 
 export interface WordPressConfig {
   siteUrl: string;
@@ -62,7 +62,10 @@ export class WordPressClient {
   async discover(): Promise<RootMode> {
     if (this.root) return this.root;
     const tryJson = async (u: string) => {
-      const r = await safeFetch(u, { headers: { Accept: 'application/json' } }).catch(() => null);
+      const r = await safeFetch(u, { headers: { Accept: 'application/json' } }).catch((e) => {
+        if (e instanceof UnsafeUrlError) throw e; // refused address: report that, not "no WordPress"
+        return null;
+      });
       if (!r || !r.ok || !(r.headers.get('content-type') || '').includes('json')) return false;
       const j = (await r.json().catch(() => null)) as { namespaces?: unknown } | null;
       return Boolean(j && Array.isArray(j.namespaces));

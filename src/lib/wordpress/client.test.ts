@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
-vi.mock('../security/safe-url', () => ({ safeFetch: (u: string, init?: RequestInit) => fetch(u, init) }));
+vi.mock('../security/safe-url', () => ({ safeFetch: (u: string, init?: RequestInit) => fetch(u, init), UnsafeUrlError: class UnsafeUrlError extends Error {} }));
 
 import { WordPressClient, WordPressError, explain } from './client';
 
