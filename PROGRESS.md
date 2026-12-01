@@ -107,6 +107,25 @@ Known / later:
 - Not yet: adding new widgets/sections (Phase 4 section library), drag-and-drop, version history, inline editing on the canvas.
 - Admin link visible to non-admins (page refuses them).
 
+## Phase 3 — Generation that reflects your inputs (1 Dec 2026, in progress) — PRD: docs/prd/03-generation-and-sections.md
+Corrections (Verified, 1 Dec 2026):
+- Earlier "all tables are empty" was WRONG (it came from Postgres row estimates). Real counts: 5 users, 17 projects (Betel's earlier tests), 169 kits / 1,994 templates from an August import (old format: whole page as one section + a second copy of the content in `metadata`). Users and projects are not touched.
+- The library has 267 ZIPs in R2 (not ~100). Some are WordPress themes/HTML templates without a kit manifest and are skipped ("No manifest").
+- I created 3 duplicate kits during the first test import (different slug scheme); deleted them (41 rows, all from today) and switched to the original slug scheme so re-imports update existing kits.
+Done (Verified):
+- Section library import (`src/lib/library/`): kit global styles (incl. theme-style-only kits), pages, one row per section with a role (hero, services, testimonials, … 16 roles). Old whole-page entries of a kit are replaced on re-import. Admin card + `/api/admin/library`; full re-import of all 267 ZIPs running from the preview (3 at a time).
+- `Project.kitSettings` column (migration applied).
+- Generation v2 (`src/lib/generator/v2.ts`): picks the chosen kit/template or best industry match, the kit's real Home page (+ its header/footer), fills text slots (deterministic first, then AI in parallel batches of 50, max 320 slots), enforces real contact details, never invents people (testimonials/team → marked placeholders), replaces any leftover "lorem ipsum", fills plugin widgets without explicit rules, applies social links, maps the user's colours/fonts onto the kit's global styles (opt-in checkbox in the form; otherwise the designer's colours/fonts are kept).
+- New Project form + API now keep every input (services, main service, contact, social, website, fonts, preferences).
+- Preview, editor: render with the project's kit styles. Unknown nav menus are drawn as menus; other unsupported widgets are hidden outside the editor; blog sample text is neutral.
+- Both generate endpoints share one handler: honest HTTP errors, 409 only for a live run, stale runs (>10 min) restartable, maxDuration 60.
+- Real run on the preview with Gemini (florist test business on the Coffeeine kit, 226 slots, 16 s): 12/12 checks (all inputs on the page, brand colour + font applied, 0 lorem ipsum, template wording replaced, no invented names). Script: `scripts/e2e/preview-generate.mjs`.
+- Tests: 354 passing.
+Known / next:
+- Kit images are hot-linked from the kit authors' demo sites (e.g. templatekit.jegtheme.com) — they can disappear. Plan: copy images to R2 on import (free tier is enough) and upload them to WordPress on publish.
+- Rendering accuracy vs. the kits' own screenshots not yet measured: the sandbox cannot load the kit images, so visual comparison needs the image hosts allowed in the environment (ask Betel).
+- Branch preview has `ADMIN_EMAILS=e2e-tester@siteforge.test` (branch-scoped) for running the import; remove after Phase 3/4.
+
 ## Phase 5 prep — WordPress test site (1 Dec 2026)
 - Betel's site `betsamisdemo.beteladdisu.com` (LiteSpeed, Elementor + Elementor Pro + ElementsKit). Credential (user `SiteForge`, Application Password) saved as a network secret on the "SiteForge-AI" cloud environment via the secure form; never seen by Claude.
 - Note: Betel pasted the WP user's *login* password in chat; advised to change it. It is not used anywhere.
