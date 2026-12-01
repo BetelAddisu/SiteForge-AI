@@ -131,6 +131,7 @@ const BRIDGE_SOURCE = String.raw`
       if (hoverEl) hoverEl.classList.remove('sf-hover');
       label.style.display = 'none';
       if (mode === 'preview' && selectedEl) selectedEl.classList.remove('sf-selected');
+      if (mode === 'preview' && typeof window.sfReplayMotion === 'function') window.sfReplayMotion();
       if (mode === 'edit') highlight(selectedId, false);
     }
   });

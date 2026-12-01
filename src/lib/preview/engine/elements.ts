@@ -16,6 +16,7 @@
  *             elementor-widget-{name}
  */
 
+import { motionFor } from './motion';
 import { Stylesheet } from './stylesheet';
 import { KitContext, type ResolvedStyles } from './kit';
 import { applyCssControls, type CssControl, type Device } from './controls';
@@ -452,8 +453,10 @@ function baseClasses(node: ElementorNode): string[] {
 
 function baseAttributes(node: ElementorNode, extraClasses: string[]): Record<string, string> {
   const settings = node.settings || {};
+  const motion = motionFor(node);
   const attrs: Record<string, string> = {
-    class: [...baseClasses(node), ...extraClasses].join(' '),
+    class: [...baseClasses(node), ...extraClasses, ...motion.classes].join(' '),
+    ...motion.attrs,
   };
   if (settings._element_id) attrs.id = str(settings._element_id);
   return attrs;

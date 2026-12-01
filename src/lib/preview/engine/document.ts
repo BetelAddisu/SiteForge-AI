@@ -12,6 +12,7 @@
  * Elementor's `print_element_css()`.
  */
 
+import { MOTION_SCRIPT, motionCss, usedAnimations } from './motion';
 import { Stylesheet, deviceMedia } from './stylesheet';
 import { renderNode, type ElementorNode, type RenderContext } from './elements';
 import {
@@ -134,10 +135,13 @@ ${googleFontsLink}
   ${staticCss}
 
   ${generatedCss}
+
+  ${motionCss(usedAnimations(elements))}
 `)}</style>
 </head>
 <body>
 ${body}
+<script>${MOTION_SCRIPT}</script>
 <script>
 (function() {
   // Counter count-up animation
