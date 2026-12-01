@@ -45,3 +45,7 @@ prisma/migrations/
 
 # elemntore 
 reference/
+
+# QA generated artifacts
+scripts/qa/*.html
+scripts/qa/shots/

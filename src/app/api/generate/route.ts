@@ -7,7 +7,7 @@
 
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { createServerSupabaseClient } from '@/lib/database/server-supabase';
+import { createServerSupabaseClient, SupabaseConfigError } from '@/lib/database/server-supabase';
 import { createPipeline, getPipelineProgress } from '@/lib/generator/pipeline';
 
 const geminiApiKey = process.env.GEMINI_API_KEY || '';
@@ -119,6 +119,12 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     console.error('Generation error:', error);
+    if (error instanceof SupabaseConfigError) {
+      return NextResponse.json({
+        error: 'Supabase not configured',
+        message: error.message,
+      }, { status: 503 });
+    }
     return NextResponse.json({ 
       error: 'Generation failed', 
       message: String(error) 

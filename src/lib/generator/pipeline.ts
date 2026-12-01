@@ -276,14 +276,27 @@ export class GenerationPipeline {
     options.onStepComplete?.('ANALYZE_BUSINESS', this.state!.checkpointData['businessAnalysis']);
   }
 
-  // Step 3: Select Templates - loads ALL sections for multi-template composition
+  // Step 3: Select Templates - metadata-first, sections loaded lazily for matches
   private async stepSelectTemplates(options: PipelineOptions): Promise<void> {
     console.log('[Pipeline] stepSelectTemplates - Looking for templates...');
     
-    // Get templates from database
+    // Load candidate template METADATA only (no sections). Template matching
+    // is based purely on template scalars (name/category/industry/style/
+    // compatibilityScore), so hydrating every section's full Elementor content
+    // here would be an unbounded load (the corpus can hold thousands of
+    // templates, each with multi-hundred-KB sections) for data the matcher
+    // never reads. Sections with content are loaded lazily for the chosen
+    // templates via loadTemplateSections() below.
     const templates = await this.prisma.template.findMany({
       where: options.selectedTemplates ? { id: { in: options.selectedTemplates } } : undefined,
-      include: { sections: { orderBy: { order: 'asc' } } },
+      select: {
+        id: true,
+        name: true,
+        category: true,
+        industry: true,
+        style: true,
+        compatibilityScore: true,
+      },
     });
 
     console.log(`[Pipeline] Found ${templates.length} templates in database`);
@@ -308,7 +321,7 @@ export class GenerationPipeline {
           industry: t.industry,
           style: t.style,
           compatibilityScore: t.compatibilityScore,
-          sections: t.sections,
+          sections: [],
         })),
         context
       );

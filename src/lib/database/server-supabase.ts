@@ -15,12 +15,37 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 
+/**
+ * Thrown when the server-side Supabase configuration is incomplete.
+ * The message names the missing variables but never exposes their values,
+ * so callers can surface a useful configuration error instead of an opaque
+ * failure from createServerClient(undefined, undefined).
+ */
+export class SupabaseConfigError extends Error {
+  constructor(missing: string[]) {
+    super(
+      `Supabase server configuration is missing. Required environment variables: ${missing.join(', ')}`
+    );
+    this.name = 'SupabaseConfigError';
+  }
+}
+
 export async function createServerSupabaseClient() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    const missing: string[] = [];
+    if (!supabaseUrl) missing.push('NEXT_PUBLIC_SUPABASE_URL');
+    if (!supabaseAnonKey) missing.push('NEXT_PUBLIC_SUPABASE_ANON_KEY');
+    throw new SupabaseConfigError(missing);
+  }
+
   const cookieStore = await cookies();
 
   return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseUrl,
+    supabaseAnonKey,
     {
       cookies: {
         getAll() {
