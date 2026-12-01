@@ -38,7 +38,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const kitSettings = (project.kitSettings as Record<string, unknown> | null) ?? null;
     const baked = kitSettings ? elements.map((n) => bakeGlobals(n, kitSettings)) : elements;
-    const previous = await prisma.deployment.findFirst({ where: { projectId: id }, orderBy: { createdAt: 'desc' } });
+    // Only update a page we published earlier ON THIS SITE (the user may have switched sites).
+    const siteHost = new URL(connection.siteUrl).host;
+    const deployments = await prisma.deployment.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' }, take: 10 });
+    const previous = deployments.find((d) => { try { return d.wordpressUrl && new URL(d.wordpressUrl).host === siteHost; } catch { return false; } });
     const wantPublish = body?.status === 'publish';
     const result = await client.publishPage({
       id: previous?.pageId ? Number(previous.pageId) || undefined : undefined,

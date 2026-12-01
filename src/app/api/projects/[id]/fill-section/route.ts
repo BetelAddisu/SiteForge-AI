@@ -33,9 +33,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const profile = profileFromProject(project);
   const slots = collectSlots([{ node: section, role }], 120);
-  const replacements = deterministicFill(slots, profile);
+  const replacements = deterministicFill(slots, profile, undefined, { replaceAll: true });
   let ai: { used: boolean; error?: string } = { used: false };
-  if (body?.useAI !== false && slots.length) {
+  // AI only when asked: the free tier allows ~20 requests a day.
+  if (body?.useAI === true && slots.length) {
     const r = await aiFill(slots, profile).catch((e) => ({ replacements: {}, used: false, error: String(e), slotsSent: 0 }));
     Object.assign(replacements, r.replacements);
     ai = { used: r.used, error: r.error };

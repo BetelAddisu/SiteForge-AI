@@ -23,9 +23,26 @@ const MAX_HTML = 3_000_000;
 const MAX_CSS = 600_000;
 const HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; SiteForgeLayoutCopy/1.0)', Accept: 'text/html,application/xhtml+xml' };
 
+/** Read at most `max` bytes, stopping the download there (memory stays bounded). */
 async function readCapped(res: Response, max: number): Promise<string> {
-  const buf = new Uint8Array(await res.arrayBuffer());
-  return new TextDecoder('utf-8', { fatal: false }).decode(buf.byteLength > max ? buf.slice(0, max) : buf);
+  const declared = Number(res.headers.get('content-length') || 0);
+  if (declared > max * 4) throw new Error('Page too large');
+  const reader = res.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done || !value) break;
+    const room = max - size;
+    chunks.push(value.byteLength > room ? value.slice(0, room) : value);
+    size += Math.min(value.byteLength, room);
+    if (size >= max) { await reader.cancel().catch(() => {}); break; }
+  }
+  const all = new Uint8Array(size);
+  let off = 0;
+  for (const c of chunks) { all.set(c, off); off += c.byteLength; }
+  return new TextDecoder('utf-8', { fatal: false }).decode(all);
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -44,7 +61,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const res = await safeFetch(pageUrl, { headers: HEADERS }, { timeoutMs: 20000 });
     if (!res.ok) return NextResponse.json({ error: `That website answered with an error (${res.status}).` }, { status: 422 });
     if (!(res.headers.get('content-type') || '').includes('html')) return NextResponse.json({ error: 'That address is not a web page.' }, { status: 422 });
-    const html = await readCapped(res, MAX_HTML);
+    const html = await readCapped(res, MAX_HTML).catch(() => '');
+    if (!html) return NextResponse.json({ error: 'That page is too large or empty to copy.' }, { status: 422 });
 
     // Up to 4 linked stylesheets for colours and fonts.
     const base = new URL(res.url || pageUrl);
@@ -56,7 +74,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await Promise.all(links.map(async (href) => {
       try {
         const r = await safeFetch(new URL(href, base).toString(), { headers: { ...HEADERS, Accept: 'text/css' } }, { timeoutMs: 8000 });
-        if (r.ok) cssTexts.push(await readCapped(r, MAX_CSS));
+        if (r.ok && (r.headers.get('content-type') || 'text/css').includes('css')) cssTexts.push(await readCapped(r, MAX_CSS));
       } catch { /* a stylesheet we can't read is fine */ }
     }));
 

@@ -242,6 +242,7 @@ export function extractStyle(html: string, cssTexts: string[]): SiteStyle {
   const body = fontRule(/(^|,|\s)(body|html)(\s*,|\s*$)/) ?? googleFamilies[googleFamilies.length - 1];
   const heading = fontRule(/(^|,|\s)h1\b/) ?? googleFamilies[0] ?? body;
   const generic = /^(inherit|initial|sans-serif|serif|system-ui|-apple-system|var\()/i;
+  const plainName = /^[\p{L}\p{N} \-]{1,60}$/u; // never let CSS/markup through as a "font name"
 
   return {
     colors: {
@@ -250,8 +251,8 @@ export function extractStyle(html: string, cssTexts: string[]): SiteStyle {
       text: ranked(textCounts, dark)[0],
     },
     fonts: {
-      heading: heading && !generic.test(heading) ? heading : undefined,
-      body: body && !generic.test(body) ? body : undefined,
+      heading: heading && !generic.test(heading) && plainName.test(heading) ? heading : undefined,
+      body: body && !generic.test(body) && plainName.test(body) ? body : undefined,
     },
   };
 }

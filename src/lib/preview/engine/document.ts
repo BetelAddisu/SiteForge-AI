@@ -44,6 +44,15 @@ export interface RenderDocumentOptions {
   resolveTemplate?: (templateId: string) => ElementorNode[] | null;
 }
 
+/**
+ * Neutralise "<" inside the generated stylesheet so no value (kit settings,
+ * copied-site fonts, widget settings) can close the <style> element and inject
+ * markup. "\3c " is the CSS escape for "<", harmless in real CSS.
+ */
+export function guardCss(css: string): string {
+  return css.replace(/</g, '\\3c ');
+}
+
 export function renderDocument(elements: ElementorNode[], options: RenderDocumentOptions): string {
   const brandTokens = options?.brandTokens;
   const kitStyles = options.extractKit(elements, options?.globalKitPageSettings);
@@ -110,7 +119,7 @@ export function renderDocument(elements: ElementorNode[], options: RenderDocumen
 ${googleFontsLink}
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js" defer></script>
-<style>
+<style>${guardCss(`
   *, *::before, *::after { box-sizing: border-box; }
   body { margin: 0; padding: 0; font-family: ${bodyFont}, 'Roboto', sans-serif; line-height: 1.5; color: ${resolved.colors.text || '#333333'}; background: ${resolved.pageBackground || '#fff'}; }
   a { box-shadow: none; text-decoration: none; }
@@ -125,7 +134,7 @@ ${googleFontsLink}
   ${staticCss}
 
   ${generatedCss}
-</style>
+`)}</style>
 </head>
 <body>
 ${body}

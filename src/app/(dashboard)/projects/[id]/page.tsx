@@ -86,6 +86,7 @@ function CopyLayoutCard({ projectId, onDone }: { projectId: string; onDone: () =
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const run = async () => {
+    if (!window.confirm('Copying a layout replaces the current page of this project. Continue?')) return;
     setBusy(true);
     setMessage(null);
     try {

@@ -66,8 +66,14 @@ function siteforge_connector_save_page(WP_REST_Request $request) {
     if ($elements === null) {
         return new WP_Error('siteforge_no_data', 'elementorData (array) is required.', ['status' => 400]);
     }
-    if ($page_id && (get_post_type($page_id) !== 'page' || !current_user_can('edit_post', $page_id))) {
-        return new WP_Error('siteforge_bad_page', 'That page does not exist or you cannot edit it.', ['status' => 403]);
+    // Only ever update pages this plugin created; anything else gets a new page.
+    if ($page_id && (get_post_type($page_id) !== 'page' || get_post_meta($page_id, '_siteforge_page', true) !== '1' || !current_user_can('edit_post', $page_id))) {
+        $page_id = 0;
+    }
+    // Elementor data is saved as-is, so require the right to post unfiltered HTML
+    // (admins/editors on single sites; not editors on multisite).
+    if (!current_user_can('unfiltered_html')) {
+        return new WP_Error('siteforge_unfiltered_html', 'This WordPress user may not save page designs (missing the unfiltered_html capability). Use an Editor on a single site or an Administrator.', ['status' => 403]);
     }
 
     $images = ['imported' => 0, 'failed' => 0];
@@ -98,6 +104,7 @@ function siteforge_connector_save_page(WP_REST_Request $request) {
     }
     $page_id = (int) $result;
 
+    update_post_meta($page_id, '_siteforge_page', '1');
     update_post_meta($page_id, '_elementor_edit_mode', 'builder');
     update_post_meta($page_id, '_elementor_template_type', 'wp-page');
     update_post_meta($page_id, '_elementor_version', ELEMENTOR_VERSION);
@@ -105,11 +112,11 @@ function siteforge_connector_save_page(WP_REST_Request $request) {
     // Elementor expects slashed JSON in this meta.
     update_post_meta($page_id, '_elementor_data', wp_slash(wp_json_encode($elements)));
 
-    // Regenerate this page's Elementor CSS.
-    if (class_exists('\Elementor\Plugin')) {
-        $plugin = \Elementor\Plugin::$instance;
-        if (isset($plugin->files_manager) && method_exists($plugin->files_manager, 'clear_cache')) {
-            $plugin->files_manager->clear_cache();
+    // Regenerate only this page's Elementor CSS (not the whole site's).
+    if (class_exists('\Elementor\Core\Files\CSS\Post')) {
+        $css = \Elementor\Core\Files\CSS\Post::create($page_id);
+        if ($css && method_exists($css, 'delete')) {
+            $css->delete();
         }
     }
 
@@ -122,13 +129,19 @@ function siteforge_connector_save_page(WP_REST_Request $request) {
     ];
 }
 
-/** Copy remote images referenced in the page into the Media Library (max 60 per publish). */
+/**
+ * Copy remote images referenced in the page into the Media Library: at most 25
+ * per publish, ~60 s budget, 15 s per image; images imported before are reused.
+ */
 function siteforge_connector_import_images(array $elements, array &$stats) {
     require_once ABSPATH . 'wp-admin/includes/media.php';
     require_once ABSPATH . 'wp-admin/includes/file.php';
     require_once ABSPATH . 'wp-admin/includes/image.php';
-    $cache = [];
-    $walk = function ($value) use (&$walk, &$cache, &$stats) {
+    $cache   = [];
+    $started = microtime(true);
+    $timeout = function () { return 15; };
+    add_filter('http_request_timeout', $timeout);
+    $walk = function ($value) use (&$walk, &$cache, &$stats, $started) {
         if (!is_array($value)) {
             return $value;
         }
@@ -138,16 +151,21 @@ function siteforge_connector_import_images(array $elements, array &$stats) {
                 return $value; // already local
             }
             if (!isset($cache[$url])) {
-                if (($stats['imported'] + $stats['failed']) >= 60) {
+                $existing = get_posts(['post_type' => 'attachment', 'post_status' => 'inherit', 'meta_key' => '_siteforge_source_url', 'meta_value' => $url, 'fields' => 'ids', 'numberposts' => 1]);
+                if ($existing) {
+                    $cache[$url] = ['id' => (int) $existing[0], 'url' => wp_get_attachment_url($existing[0])];
+                } elseif (($stats['imported'] + $stats['failed']) >= 25 || (microtime(true) - $started) > 60) {
                     return $value;
-                }
-                $id = media_sideload_image($url, 0, null, 'id');
-                if (is_wp_error($id)) {
-                    $stats['failed']++;
-                    $cache[$url] = null;
                 } else {
-                    $stats['imported']++;
-                    $cache[$url] = ['id' => (int) $id, 'url' => wp_get_attachment_url($id)];
+                    $id = media_sideload_image($url, 0, null, 'id');
+                    if (is_wp_error($id)) {
+                        $stats['failed']++;
+                        $cache[$url] = null;
+                    } else {
+                        $stats['imported']++;
+                        update_post_meta($id, '_siteforge_source_url', $url);
+                        $cache[$url] = ['id' => (int) $id, 'url' => wp_get_attachment_url($id)];
+                    }
                 }
             }
             if ($cache[$url]) {
@@ -161,5 +179,7 @@ function siteforge_connector_import_images(array $elements, array &$stats) {
         }
         return $value;
     };
-    return $walk($elements);
+    $result = $walk($elements);
+    remove_filter('http_request_timeout', $timeout);
+    return $result;
 }

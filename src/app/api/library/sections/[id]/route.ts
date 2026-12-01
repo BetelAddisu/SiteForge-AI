@@ -33,7 +33,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'private, max-age=3600',
-        'Content-Security-Policy': "default-src 'none'; img-src * data:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' https://cdnjs.cloudflare.com",
+        'Content-Security-Policy': "sandbox; default-src 'none'; img-src * data:; style-src 'unsafe-inline' https:; font-src https: data:",
       },
     });
   }

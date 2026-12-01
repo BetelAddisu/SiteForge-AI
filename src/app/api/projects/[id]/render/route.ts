@@ -55,6 +55,8 @@ export async function GET(
     return new NextResponse(html, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
+        // Opened directly, the page still runs in an isolated origin (can't touch the app or its session).
+        'Content-Security-Policy': 'sandbox allow-scripts allow-popups allow-forms',
         ...(download ? { 'Content-Disposition': `attachment; filename="${filename}"` } : {}),
       },
     });

@@ -17,11 +17,15 @@ export interface BrandInput {
 type Entry = { _id?: string; title?: string; color?: string; typography_font_family?: string; [k: string]: unknown };
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+/** Plain font family names only (letters, digits, spaces, hyphens). */
+export const FONT_NAME = /^[\p{L}\p{N} \-]{1,60}$/u;
+export const safeFont = (f?: string) => (f && FONT_NAME.test(f.trim()) ? f.trim() : undefined);
 
 /** Copy of the kit settings with the user's colours/fonts mapped onto the kit's global slots. */
 export function applyBrandToKitSettings(kit: Record<string, unknown> | null | undefined, brand: BrandInput | null | undefined): Record<string, unknown> {
   const settings: Record<string, unknown> = JSON.parse(JSON.stringify(kit ?? {}));
   if (!brand) return settings;
+  brand = { ...brand, headingFont: safeFont(brand.headingFont), bodyFont: safeFont(brand.bodyFont) };
   const colorMap: Record<string, string | undefined> = { primary: brand.primary, secondary: brand.secondary, accent: brand.accent, text: brand.text };
   const sys = Array.isArray(settings.system_colors) ? (settings.system_colors as Entry[]) : [];
   for (const [id, value] of Object.entries(colorMap)) {

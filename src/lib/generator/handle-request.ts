@@ -5,7 +5,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../prisma';
 import { requireUser } from '../auth/server';
-import { generateSite, isStaleGeneration } from './v2';
+import { generateSite, STALE_GENERATION_MS } from './v2';
 
 export async function handleGenerate(projectId: string | undefined, options: { useAI?: boolean } = {}): Promise<NextResponse> {
   const auth = await requireUser();
@@ -14,7 +14,13 @@ export async function handleGenerate(projectId: string | undefined, options: { u
 
   const project = await prisma.project.findFirst({ where: { id: projectId, userId: auth.appUser.id } });
   if (!project) return NextResponse.json({ success: false, error: 'Project not found' }, { status: 404 });
-  if (project.status === 'GENERATING' && !isStaleGeneration(project)) {
+  // Claim the run atomically so a double click can't start two generations.
+  const staleBefore = new Date(Date.now() - STALE_GENERATION_MS);
+  const claimed = await prisma.project.updateMany({
+    where: { id: projectId, OR: [{ status: { not: 'GENERATING' } }, { updatedAt: { lt: staleBefore } }] },
+    data: { status: 'GENERATING' },
+  });
+  if (claimed.count === 0) {
     return NextResponse.json({ success: false, error: 'Generation is already running for this project. Try again in a minute.' }, { status: 409 });
   }
 

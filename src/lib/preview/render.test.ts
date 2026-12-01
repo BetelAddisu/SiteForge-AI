@@ -2315,3 +2315,14 @@ describe('container layout (Elementor flexbox)', () => {
     expect(html).toMatch(/\.e-con \{ --width: 100%;/);
   });
 });
+
+describe('stylesheet injection guard', () => {
+  it('cannot break out of the <style> element through a kit font name', () => {
+    const html = renderElementorToHtml([{ id: 'w', elType: 'widget', widgetType: 'heading', settings: { title: 'Hi' } }] as any, {
+      globalKitPageSettings: { body_typography_typography: 'custom', body_typography_font_family: 'Evil</style><script>alert(1)</script>', system_typography: [{ _id: 'primary', typography_font_family: 'X</style><img src=x onerror=alert(1)>' }] },
+    });
+    const styleBlock = html.slice(html.indexOf('<style>'), html.indexOf('</style>') + 8);
+    expect(styleBlock).not.toMatch(/<script|<img/i);
+    expect(html).not.toContain('<script>alert(1)</script>');
+  });
+});

@@ -47,6 +47,7 @@ export function SectionLibrary({
   const [query, setQuery] = useState('');
   const [ownLook, setOwnLook] = useState(true);
   const [fillContent, setFillContent] = useState(true);
+  const [useAI, setUseAI] = useState(false);
   const [rows, setRows] = useState<SectionRow[]>([]);
   const [kits, setKits] = useState<{ id: string; name: string }[]>([]);
   const [total, setTotal] = useState(0);
@@ -101,7 +102,7 @@ export function SectionLibrary({
         const filled = await fetch(`/api/projects/${projectId}/fill-section`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ section: content, role: row.role }),
+          body: JSON.stringify({ section: content, role: row.role, useAI }),
         });
         const f = await filled.json().catch(() => ({}));
         if (filled.ok && f.section) content = f.section as EditorNode;
@@ -151,6 +152,12 @@ export function SectionLibrary({
           <label className="flex items-start gap-2 text-xs text-slate-600">
             <input type="checkbox" className="mt-0.5" checked={fillContent} onChange={(e) => setFillContent(e.target.checked)} />
             <span>Write the text for my business</span>
+          </label>
+        )}
+        {projectId && fillContent && (
+          <label className="flex items-start gap-2 pl-5 text-xs text-slate-600">
+            <input type="checkbox" className="mt-0.5" checked={useAI} onChange={(e) => setUseAI(e.target.checked)} />
+            <span>Use AI for this <span className="text-slate-400">(better text; uses the daily AI allowance)</span></span>
           </label>
         )}
         <p className="text-[11px] text-slate-400">{insertHint}</p>

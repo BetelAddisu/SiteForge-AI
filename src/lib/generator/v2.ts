@@ -137,7 +137,8 @@ export async function generateSite(projectId: string, opts: { useAI?: boolean } 
   const setStep = (checkpoint: string) => prisma.project.update({ where: { id: projectId }, data: { checkpoint } }).catch(() => {});
 
   try {
-    await prisma.project.update({ where: { id: projectId }, data: { status: 'GENERATING', checkpoint: 'START' } });
+    // The caller already claimed the run atomically (status GENERATING); just record the step.
+    await prisma.project.update({ where: { id: projectId }, data: { checkpoint: 'START' } });
     const profile = profileFromProject(project);
 
     await setStep('SELECT_TEMPLATE');
@@ -157,17 +158,15 @@ export async function generateSite(projectId: string, opts: { useAI?: boolean } 
 
     await setStep('GENERATE_CONTENT');
     const slots = collectSlots(sections);
-    const replacements = deterministicFill(slots, profile);
+    // Base: every slot filled from the user's own details; AI (if it works) replaces what it can.
+    const replacements = deterministicFill(slots, profile, undefined, { replaceAll: true });
     let ai: GenerateResult['ai'] = { used: false };
     if (opts.useAI !== false) {
       const r = await aiFill(slots, profile).catch((e) => ({ replacements: {}, used: false, error: String(e), slotsSent: 0 }));
       Object.assign(replacements, r.replacements);
       ai = { used: r.used, error: r.error };
     }
-    if (!ai.used) {
-      // No AI: don't leave the template's own wording (e.g. a coffee shop's) on the page.
-      Object.assign(replacements, { ...deterministicFill(slots, profile, undefined, { replaceAll: true }), ...replacements });
-    }
+
 
     await setStep('BUILD_PAGE');
     let elements = applySlots(sections.map((s) => s.node), slots, replacements);
