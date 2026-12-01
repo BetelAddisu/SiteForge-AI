@@ -160,6 +160,11 @@ Not fixed (low): saveKit not in a transaction (re-import while generating could 
 Regression on the preview after fixes: editor 8/8, mix 12/12, generation (no AI) 11/11, copy-layout OK. Smoke 6/11 only because the test account is temporarily admin on this branch preview (branch-scoped `ADMIN_EMAILS`, used for the library import) — admin-only checks pass for it by design; the WordPress-internal-address check reported 404 instead of 400 (fixed: refused addresses are reported as refused).
 The earlier "Ctrl+S/Save after insert" flake was the test's loose button locator; with an exact role locator, save after insert passes.
 
+## Betel's first test (1 Dec 2026)
+- Sign-in on the branch preview spun forever for beteladdisu09@ and beteladdisu009@ (both confirmed in Supabase; sign-ins succeeded there). Cause: my branch-scoped `ADMIN_EMAILS` (test account only) replaced Betel's admin list on this preview, so the middleware refused her and bounced to /login; the login page never showed the refusal. Fixed: branch `ADMIN_EMAILS` = Betel's two emails; login now checks access right after sign-in and explains refusals. Smoke 11/11 again (test account non-admin).
+- WordPress: permalinks fixed (`/wp-json/` works), connector plugin installed (route answers), Editor role set. Still `rest_not_logged_in`: the login header isn't reaching WordPress. Asked Betel to check the `.htaccess` placement/extra LiteSpeed line and to try Settings → WordPress → Test connection on the preview.
+- GROQ_API_KEY added in Vercel by Betel (names only; AI fallback active after redeploy).
+
 ## Phase 5 prep — WordPress test site (1 Dec 2026)
 - Betel's site `betsamisdemo.beteladdisu.com` (LiteSpeed, Elementor + Elementor Pro + ElementsKit). Credential (user `SiteForge`, Application Password) saved as a network secret on the "SiteForge-AI" cloud environment via the secure form; never seen by Claude.
 - Note: Betel pasted the WP user's *login* password in chat; advised to change it. It is not used anywhere.
