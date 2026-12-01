@@ -84,6 +84,15 @@ export async function POST(request: Request) {
       stylePreset,
       brandColors,
       businessInfo,
+      services,
+      mainService,
+      contact,
+      socialLinks,
+      website,
+      fonts,
+      contentPreferences,
+      websiteFeatures,
+      designPreferences,
     } = body;
 
     // Detailed validation
@@ -180,7 +189,19 @@ export async function POST(request: Request) {
         templateSource: templateSource || null,
         stylePreset: stylePreset?.trim() || null,
         brandColors: parsedBrandColors,
-        businessInfo: parsedBusinessInfo,
+        // Everything the New Project form collects is kept, so generation can use it.
+        businessInfo: {
+          ...(parsedBusinessInfo && typeof parsedBusinessInfo === 'object' ? parsedBusinessInfo : {}),
+          ...(Array.isArray(services) ? { services: services.filter((x: unknown) => typeof x === 'string').slice(0, 30) } : {}),
+          ...(typeof mainService === 'string' && mainService.trim() ? { mainService: mainService.trim() } : {}),
+          ...(contact && typeof contact === 'object' ? { contact } : {}),
+          ...(socialLinks && typeof socialLinks === 'object' ? { socialLinks } : {}),
+          ...(typeof website === 'string' && website.trim() ? { website: website.trim() } : {}),
+          ...(fonts && typeof fonts === 'object' ? { fonts } : {}),
+          ...(contentPreferences && typeof contentPreferences === 'object' ? { contentPreferences } : {}),
+          ...(websiteFeatures && typeof websiteFeatures === 'object' ? { websiteFeatures } : {}),
+          ...(designPreferences && typeof designPreferences === 'object' ? { designPreferences } : {}),
+        },
       },
     });
 

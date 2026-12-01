@@ -70,6 +70,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       renderOptions: {
         title: project.businessName,
         brandTokens: project.brandTokens ?? undefined,
+        globalKitPageSettings: project.kitSettings ?? undefined,
       },
     });
   } catch (error) {

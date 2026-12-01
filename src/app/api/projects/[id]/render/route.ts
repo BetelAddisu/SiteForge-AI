@@ -45,6 +45,9 @@ export async function GET(
     const html = renderElementorToHtml(elementorData?.elements ?? [], {
       title: project.businessName,
       brandTokens,
+      // Kit colours/fonts (with the user's brand applied) — without this the
+      // page falls back to generic colours and fonts.
+      globalKitPageSettings: (project.kitSettings as Record<string, unknown> | null) ?? undefined,
     });
 
     return new NextResponse(html, {

@@ -13,6 +13,9 @@ import type { BrandColor, ColorPalette } from '@/lib/types';
 interface ColorManagerProps {
   palettes: ColorPalette[];
   onChange: (palettes: ColorPalette[]) => void;
+  /** Optional: which palette is selected (lets the parent use it). */
+  selectedId?: string;
+  onSelect?: (id: string) => void;
 }
 
 const COLOR_TYPES: BrandColor['type'][] = ['primary', 'secondary', 'accent', 'neutral', 'custom'];
@@ -139,8 +142,13 @@ function hslToRgb(h: number, s: number, l: number) {
   return { r: Math.round(f(0) * 255), g: Math.round(f(8) * 255), b: Math.round(f(4) * 255) };
 }
 
-export function ColorManager({ palettes, onChange }: ColorManagerProps) {
-  const [selectedPalette, setSelectedPalette] = useState(palettes[0]?.id || 'modern-blue');
+export function ColorManager({ palettes, onChange, selectedId, onSelect }: ColorManagerProps) {
+  const [ownSelected, setOwnSelected] = useState(palettes[0]?.id || 'modern-blue');
+  const selectedPalette = selectedId ?? ownSelected;
+  const setSelectedPalette = (id: string) => {
+    setOwnSelected(id);
+    onSelect?.(id);
+  };
   const [copiedColor, setCopiedColor] = useState<string | null>(null);
   const [showPresets, setShowPresets] = useState(false);
 

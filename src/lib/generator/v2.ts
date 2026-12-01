@@ -1,0 +1,184 @@
+/**
+ * Generation v2 (PRD 03): kit page + the user's inputs → finished page.
+ *
+ *  1. profile   – every input the user gave (stored on the project)
+ *  2. kit/page  – chosen kit/template, else best match; home page + kit header/footer
+ *  3. content   – deterministic fill, then one AI call per page (if configured)
+ *  4. brand     – user colours/fonts mapped onto the kit's global styles
+ *  5. save      – elementorData + kitSettings + generatedContent, status PREVIEW
+ * Failures set status FAILED with a message; the caller reports a real error.
+ */
+import type { Prisma, Project, Template, TemplateKit } from '@prisma/client';
+import { prisma } from '../prisma';
+import type { EditorNode } from '../editor/tree';
+import { ensureUniqueIds } from '../editor/tree';
+import type { SectionRole } from '../library/sections';
+import { collectSlots, applySlots } from './slots';
+import { deterministicFill, applySocialLinks, type BusinessProfile } from './fill';
+import { aiFill } from './ai-fill';
+import { applyBrandToKitSettings, type BrandInput } from './kit-style';
+
+export const STALE_GENERATION_MS = 10 * 60 * 1000;
+
+export interface GenerateResult {
+  ok: boolean;
+  error?: string;
+  kit?: string;
+  template?: string;
+  sections?: number;
+  slots?: number;
+  ai?: { used: boolean; error?: string };
+}
+
+type Json = Record<string, unknown>;
+const asObj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+
+export function profileFromProject(project: Pick<Project, 'businessName' | 'industry' | 'description' | 'stylePreset' | 'businessInfo'>): BusinessProfile {
+  const info = asObj(project.businessInfo);
+  const contact = asObj(info.contact);
+  const social = asObj(info.socialLinks);
+  const prefs = asObj(info.contentPreferences);
+  return {
+    businessName: project.businessName,
+    industry: project.industry ?? str(info.industry),
+    description: project.description ?? str(info.description),
+    mainService: str(info.mainService),
+    services: Array.isArray(info.services) ? (info.services as unknown[]).filter((s): s is string => typeof s === 'string') : undefined,
+    tagline: str(info.tagline),
+    contact: {
+      email: str(contact.email), phone: str(contact.phone), address: str(contact.address),
+      city: str(contact.city), state: str(contact.state), zipCode: str(contact.zipCode),
+    },
+    socialLinks: Object.fromEntries(Object.entries(social).filter(([, v]) => typeof v === 'string' && v)) as BusinessProfile['socialLinks'],
+    stylePreset: project.stylePreset ?? undefined,
+    tone: str(prefs.tone),
+    language: str(prefs.language),
+  };
+}
+
+export function brandFromProject(project: Pick<Project, 'brandColors' | 'businessInfo'>): BrandInput | null {
+  const colors = asObj(project.brandColors);
+  const fonts = asObj(asObj(project.businessInfo).fonts);
+  const brand: BrandInput = {
+    primary: str(colors.primary), secondary: str(colors.secondary), accent: str(colors.accent), text: str(colors.text),
+    headingFont: str(fonts.heading), bodyFont: str(fonts.body),
+  };
+  return Object.values(brand).some(Boolean) ? brand : null;
+}
+
+const WORDS = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+
+/** Score kits against the business: industry/description words found in the kit name. */
+export function scoreKit(kitName: string, profile: BusinessProfile): number {
+  const name = new Set(WORDS(kitName));
+  const wanted = [...WORDS(profile.industry ?? ''), ...WORDS(profile.mainService ?? ''), ...WORDS(profile.description ?? '').slice(0, 30)];
+  let score = 0;
+  for (const w of wanted) if (name.has(w) || [...name].some((n) => n.startsWith(w) || w.startsWith(n))) score += 1;
+  return score;
+}
+
+type KitWithTemplates = TemplateKit & { templates: Template[] };
+
+async function pickKit(project: Project, profile: BusinessProfile): Promise<{ kit: KitWithTemplates; home: Template } | null> {
+  const include = { templates: true } as const;
+  let kit: KitWithTemplates | null = null;
+  let home: Template | null = null;
+
+  if (project.templateId) {
+    const t = await prisma.template.findUnique({ where: { id: project.templateId }, include: { kit: { include } } });
+    if (t?.kit) { kit = t.kit; home = t; }
+  }
+  if (!kit && project.kitId) {
+    kit = (await prisma.templateKit.findUnique({ where: { id: project.kitId }, include })) ?? (await prisma.templateKit.findUnique({ where: { slug: project.kitId }, include }));
+  }
+  if (!kit) {
+    const kits = await prisma.templateKit.findMany({ where: { importStatus: 'COMPLETE', templates: { some: { category: 'home' } } }, select: { id: true, name: true } });
+    if (!kits.length) return null;
+    const ranked = kits.map((k) => ({ k, s: scoreKit(k.name, profile) })).sort((a, b) => b.s - a.s);
+    const top = ranked.filter((r) => r.s === ranked[0].s).slice(0, 5);
+    const choice = top[Math.floor(Math.random() * top.length)].k;
+    kit = await prisma.templateKit.findUnique({ where: { id: choice.id }, include });
+  }
+  if (!kit) return null;
+  home ??= kit.templates.find((t) => t.category === 'home') ?? kit.templates.find((t) => !['header', 'footer', 'error', 'coming-soon'].includes(t.category)) ?? null;
+  return home ? { kit, home } : null;
+}
+
+async function loadSections(templateId: string): Promise<{ node: EditorNode; role: SectionRole }[]> {
+  const rows = await prisma.templateSection.findMany({ where: { templateId }, orderBy: { order: 'asc' } });
+  return rows
+    .map((r) => ({ node: r.content as unknown as EditorNode, role: r.type as SectionRole }))
+    .filter((r) => r.node && typeof r.node === 'object' && typeof r.node.elType === 'string');
+}
+
+export async function generateSite(projectId: string, opts: { useAI?: boolean } = {}): Promise<GenerateResult> {
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) return { ok: false, error: 'Project not found' };
+  const setStep = (checkpoint: string) => prisma.project.update({ where: { id: projectId }, data: { checkpoint } }).catch(() => {});
+
+  try {
+    await prisma.project.update({ where: { id: projectId }, data: { status: 'GENERATING', checkpoint: 'START' } });
+    const profile = profileFromProject(project);
+
+    await setStep('SELECT_TEMPLATE');
+    const picked = await pickKit(project, profile);
+    if (!picked) throw new Error('No template kits are in the library yet. An admin needs to import the kits first (Admin → Template library).');
+    const { kit, home } = picked;
+
+    const header = kit.templates.find((t) => t.category === 'header');
+    const footer = kit.templates.find((t) => t.category === 'footer');
+    const body = await loadSections(home.id);
+    if (!body.length) throw new Error(`The page "${home.name}" in kit "${kit.name}" has no sections. Re-import the kit.`);
+    const sections = [
+      ...(header && home.category !== 'header' && body[0]?.role !== 'header' ? await loadSections(header.id) : []),
+      ...body,
+      ...(footer && home.category !== 'footer' && body[body.length - 1]?.role !== 'footer' ? await loadSections(footer.id) : []),
+    ];
+
+    await setStep('GENERATE_CONTENT');
+    const slots = collectSlots(sections);
+    const replacements = deterministicFill(slots, profile);
+    let ai: GenerateResult['ai'] = { used: false };
+    if (opts.useAI !== false) {
+      const r = await aiFill(slots, profile).catch((e) => ({ replacements: {}, used: false, error: String(e), slotsSent: 0 }));
+      Object.assign(replacements, r.replacements);
+      ai = { used: r.used, error: r.error };
+    }
+
+    await setStep('BUILD_PAGE');
+    let elements = applySlots(sections.map((s) => s.node), slots, replacements);
+    elements = applySocialLinks(elements, profile.socialLinks);
+    elements = ensureUniqueIds(elements);
+
+    const kitSettings = applyBrandToKitSettings(kit.globalStyles as Json | null, brandFromProject(project));
+
+    await prisma.project.update({
+      where: { id: projectId },
+      data: {
+        status: 'PREVIEW',
+        checkpoint: 'READY',
+        templateId: home.id,
+        kitId: kit.id,
+        elementorData: { version: '0.4', elements, kitId: kit.id, templateId: home.id, templateName: `${kit.name} — ${home.name}` } as unknown as Prisma.InputJsonValue,
+        kitSettings: kitSettings as Prisma.InputJsonValue,
+        generatedContent: { slots: slots.length, replacements, ai, generatedAt: new Date().toISOString() } as Prisma.InputJsonValue,
+        checkpointData: { lastRun: { ok: true, kit: kit.slug, template: home.slug, at: new Date().toISOString() } } as Prisma.InputJsonValue,
+      },
+    });
+    return { ok: true, kit: kit.name, template: home.name, sections: sections.length, slots: slots.length, ai };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error('[generate v2] failed', projectId, error);
+    await prisma.project.update({
+      where: { id: projectId },
+      data: { status: 'FAILED', checkpoint: 'FAILED', checkpointData: { lastRun: { ok: false, error: message.slice(0, 500), at: new Date().toISOString() } } as Prisma.InputJsonValue },
+    }).catch(() => {});
+    return { ok: false, error: message };
+  }
+}
+
+/** A run that has been "GENERATING" for too long is treated as crashed. */
+export function isStaleGeneration(project: Pick<Project, 'status' | 'updatedAt'>, now = Date.now()): boolean {
+  return project.status === 'GENERATING' && now - project.updatedAt.getTime() > STALE_GENERATION_MS;
+}

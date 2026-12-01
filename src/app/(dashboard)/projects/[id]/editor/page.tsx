@@ -10,7 +10,7 @@ import type { BrandTokens } from '@/lib/preview/render';
 
 interface ProjectData {
   elementorData: ElementorData;
-  renderOptions?: { title?: string; brandTokens?: BrandTokens };
+  renderOptions?: { title?: string; brandTokens?: BrandTokens; globalKitPageSettings?: Record<string, unknown> };
   project: {
     id: string;
     businessName: string;
