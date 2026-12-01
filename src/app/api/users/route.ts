@@ -1,34 +1,15 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { requireUser } from '@/lib/auth/server';
 
-export async function POST(request: Request) {
+/**
+ * Ensure the signed-in user has a profile row. Identity and email come from
+ * the verified session only; the request body is ignored for both.
+ */
+export async function POST() {
   try {
-    const body = await request.json();
-    const { supabaseId, email, name } = body;
-
-    if (!supabaseId || !email) {
-      return NextResponse.json({ error: 'supabaseId and email are required' }, { status: 400 });
-    }
-
-    // Check if user already exists
-    const existing = await prisma.user.findUnique({
-      where: { supabaseId },
-    });
-
-    if (existing) {
-      return NextResponse.json({ user: existing });
-    }
-
-    // Create new user
-    const user = await prisma.user.create({
-      data: {
-        supabaseId,
-        email,
-        name: name || null,
-      },
-    });
-
-    return NextResponse.json({ user }, { status: 201 });
+    const auth = await requireUser();
+    if (auth instanceof NextResponse) return auth;
+    return NextResponse.json({ user: auth.appUser, isAdmin: auth.isAdmin });
   } catch (error) {
     console.error('Error creating user:', error);
     return NextResponse.json({ error: 'Failed to create user' }, { status: 500 });

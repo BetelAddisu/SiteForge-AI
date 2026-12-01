@@ -9,12 +9,16 @@
  */
 
 import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth/server';
 import { prisma } from '@/lib/prisma';
 import { getStorageProvider } from '@/lib/storage';
 import { getZipFromR2, extractKitSlug, detectCategory, detectIndustry, slugify, type Manifest } from '@/lib/templates/manifest';
 import { parseTemplateDocument, getTemplateName } from '@/lib/elementor/template-document';
 
 export async function POST(request: Request) {
+  const admin = await requireAdmin();
+  if (admin instanceof NextResponse) return admin;
+
   try {
     console.log('[Import] Starting template import from storage...');
     

@@ -9,6 +9,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createServerSupabaseClient, SupabaseConfigError } from '@/lib/database/server-supabase';
 import { createPipeline, getPipelineProgress } from '@/lib/generator/pipeline';
+import { requireUser } from '@/lib/auth/server';
 
 const geminiApiKey = process.env.GEMINI_API_KEY || '';
 
@@ -139,6 +140,16 @@ export async function GET(request: Request) {
 
     if (!projectId) {
       return NextResponse.json({ error: 'Project ID required' }, { status: 400 });
+    }
+
+    const auth = await requireUser();
+    if (auth instanceof NextResponse) return auth;
+    const owned = await prisma.project.findFirst({
+      where: { id: projectId, userId: auth.appUser.id },
+      select: { id: true },
+    });
+    if (!owned) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 });
     }
 
     const progress = await getPipelineProgress(projectId);

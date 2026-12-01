@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createServerSupabaseClient } from '@/lib/database/server-supabase';
-import { saveWordPressConnection } from '@/lib/wordpress';
+import { saveWordPressConnection, EncryptionKeyMissingError } from '@/lib/wordpress';
+import { UnsafeUrlError } from '@/lib/security/safe-url';
 
 export async function POST(request: Request) {
   try {
@@ -33,6 +34,13 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof UnsafeUrlError) {
+      return NextResponse.json({ error: `That site address can't be used: ${error.message}` }, { status: 400 });
+    }
+    if (error instanceof EncryptionKeyMissingError) {
+      console.error(error.message);
+      return NextResponse.json({ error: 'Server is missing its encryption key; ask the admin to set ENCRYPTION_KEY.' }, { status: 503 });
+    }
     console.error('Error saving WordPress connection:', error);
     return NextResponse.json({ error: 'Failed to save settings' }, { status: 500 });
   }
