@@ -60,7 +60,7 @@ export interface AiFillResult {
   slotsSent: number;
 }
 
-const CHUNK = 50;
+const CHUNK = 100; // fewer requests: the Gemini free tier allows only ~20 per day
 const PARALLEL = 4;
 
 export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { apiKey?: string; provider?: AIProviderType; model?: string } = {}): Promise<AiFillResult> {
@@ -81,7 +81,14 @@ export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { apiKey?:
       else errors.push(r.error ?? 'AI returned nothing');
     }
   }
-  if (!results.length) return { replacements: {}, used: false, error: errors[0] ?? 'AI returned nothing', slotsSent: sendable.length };
+  // Daily quota reached on Gemini → try Groq (free) when a key is configured.
+  if (!results.length && process.env.GROQ_API_KEY && !opts.provider && errors.some((e) => /429|quota|RESOURCE_EXHAUSTED/i.test(e))) {
+    return aiFill(slots, p, { apiKey: process.env.GROQ_API_KEY, provider: 'groq' });
+  }
+  if (!results.length) {
+    const quota = errors.some((e) => /429|quota|RESOURCE_EXHAUSTED/i.test(e));
+    return { replacements: {}, used: false, error: quota ? 'AI daily limit reached (free tier). Text was filled from your details instead.' : errors[0] ?? 'AI returned nothing', slotsSent: sendable.length };
+  }
 
   const known = new Map(slots.map((s) => [s.key, s]));
   const replacements: Record<string, string> = {};

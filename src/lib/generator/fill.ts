@@ -59,7 +59,11 @@ export function enforceFacts(text: string, p: BusinessProfile): string {
   return out;
 }
 
-export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new Date().getFullYear()): Record<string, string> {
+/**
+ * @param opts.replaceAll fill EVERY slot (used when AI is unavailable and for
+ *   copied layouts, whose original text must never be kept).
+ */
+export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new Date().getFullYear(), opts: { replaceAll?: boolean } = {}): Record<string, string> {
   const out: Record<string, string> = {};
   const services = allServices(p);
   const desc = (p.description ?? '').trim();
@@ -121,6 +125,21 @@ export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new 
         break;
       default:
         break;
+    }
+  }
+  if (opts.replaceAll) {
+    let i = 0;
+    const firstHeadingOfHeader = new Set<number>();
+    for (const s of slots) {
+      if (out[s.key]) continue;
+      const svc = services.length ? services[i++ % services.length] : undefined;
+      if (s.role === 'header' && (s.kind === 'heading' || s.kind === 'item-title') && !firstHeadingOfHeader.has(s.sectionIndex)) {
+        firstHeadingOfHeader.add(s.sectionIndex);
+        out[s.key] = p.businessName;
+      } else if (s.kind === 'button') out[s.key] = s.role === 'contact' || s.role === 'cta' ? 'Contact us' : 'Learn more';
+      else if (s.kind === 'heading' || s.kind === 'item-title') out[s.key] = svc ?? p.businessName;
+      else if (s.kind === 'subheading' || s.kind === 'label') out[s.key] = svc ?? p.industry ?? p.businessName;
+      else out[s.key] = desc ? shorten(desc, Math.max(60, s.plain.length * 1.2)) : `${p.businessName}${svc ? ` — ${svc}` : ''}.`;
     }
   }
   // Never leave template filler text: anything still "lorem ipsum" gets

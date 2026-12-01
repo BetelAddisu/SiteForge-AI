@@ -35,7 +35,7 @@ try {
     ids.push(r.id);
     const ok = r.status === 200 && r.hasName;
     if (!ok) failed++;
-    console.log(`${ok ? 'PASS' : 'FAIL'}  ${url} — ${r.status} in ${(r.ms / 1000).toFixed(1)}s; sections: ${JSON.stringify(r.body.sections || r.body.error)}; style: ${JSON.stringify(r.body.style || {})}; business name on page: ${r.hasName}`);
+    console.log(`${ok ? 'PASS' : 'FAIL'}  ${url} — ${r.status} in ${(r.ms / 1000).toFixed(1)}s; sections: ${JSON.stringify(r.body.sections || r.body.error)}; style: ${JSON.stringify(r.body.style || {})}; ai: ${JSON.stringify(r.body.ai)}; slots: ${r.body.slots}; business name on page: ${r.hasName}`);
     if (r.status === 200) {
       await page.goto(`${origin}/api/projects/${r.id}/render`, { waitUntil: 'load' }).catch(() => {});
       await page.waitForTimeout(1500);

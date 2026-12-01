@@ -67,7 +67,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const profile = profileFromProject(project);
     const slots = collectSlots(sections.map((s) => ({ node: s.node, role: s.role })));
-    const replacements = deterministicFill(slots, profile);
+    // Copied text is never kept: every slot gets the business's own text first; AI improves it.
+    const replacements = deterministicFill(slots, profile, undefined, { replaceAll: true });
     let ai: { used: boolean; error?: string } = { used: false };
     if (body?.useAI !== false) {
       const r = await aiFill(slots, profile).catch((e) => ({ replacements: {}, used: false, error: String(e), slotsSent: 0 }));

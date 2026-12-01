@@ -85,3 +85,19 @@ describe('copy a website layout', () => {
     expect(findCards(parse('<div><p>a</p><p>b</p></div>'))).toHaveLength(0);
   });
 });
+
+import { collectSlots, applySlots } from '../generator/slots';
+import { deterministicFill } from '../generator/fill';
+describe('copied text is never kept (no AI)', () => {
+  it('replaces every text slot with the business own text', () => {
+    const sections = htmlToSections(PAGE);
+    const slots = collectSlots(sections.map((s) => ({ node: s.node, role: s.role })));
+    const profile = { businessName: 'Addis Bloom', industry: 'Florist', description: 'Fresh flowers in Addis Ababa.', mainService: 'Wedding flowers', services: ['Events'] };
+    const filled = applySlots(sections.map((s) => s.node), slots, deterministicFill(slots, profile, 2026, { replaceAll: true }));
+    const text = JSON.stringify(filled);
+    for (const original of ['We build delightful websites', 'Award-winning studio', 'Start a project', 'Logos and identity', 'Acme Studio', 'Branding']) {
+      expect(text, original).not.toContain(original);
+    }
+    expect(text).toContain('Addis Bloom');
+  });
+});

@@ -164,6 +164,10 @@ export async function generateSite(projectId: string, opts: { useAI?: boolean } 
       Object.assign(replacements, r.replacements);
       ai = { used: r.used, error: r.error };
     }
+    if (!ai.used) {
+      // No AI: don't leave the template's own wording (e.g. a coffee shop's) on the page.
+      Object.assign(replacements, { ...deterministicFill(slots, profile, undefined, { replaceAll: true }), ...replacements });
+    }
 
     await setStep('BUILD_PAGE');
     let elements = applySlots(sections.map((s) => s.node), slots, replacements);
