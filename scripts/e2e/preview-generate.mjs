@@ -74,6 +74,12 @@ try {
   check('heading font applied', html.includes(input.fonts.heading));
   const lorem = (text.match(/lorem ipsum/gi) || []).length;
   check('little or no "lorem ipsum" left', lorem <= 2, `${lorem} occurrences`);
+  if (process.env.FORBID) {
+    for (const w of process.env.FORBID.split(',')) {
+      const n = (text.match(new RegExp(`\\b${w}\\b`, 'gi')) || []).length;
+      check(`no template wording "${w}" left`, n <= 1, `${n} occurrences`);
+    }
+  }
   const fakeQuote = /(john|jane) doe/i.test(text);
   check('no invented reviewer names', !fakeQuote);
 
