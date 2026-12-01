@@ -101,8 +101,27 @@ async function pickKit(project: Project, profile: BusinessProfile): Promise<{ ki
     kit = await prisma.templateKit.findUnique({ where: { id: choice.id }, include });
   }
   if (!kit) return null;
-  home ??= kit.templates.find((t) => t.category === 'home') ?? kit.templates.find((t) => !['header', 'footer', 'error', 'coming-soon'].includes(t.category)) ?? null;
+  home ??= pickHomeTemplate(kit.templates);
   return home ? { kit, home } : null;
+}
+
+/**
+ * The kit's real home page: a page called "Home" (or "Home 1", "Homepage"…)
+ * beats blocks and snippets that merely mention "home"; more sections wins.
+ */
+export function pickHomeTemplate<T extends { name: string; category: string; metadata?: unknown }>(templates: T[]): T | null {
+  const sections = (t: T) => Number((t.metadata as { sectionCount?: number } | null)?.sectionCount ?? 0);
+  const score = (t: T) => {
+    const n = t.name.toLowerCase().trim();
+    let s = 0;
+    if (/^(home|homepage|home page|main home|front page)(\s*(page)?\s*0?\d+)?$/.test(n)) s += 100;
+    else if (t.category === 'home') s += 40;
+    if (/block|section|template|header|footer|popup|single|archive/.test(n)) s -= 60;
+    if (['header', 'footer', 'error', 'coming-soon', 'global-styles'].includes(t.category)) s -= 200;
+    return s + Math.min(sections(t), 12) * 3;
+  };
+  const ranked = [...templates].sort((a, b) => score(b) - score(a));
+  return ranked[0] && score(ranked[0]) > 0 ? ranked[0] : null;
 }
 
 async function loadSections(templateId: string): Promise<{ node: EditorNode; role: SectionRole }[]> {

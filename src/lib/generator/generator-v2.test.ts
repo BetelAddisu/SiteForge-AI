@@ -188,3 +188,16 @@ describe('project inputs', () => {
     expect(prompt).not.toContain('b:q');
   });
 });
+
+import { pickHomeTemplate } from './v2';
+describe('home page choice', () => {
+  const t = (name: string, category = 'home', sectionCount = 5) => ({ name, category, metadata: { sectionCount } });
+  it('prefers a real "Home" page over blocks that mention home', () => {
+    const pick = pickHomeTemplate([t('Templates Block Testimonial Home 02', 'home', 3), t('Home', 'home', 8), t('About', 'about', 6)]);
+    expect(pick!.name).toBe('Home');
+    expect(pickHomeTemplate([t('Home 02', 'home', 9), t('Block Hero Home', 'home', 2)])!.name).toBe('Home 02');
+  });
+  it('never picks a header/footer as the page', () => {
+    expect(pickHomeTemplate([t('Header', 'header', 1), t('Footer', 'footer', 1)])).toBeNull();
+  });
+});

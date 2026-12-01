@@ -25,6 +25,7 @@ const BRIDGE_SOURCE = String.raw`
     '#sf-label{position:fixed;z-index:2147483647;pointer-events:none;background:#2563eb;color:#fff;font:600 11px/1.6 system-ui,sans-serif;padding:0 6px;border-radius:3px;display:none;white-space:nowrap}' +
     'html.sf-preview [data-id]{outline:none !important;cursor:auto}';
   document.head.appendChild(style);
+  document.documentElement.classList.add('sf-editing');
   var label = document.createElement('div');
   label.id = 'sf-label';
   document.documentElement.appendChild(label);
@@ -126,6 +127,7 @@ const BRIDGE_SOURCE = String.raw`
     else if (d.type === 'sf-mode') {
       mode = d.mode === 'preview' ? 'preview' : 'edit';
       document.documentElement.classList.toggle('sf-preview', mode === 'preview');
+      document.documentElement.classList.toggle('sf-editing', mode === 'edit');
       if (hoverEl) hoverEl.classList.remove('sf-hover');
       label.style.display = 'none';
       if (mode === 'preview' && selectedEl) selectedEl.classList.remove('sf-selected');

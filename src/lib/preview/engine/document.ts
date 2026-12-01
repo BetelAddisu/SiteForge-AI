@@ -530,7 +530,9 @@ function buildStaticCss(
   .elementor-metform .elementor-form { display: flex; flex-direction: column; gap: 12px; }
   .elementor-metform input, .elementor-metform textarea { padding: 12px; border: 1px solid #d3d3d3; border-radius: 3px; }
 
-  .sf-unsupported { padding: 12px 16px; margin: 4px 0; border: 1px dashed #cbd5e1; color: #94a3b8; font-size: 13px; font-family: monospace; background: #f8fafc; border-radius: 3px; }
+  /* Widgets the renderer can't draw yet are hidden on the page; the editor shows them as a small label so they can still be selected or removed. */
+  .sf-unsupported { display: none; }
+  html.sf-editing .sf-unsupported { display: block; padding: 6px 10px; margin: 4px 0; border: 1px dashed #cbd5e1; color: #94a3b8; font-size: 12px; font-family: monospace; background: #f8fafc; border-radius: 3px; }
   .ekit_lottie { width: 100%; min-height: 80px; }
 
   /* --- ElementsKit widgets --- */

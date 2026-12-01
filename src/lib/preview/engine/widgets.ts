@@ -599,6 +599,11 @@ export function renderWidgetContent(node: ElementorNode, ctx: RenderContext): st
       if (node.widgetType && node.widgetType.startsWith('mf-')) {
         return renderMetFormField(node.widgetType, settings, resolvedStyles);
       }
+      // Any other plugin's navigation menu (tf-nav-menu, hfe-nav-menu, …):
+      // a simple menu is far closer to the design than a placeholder.
+      if (node.widgetType && /(^|[-_])(nav|menu)([-_]|$)|navmenu|navigation/i.test(node.widgetType)) {
+        return renderProNavMenu(settings, resolvedStyles);
+      }
       const titleKey = Object.keys(settings).find(k => k === 'title_text' || k === 'title' || k === 'heading');
       const descKey = Object.keys(settings).find(k => k === 'description_text' || k === 'description' || k === 'editor');
       if (titleKey || descKey) {
