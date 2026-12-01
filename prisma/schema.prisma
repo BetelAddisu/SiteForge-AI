@@ -71,6 +71,7 @@ model Project {
   
   // Elementor data (final JSON to publish)
   elementorData  Json?       // { version: "0.3", elements: [...] }
+  kitSettings    Json?       // Kit global settings (colours/fonts) with the user's brand applied; passed to the renderer
   
   // Preview
   previewImage String?       // Supabase Storage URL
