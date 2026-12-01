@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+/**
+ * Import the template library on a deployed preview, logged in as an admin
+ * test account. Same calls as the Admin page "Import new kits" button.
+ *
+ *   BASE_URL="https://<preview>/?_vercel_share=..." E2E_CREDENTIALS=... \
+ *   [REIMPORT=1] [LIMIT=5] node scripts/e2e/preview-import-library.mjs
+ */
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const base = new URL(process.env.BASE_URL);
+const creds = JSON.parse(readFileSync(process.env.E2E_CREDENTIALS, 'utf8'));
+const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium', ...(proxy ? { proxy: { server: proxy } } : {}) });
+const ctx = await browser.newContext({ ignoreHTTPSErrors: Boolean(proxy) });
+const page = await ctx.newPage();
+page.setDefaultTimeout(90000);
+let failed = 0;
+try {
+  await page.goto(base.toString(), { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base.origin}/login`, { waitUntil: 'domcontentloaded' });
+  await page.fill('#email', creds.email);
+  await page.fill('#password', creds.password);
+  await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login')), page.click('button[type=submit]')]);
+
+  const list = await page.evaluate(async () => { const r = await fetch('/api/admin/library'); return { status: r.status, body: await r.json() }; });
+  if (list.status !== 200) throw new Error(`list failed: ${list.status} ${JSON.stringify(list.body).slice(0, 200)}`);
+  let todo = list.body.zips.filter((z) => process.env.REIMPORT || !z.imported);
+  if (process.env.LIMIT) todo = todo.slice(0, Number(process.env.LIMIT));
+  console.log(`${list.body.zips.length} kits in storage, ${list.body.zips.filter((z) => z.imported).length} already imported, importing ${todo.length}`);
+
+  const roleTotals = {};
+  for (const [i, z] of todo.entries()) {
+    const t0 = Date.now();
+    const r = await page.evaluate(async (zip) => {
+      const res = await fetch('/api/admin/library', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ zip }) });
+      return { status: res.status, body: await res.json().catch(() => ({})) };
+    }, z.zip);
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    if (r.status === 200) {
+      for (const [role, n] of Object.entries(r.body.roles || {})) roleTotals[role] = (roleTotals[role] || 0) + n;
+      console.log(`${i + 1}/${todo.length} OK   ${r.body.kit} — ${r.body.pages} pages, ${r.body.sections} sections (${secs}s)${r.body.warnings?.length ? ` [${r.body.warnings.length} warnings]` : ''}`);
+    } else {
+      failed++;
+      console.log(`${i + 1}/${todo.length} FAIL ${z.zip} — ${r.status} ${r.body.error || ''}`);
+    }
+  }
+  console.log('\nSections by role:', JSON.stringify(roleTotals));
+} catch (e) {
+  failed++;
+  console.log('ERROR', e.message);
+} finally {
+  await browser.close();
+}
+process.exit(failed ? 1 : 0);
