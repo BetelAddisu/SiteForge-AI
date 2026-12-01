@@ -144,6 +144,16 @@ Known / next:
 - Old broken path removed (`/wp/v2/pages/{id}/meta`).
 - Waiting on Betel: add the `.htaccess` lines (login header) and install the plugin on betsamisdemo.beteladdisu.com; then I run a real publish test (draft, then delete).
 
+## Phase 6 — Copy a website's layout from its URL (1 Dec 2026) — Verified on the preview
+- `src/lib/url-import/convert.ts` + `/api/projects/:id/import-url`: safe fetch of the page (+ up to 4 stylesheets, size caps), header/sections/footer found in the HTML, rebuilt as editable Elementor containers (hero text + image, card grids, buttons, section backgrounds), main accent/text colours and fonts → project kit styles. Text is always rewritten for the business (fallback fills every slot when AI is unavailable); images become "Your image" placeholders. Project page → Content tab → "Copy the layout of a website".
+- Old Content-tab form removed: its Apply rebuilt the page from the old template and could overwrite a generated site.
+- Preview test (`scripts/e2e/preview-copy-layout.mjs`): html5up "Forty" and "Hyperspace" copied in ~8 s (sections + colours/fonts detected, all original text replaced); a page that only frames another page is refused with a clear message.
+- Limits: sites that render content with JavaScript only can't be copied without a headless browser (not available on the free Vercel plan); it's a close structural copy, not pixel-perfect.
+
+## AI quota (Verified 1 Dec 2026)
+- Gemini free tier for gemini-2.5-flash-lite allows ~20 requests/day per project; today's testing hit it (HTTP 429). Changes: batches of up to 100 slots (1–2 requests per page), optional Groq fallback (`GROQ_API_KEY`, free) on quota errors, and when AI is unavailable every text slot is filled from the user's details (no template/copied wording left). The UI reports "AI daily limit reached" in the generation result.
+- To check after the quota resets: in one copy-layout run AI reported success but the visible text matched the fallback; verify AI replacements are applied.
+
 ## Phase 5 prep — WordPress test site (1 Dec 2026)
 - Betel's site `betsamisdemo.beteladdisu.com` (LiteSpeed, Elementor + Elementor Pro + ElementsKit). Credential (user `SiteForge`, Application Password) saved as a network secret on the "SiteForge-AI" cloud environment via the secure form; never seen by Claude.
 - Note: Betel pasted the WP user's *login* password in chat; advised to change it. It is not used anywhere.

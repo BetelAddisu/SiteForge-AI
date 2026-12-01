@@ -7,7 +7,7 @@ Deploy: Vercel project `site-forge-ai` (team beteladdisu09-5700s-projects). Merg
 Key code:
 - Editor UI: `src/components/editor/ElementorEditor.tsx` (+ `fields.tsx`; logic in `src/lib/editor/`: tree, history, widget-fields, bridge, live-patch), page `src/app/(dashboard)/projects/[id]/editor/page.tsx`, API `src/app/api/projects/[id]/editor/route.ts`
 - Real renderer (Elementor JSON → HTML, emits `data-id` per element): `src/lib/preview/render.ts`
-- Generation: `src/lib/generator/pipeline.ts`, matching `src/lib/elementor/template-matcher.ts`
+- Generation: `src/lib/generator/v2.ts` (+ slots, fill, ai-fill, kit-style); library import `src/lib/library/`; copy-a-layout `src/lib/url-import/`; WordPress `src/lib/wordpress/client.ts` + plugin `wordpress-plugin/siteforge-connector/`. Old `pipeline.ts` is no longer called by the generate routes.
 - Local sample kits: `templates/` (4 kits); the full library (~100+ kits) lives in R2.
 
 Rules:
@@ -21,4 +21,4 @@ Rules:
 Secrets (names only, see .env.example): NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, DATABASE_URL, DIRECT_URL, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, GEMINI_API_KEY, AI_PROVIDER, UNSPLASH_ACCESS_KEY, NEXT_PUBLIC_APP_URL, APP_URL, ENCRYPTION_KEY (WordPress passwords).
 
 Testing logged-in: `scripts/e2e/preview-smoke.mjs` (needs a Vercel share link + local test-account file; see PROGRESS.md). Mind free tiers (Supabase egress): keep automated runs small.
-Current status: Phases 1 (security) and 2 (editor) done and verified on the preview, 1 Dec 2026, not merged (ADMIN_EMAILS set by Betel). Next: Phase 3 (correct generation: brand + kit styles end to end).
+Current status: Phases 1–2 merged; Phases 3–6 built and verified on the branch preview (not merged), 1 Dec 2026. Phase 5 live WordPress test waits on Betel's .htaccess + plugin install. Gemini free tier ≈ 20 requests/day: test generation sparingly.
