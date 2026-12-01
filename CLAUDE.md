@@ -1,0 +1,23 @@
+# Project: SiteForge AI
+Purpose: a tool for website editors (Betel first, then others) to build sites from Elementor template kits — mix sections from different kits, copy a real website's layout from its URL, fill it with AI content, edit visually, publish to WordPress.
+Stack (verified from code): Next.js 15 App Router + TypeScript, Tailwind + shadcn/ui, Supabase Auth, Prisma on Supabase Postgres (project "SiteForge-AI", eu-north-1), Cloudflare R2 for template ZIPs, Google Gemini via @google/genai (Groq optional via AI_PROVIDER), Vitest.
+Run / Build / Test: `npm ci` · `npm run dev` · `npm run build` · `npx tsc --noEmit` · `npm test` · `npm run lint` · `npm run test:phase0`
+Deploy: Vercel project `site-forge-ai` (team beteladdisu09-5700s-projects). Merge to main → production (site-forge-ai-vert.vercel.app); every branch gets a preview. vercel.app URLs are behind Vercel login (SSO protection).
+
+Key code:
+- Editor UI: `src/components/editor/ElementorEditor.tsx`, page `src/app/(dashboard)/projects/[id]/editor/page.tsx`, API `src/app/api/projects/[id]/editor/route.ts`
+- Real renderer (Elementor JSON → HTML, emits `data-id` per element): `src/lib/preview/render.ts`
+- Generation: `src/lib/generator/pipeline.ts`, matching `src/lib/elementor/template-matcher.ts`
+- Local sample kits: `templates/` (9 kits); the full library (~100+ kits) lives in R2.
+
+Rules:
+- Never invent facts about the code. Read it first. Tag claims Verified / To verify in PROGRESS.md.
+- Show a plan (docs/ROADMAP.md, PRD in docs/prd/) and wait for Betel's approval before big changes. Ask before building when unsure.
+- Update PROGRESS.md after every task. Maximum 3 attempts at one problem, then ask.
+- Test like Betel can't: unit tests + real browser (Playwright) + screenshots before reporting done. Merge only when Betel says so.
+- No paid services before the grant. Never paste secrets in chat.
+- Playwright in the cloud sandbox: launch with `executablePath: '/opt/pw-browsers/chromium'` (project pins its own Playwright version).
+
+Secrets (names only, see .env.example): NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, DATABASE_URL, DIRECT_URL, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, GEMINI_API_KEY, AI_PROVIDER, UNSPLASH_ACCESS_KEY, NEXT_PUBLIC_APP_URL, APP_URL, ENCRYPTION_KEY (WordPress passwords).
+
+Current status: Phase 0 (understand) done 1 Dec 2026 — see PROGRESS.md. Editor confirmed broken in a real browser. Waiting on Betel's answers before Phase 1.

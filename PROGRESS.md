@@ -1,0 +1,55 @@
+# SiteForge AI — Progress
+
+Tags: **Verified** = checked in code, database, Vercel or a real browser run. **To verify** = not confirmed yet. **Stated** = Betel said so.
+
+## Goals (Stated, 1 Dec 2026)
+- Users: Betel first, then other website editors.
+- Mix sections from different template kits into one working site.
+- Paste a real website URL and copy its whole layout (new feature, see ROADMAP Phase 6).
+- A working visual editor.
+- Admin login. Hosting stays on Vercel; Vercel branch previews are fine, better preview ideas welcome.
+- Supabase has no real data yet.
+- Approved: the phase plan in docs/ROADMAP.md and the feature ideas. Ask before building.
+
+## Phase 0 — Understand (1 Dec 2026, no app code changed)
+
+### State of the repo (Verified)
+- main @ 8cee43f (8 Aug 2026): `tsc` clean, lint clean, 193/193 unit tests pass. No test touches the editor.
+- **Unmerged branch `elementor-renderer-rebuild`** (5 commits, 10–11 Aug 2026, newer than main): splits the renderer into `src/lib/preview/engine/*` (+6,600 lines), adds pipeline tests. `tsc` clean, 233/233 tests pass. Deployed as a Vercel preview, never merged. Decision needed (see Open questions).
+- Other remote branches (`feat/wordpress-first-rebuild`, `trae/agent-d3H7q1`, `vercel/*`, `feat/visual-qa-batch-tool`) are from before a history rewrite (no common ancestor with main) or already superseded. Candidates for clean-up — ask before deleting.
+- Supabase "SiteForge-AI": all 12 tables exist, columns match `prisma/schema.prisma`, RLS enabled on every table with 0 policies (anon key is locked out; Prisma bypasses RLS). **All tables are empty**, including templates. `supabase_migration.sql` in the repo is stale (missing columns) — not what the live DB uses.
+- Vercel `site-forge-ai`: production = main @ 8cee43f. vercel.app domains are behind Vercel login. Production `/api/templates` serves the kit library straight from R2 (~100+ kits) because the DB is empty, as one ~3 MB response.
+
+### Editor — reproduced in a real browser (Verified)
+Method: temporary page rendering `ElementorEditor` with real kit JSON, driven by Playwright (page removed afterwards). Screenshots: `docs/phase0/`.
+1. **Crash on load:** pages with a Spacer widget crash the whole editor ("Objects are not valid as a React child", `ElementorEditor.tsx:300`, `space` is `{unit,size}`). Hits 7 of 46 local template pages, incl. Digicy home and Sara's Wine home. → `docs/phase0/editor-crash-digicy-home.png`
+2. **Canvas click never selects:** the click bubbles to the canvas background, which clears the selection (`:976`). Only the Layers panel selects.
+3. **Headings read the wrong field:** Elementor stores heading text in `title`; editor uses `heading`. Every heading (252 in local kits) shows "Heading"; edits go to an unused field.
+4. **Typing is broken:** panel holds a stale copy of the element. Typing "ABC" in the heading box left the box empty and the heading's text = "C". → `docs/phase0/editor-before-creato-home.png`
+5. Canvas is not WYSIWYG: 807 containers drawn as grey "Container – N children" boxes; most widgets are grey placeholders. The real renderer already emits `data-id` per element → plan: use it in an iframe as the canvas.
+6. Undo/redo: delete/duplicate mutate history snapshots; each edit records history twice.
+7. Duplicate keeps children's ids → editing one copy edits both.
+8. Text editing strips HTML (bold/links/lists lost). "Preview" only hides panels. No unsaved-changes warning.
+
+### Other bugs found (Verified by reading code unless marked)
+Security (vercel.app is behind Vercel login today, so not exposed publicly yet — must be fixed before others use it):
+- No `middleware.ts`. No auth on: `/api/integrations/wordpress/test` (also SSRF), `/api/users`, `/api/users/[id]`, `/api/debug/*`, `/api/admin/*`, `/api/templates/import`, `/api/templates`, `/api/templates/[id]` (signed ZIP URLs), GET `/api/generate` (progress). No admin role in schema.
+- `ENCRYPTION_KEY` falls back to a hard-coded key (`src/lib/wordpress/index.ts:253`); AES-CBC without authentication.
+Generation / publish (from code review; To verify by a real run):
+- Brand applied only to an in-memory copy, never saved; `brandTokens` never stored → previews/editor/publish unbranded. Kit `__globals__` override plain brand values anyway.
+- `apply-content` reads `about.paragraphs`; pipeline writes `about.description` (Verified) → about text never applied.
+- Resume re-runs every step, in a different order. Failed generation returns HTTP 200 → UI shows success. A timed-out run leaves the project stuck in GENERATING (409 forever).
+- Import stores a whole page as one TemplateSection; pipeline wraps it in a new `section` → invalid nesting, and section classification sees one node per page.
+- WordPress publish writes to `/wp/v2/pages/{id}/meta` (not core WP) → fails after creating an orphan draft (To verify against a real WP).
+- Render/preview/publish never pass the kit's global settings → kit colours/fonts lost outside the template preview.
+- Smaller: no storage pagination, huge project list payloads, weak industry matching, screenshot route substring match, unescaped AI text in HTML, CI has no build/lint step.
+
+### Multi-kit composition today (Verified)
+Only whole pages from different kits get stacked, by accident. No section-level library, no picker. Kits share colour ids (`primary`, …) with different values → mixing kits gives wrong colours. Plan in ROADMAP Phase 4.
+
+## Decisions log
+- 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
+- 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.
+
+## Open questions for Betel
+See the current chat; answers will be recorded here.
