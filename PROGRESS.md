@@ -47,6 +47,27 @@ Generation / publish (from code review; To verify by a real run):
 ### Multi-kit composition today (Verified)
 Only whole pages from different kits get stacked, by accident. No section-level library, no picker. Kits share colour ids (`primary`, …) with different values → mixing kits gives wrong colours. Plan in ROADMAP Phase 4.
 
+## Phase 1 — Foundation & security (1 Dec 2026, branch claude/fervent-curie-l0c32n)
+Done (Verified: tsc, lint, 281/281 tests, production build, anonymous HTTP probe of a running build):
+- Merged `elementor-renderer-rebuild` (no conflicts; 233 tests passed after merge).
+- `src/middleware.ts`: every page and API route needs a signed-in user with access; pages redirect to `/login?next=…`, APIs return 401/403. Public: `/`, `/login`, `/signup`, `/set-password`.
+- Access rule (`src/lib/auth/access.ts`): admin (ADMIN_EMAILS) or allow-listed (ALLOWED_EMAILS) or invited (Supabase `invited_at`). Self-registered accounts are refused.
+- `requireUser` / `requireAdmin` (`src/lib/auth/server.ts`). Admin-only: `/api/admin/*`, `/api/debug/*`, `/api/templates/import`, new `/api/admin/invite`.
+- `/api/users*`: identity from the session only; users can read/update only themselves (name only).
+- `GET /api/generate?projectId=` only for the project owner.
+- `safeFetch` (`src/lib/security/safe-url.ts`): blocks private/reserved IPs, internal hostnames, odd ports, credentials in URLs, and unsafe redirects. Used for the WordPress test, the WordPress client, and when saving a site URL. Will be reused by the URL importer (Phase 6).
+- WordPress passwords: AES-256-GCM, ENCRYPTION_KEY required (no fallback).
+- Invite flow: Admin page "Invite someone" card → Supabase invite email → `/set-password`. `/signup` now explains invite-only.
+- CI: added lint + production build. Removed stale `supabase_migration.sql`.
+- Probe result: 14 API routes → 401 anonymously; `/dashboard`, `/admin`, `/templates`, editor → redirect to login. Screenshots: `docs/phase1/`.
+
+Before this can go live (Betel, in Vercel → Project site-forge-ai → Settings → Environment Variables):
+- `ADMIN_EMAILS` = Betel's login email (otherwise nobody can get in after deploy).
+- `ENCRYPTION_KEY` = long random string (if not already set).
+- Supabase → Authentication → URL Configuration: add `<site URL>/set-password` to Redirect URLs; optionally turn off "Allow new users to sign up" (the app refuses them anyway).
+
+Not yet done in Phase 1: test account + logged-in browser tests (sandbox can't reach *.vercel.app or Supabase yet; needs an environment with those hosts).
+
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
 - 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.
