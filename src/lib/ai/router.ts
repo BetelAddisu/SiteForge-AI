@@ -99,6 +99,7 @@ function coolDown(id: ProviderId, msg: string, now = Date.now()) {
 }
 export function isCooling(id: ProviderId, now = Date.now()) { return (coolUntil.get(id) ?? 0) > now; }
 export function resetCooldowns() { coolUntil.clear(); }
+export function resetDiscoveredModels() { discovered.clear(); }
 
 // ---------------------------------------------------------------------------
 // Calls
@@ -143,10 +144,63 @@ async function openAiCompatible(url: string, token: string, model: string, req: 
   return content;
 }
 
+// ---------------------------------------------------------------------------
+// Model discovery: free model names change (Groq retires models, OpenRouter
+// moves models off the free tier). When a model is missing, ask the provider
+// which models it offers and pick the best match.
+// ---------------------------------------------------------------------------
+const discovered = new Map<ProviderId, string>();
+export const isModelMissing = (msg: string) => /model_not_found|does not exist|unavailable for free|not a valid model|no endpoints found|model.*(decommissioned|deprecated|not found)/i.test(msg);
+
+const PREFER: Record<'groq' | 'openrouter', RegExp[]> = {
+  groq: [/llama-3\.3-70b/i, /llama-4/i, /gpt-oss-120b/i, /qwen.*32b/i, /llama.*70b/i, /gpt-oss/i, /llama/i],
+  openrouter: [/llama-3\.3-70b.*:free$/i, /llama-4.*:free$/i, /gpt-oss.*:free$/i, /qwen.*:free$/i, /deepseek.*chat.*:free$/i, /mistral.*:free$/i, /gemma.*:free$/i, /:free$/i],
+};
+
+/** Pick a chat model from a provider's model list (exported for tests). */
+export function pickModel(id: 'groq' | 'openrouter', ids: string[], exclude?: string): string | undefined {
+  const usable = ids.filter((m) => m !== exclude && !/whisper|tts|guard|embed|vision-only|audio|image/i.test(m));
+  for (const re of PREFER[id]) {
+    const hit = usable.find((m) => re.test(m));
+    if (hit) return hit;
+  }
+  return id === 'groq' ? usable[0] : undefined; // OpenRouter: only ever free models
+}
+
+async function discoverModel(id: 'groq' | 'openrouter', key: string, failed: string): Promise<string | undefined> {
+  const url = id === 'groq' ? 'https://api.groq.com/openai/v1/models' : 'https://openrouter.ai/api/v1/models';
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) return undefined;
+  const data = (await res.json()) as { data?: { id: string }[] };
+  const model = pickModel(id, (data.data ?? []).map((m) => m.id), failed);
+  if (model) discovered.set(id, model);
+  return model;
+}
+
 export async function callProvider(id: ProviderId, req: CompleteRequest, env: Env = process.env): Promise<string> {
+  try {
+    return await callProviderOnce(id, req, env, discovered.get(id));
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    const key = providerKey(id, env);
+    if ((id === 'groq' || id === 'openrouter') && key && isModelMissing(msg)) {
+      const failed = discovered.get(id) ?? modelFor(id, env);
+      const next = await discoverModel(id, key, failed).catch(() => undefined);
+      if (next && next !== failed) return callProviderOnce(id, req, env, next);
+    }
+    throw e;
+  }
+}
+
+/** The model this server instance currently uses for a provider. */
+export function activeModel(id: ProviderId, env: Env = process.env): string {
+  return discovered.get(id) ?? modelFor(id, env);
+}
+
+async function callProviderOnce(id: ProviderId, req: CompleteRequest, env: Env, modelOverride?: string): Promise<string> {
   const key = providerKey(id, env);
   if (!key) throw new Error(`${id}: no key`);
-  const model = modelFor(id, env);
+  const model = modelOverride ?? modelFor(id, env);
   switch (id) {
     case 'gemini': {
       const r = await new GeminiProvider({ apiKey: key }).generateContent({

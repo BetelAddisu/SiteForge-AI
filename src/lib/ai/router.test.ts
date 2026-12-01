@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { z } from 'zod';
-import { cloudflareCredentials, extractJson, generateJson, listProviders, providerKey, providerOrder, resetCooldowns, isCooling } from './router';
+import { activeModel, cloudflareCredentials, extractJson, generateJson, listProviders, pickModel, providerKey, providerOrder, resetCooldowns, resetDiscoveredModels, isCooling } from './router';
 
 const Schema = z.object({ items: z.array(z.object({ key: z.string(), text: z.string() })) });
 const okBody = (content: string) => new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
 
-beforeEach(() => resetCooldowns());
+beforeEach(() => { resetCooldowns(); resetDiscoveredModels(); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe('provider keys', () => {
@@ -62,5 +62,28 @@ describe('generateJson fallback', () => {
   });
   it('says so when no key is configured', async () => {
     expect((await generateJson(Schema, 'p', { env: {} })).error).toBe('No AI key configured');
+  });
+});
+
+describe('model discovery', () => {
+  it('picks a sensible model and never a paid OpenRouter one', () => {
+    expect(pickModel('groq', ['whisper-large-v3', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'])).toBe('openai/gpt-oss-120b');
+    expect(pickModel('openrouter', ['meta-llama/llama-3.3-70b-instruct', 'qwen/qwen3-32b:free'])).toBe('qwen/qwen3-32b:free');
+    expect(pickModel('openrouter', ['meta-llama/llama-3.3-70b-instruct'])).toBeUndefined();
+  });
+  it('switches to an available model when the configured one is gone', async () => {
+    const env = { GroqAPI: 'g' };
+    const bodies: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (u: string, init?: RequestInit) => {
+      if (u.endsWith('/models')) return new Response(JSON.stringify({ data: [{ id: 'whisper-large-v3' }, { id: 'openai/gpt-oss-120b' }] }), { status: 200 });
+      const model = JSON.parse(String(init!.body)).model;
+      bodies.push(model);
+      if (model === 'llama-3.3-70b-versatile') return new Response('{"error":{"code":"model_not_found"}}', { status: 404 });
+      return okBody('{"items":[]}');
+    }));
+    const r = await generateJson(Schema, 'p', { env });
+    expect(r.success).toBe(true);
+    expect(bodies).toEqual(['llama-3.3-70b-versatile', 'openai/gpt-oss-120b']);
+    expect(activeModel('groq', env)).toBe('openai/gpt-oss-120b');
   });
 });
