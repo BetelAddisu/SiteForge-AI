@@ -204,6 +204,19 @@ export function collectElementResponsiveCss(
     }
   }
 
+  // Container width per device (`width_tablet` / `width_mobile`).
+  if (elType === 'container') {
+    const w = getResponsiveValue(settings, 'width');
+    for (const [device] of MEDIA_QUERIES) {
+      const raw = w[device];
+      if (raw === undefined || raw === null || raw === '' || raw === w.desktop) continue;
+      const val = dimToCss(raw);
+      if (!val) continue;
+      if (!declsByDevice.has(device)) declsByDevice.set(device, []);
+      declsByDevice.get(device)!.push(`--width:${val} !important`);
+    }
+  }
+
   // Custom element width (`_element_width: custom` + `_element_custom_width`).
   const customWidth = getResponsiveValue(settings, '_element_custom_width');
   const elementWidth = getResponsiveValue(settings, '_element_width');

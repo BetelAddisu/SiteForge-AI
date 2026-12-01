@@ -375,6 +375,9 @@ function buildStaticCss(
   .elementor-widget-container { transition: background 0.3s, border 0.3s, border-radius 0.3s, box-shadow 0.3s; }
 
   .elementor-heading-title { padding: 0; margin: 0; line-height: 1.2; font-family: ${headingFont}, 'Roboto', sans-serif; }
+  /* Hello theme heading defaults (what an unstyled Elementor heading gets on a real site). Low specificity: kit/widget styles win. */
+  :where(h1) { font-size: 2.5rem; } :where(h2) { font-size: 2rem; } :where(h3) { font-size: 1.75rem; }
+  :where(h4) { font-size: 1.5rem; } :where(h5) { font-size: 1.25rem; } :where(h6) { font-size: 1rem; }
   .elementor-text-editor { font-family: ${bodyFont}, 'Roboto', sans-serif; line-height: 1.6; }
   .elementor-text-editor p:first-child { margin-top: 0; }
   .elementor-text-editor p:last-child { margin-bottom: 0; }
@@ -711,10 +714,11 @@ function buildStaticCss(
     .elementor-column { width: 100% !important; }
   }
 
-  .e-con { display: flex; flex-direction: var(--flex-direction, row); flex-wrap: var(--flex-wrap, wrap); position: relative; min-width: 0; min-height: 0; justify-content: var(--justify-content, flex-start); align-items: var(--align-items, flex-start); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }
-  .e-con-boxed { width: 100%; }
-  .e-con-boxed > .e-con-inner { max-width: 1140px; width: 100%; margin: 0 auto; flex-wrap: var(--flex-wrap, wrap); justify-content: var(--justify-content, flex-start); align-items: var(--align-items, flex-start); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }
-  .e-con-full { width: 100%; }
+  /* Elementor defaults: column direction, no wrapping, children share a row by shrinking. */
+  .e-con { --width: 100%; --flex-direction: column; --flex-wrap: nowrap; --justify-content: flex-start; --align-items: stretch; --align-content: flex-start; --gap: 20px; --row-gap: var(--gap); --column-gap: var(--gap); --content-width: 1140px; display: flex; flex-direction: var(--flex-direction, column); flex-wrap: var(--flex-wrap, nowrap); position: relative; min-width: 0; min-height: 0; width: var(--width, 100%); max-width: 100%; flex-shrink: 1; justify-content: var(--justify-content, flex-start); align-items: var(--align-items, stretch); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }
+  /* Boxed: the outer box is a plain full-width wrapper; the inner box carries the layout. */
+  .e-con.e-con-boxed { flex-direction: column; flex-wrap: nowrap; justify-content: normal; align-items: normal; align-content: normal; gap: 0; }
+  .e-con-boxed > .e-con-inner { display: flex; flex-direction: var(--flex-direction, column); flex-wrap: var(--flex-wrap, nowrap); max-width: var(--content-width, 1140px); width: 100%; margin: 0 auto; justify-content: var(--justify-content, flex-start); align-items: var(--align-items, stretch); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }
   .e-con-row { flex-direction: row; }
   .e-con-column { flex-direction: column; }
   @media (max-width: 767px) { .e-con { --flex-wrap: var(--flex-wrap-mobile, wrap); } }

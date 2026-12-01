@@ -671,8 +671,9 @@ function renderButton(settings: Record<string, unknown>, resolvedStyles: Resolve
   const link = ((settings.link as { url?: string })?.url) || '#';
   const align = (settings.align as string) || 'left';
   const size = (settings.size as string) || 'md';
+  // No colour of its own → leave it to the kit's theme button style (no inline blue).
   const bgColor = resolveSetting(settings, 'background_color', resolvedStyles)
-    || resolveColor(settings.background_color, resolvedStyles, '#3B82F6');
+    || (settings.background_color ? resolveColor(settings.background_color, resolvedStyles, '') : '');
   const hoverBg = settings.background_hover_color as string || '';
   const hoverColor = settings.hover_color as string || '';
   const btnClasses = ['elementor-button', `elementor-size-${size}`];
@@ -697,7 +698,7 @@ function renderButton(settings: Record<string, unknown>, resolvedStyles: Resolve
   }
   const hoverAttr = hoverBg || hoverColor ? ` data-sf-normal-bg="${bgColor}" data-sf-hover-bg="${hoverBg}" data-sf-normal-color="inherit" data-sf-hover-color="${hoverColor}" onmouseover="var el=this;if(el.dataset.sfHoverBg)el.style.background=el.dataset.sfHoverBg;if(el.dataset.sfHoverColor)el.style.color=el.dataset.sfHoverColor;" onmouseout="var el=this;if(el.dataset.sfHoverBg)el.style.background=el.dataset.sfNormalBg;if(el.dataset.sfHoverColor)el.style.color=el.dataset.sfNormalColor;"` : '';
   return `<div class="elementor-button-wrapper" style="text-align:${align}">
-    <a href="${esc(link)}" class="${btnClasses.join(' ')}" style="background-color:${bgColor};${typoStyle}${btnStyle}"${hoverAttr}>
+    <a href="${esc(link)}" class="${btnClasses.join(' ')}" style="${bgColor ? `background-color:${bgColor};` : ''}${typoStyle}${btnStyle}"${hoverAttr}>
       <span class="elementor-button-content-wrapper">
         ${settings.icon ? `<span class="elementor-button-icon elementor-align-icon-left"><i class="${settings.icon}"></i></span>` : ''}
         <span class="elementor-button-text">${esc(text)}</span>
