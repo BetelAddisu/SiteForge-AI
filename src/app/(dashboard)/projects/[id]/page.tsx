@@ -293,26 +293,34 @@ export default function ProjectDetailPage() {
     }
   };
 
-  const handlePublish = async () => {
+  const [publishLinks, setPublishLinks] = useState<{ link: string; editLink: string } | null>(null);
+  const handlePublish = async (mode: 'draft' | 'publish' = 'draft') => {
     if (!project) return;
     
     setPublishing(true);
     setPublishError(null);
     setPublishSuccess(null);
+    setPublishLinks(null);
     
     try {
       const response = await fetch(`/api/projects/${project.id}/publish`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: mode, importImages: true }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       
       if (!response.ok) {
         throw new Error(data.error || 'Failed to publish');
       }
       
-      setPublishSuccess('Your website has been published to WordPress!');
+      const imgs = data.page?.images;
+      setPublishSuccess(
+        `${data.page?.status === 'publish' ? 'Published' : 'Saved as a draft'} on WordPress.` +
+        (imgs && (imgs.imported || imgs.failed) ? ` Images copied to your Media Library: ${imgs.imported}${imgs.failed ? ` (${imgs.failed} could not be copied)` : ''}.` : '')
+      );
+      if (data.page?.link) setPublishLinks({ link: data.page.link, editLink: data.page.editLink });
       await loadProject();
     } catch (err) {
       console.error('Publish error:', err);
@@ -707,6 +715,13 @@ export default function ProjectDetailPage() {
                   {publishError}
                 </div>
               )}
+              {publishLinks && (
+                <p className="text-sm">
+                  <a className="text-primary underline" href={publishLinks.link} target="_blank" rel="noreferrer">Open the page</a>
+                  {' · '}
+                  <a className="text-primary underline" href={publishLinks.editLink} target="_blank" rel="noreferrer">Edit in Elementor</a>
+                </p>
+              )}
               {publishSuccess && (
                 <div className="rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-700">
                   {publishSuccess}
@@ -726,9 +741,15 @@ export default function ProjectDetailPage() {
                     </p>
                   </div>
                   <div className="flex gap-2">
-                    <Button onClick={handlePublish} disabled={publishing}>
+                    <Button onClick={() => handlePublish('draft')} disabled={publishing}>
                       {publishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-                      {project.status === 'PUBLISHED' ? 'Re-publish to WordPress' : 'Publish to WordPress'}
+                      Send to WordPress as draft
+                    </Button>
+                    <Button variant="secondary" onClick={() => handlePublish('publish')} disabled={publishing}>
+                      {project.status === 'PUBLISHED' ? 'Update live page' : 'Publish live'}
+                    </Button>
+                    <Button variant="outline" asChild>
+                      <a href={`/api/projects/${project.id}/render?download=1`} download>Download HTML</a>
                     </Button>
                     <Button variant="outline" asChild>
                       <Link href="/settings">

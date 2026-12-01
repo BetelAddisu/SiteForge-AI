@@ -126,6 +126,24 @@ Known / next:
 - Rendering accuracy vs. the kits' own screenshots not yet measured: the sandbox cannot load the kit images, so visual comparison needs the image hosts allowed in the environment (ask Betel).
 - Branch preview has `ADMIN_EMAILS=e2e-tester@siteforge.test` (branch-scoped) for running the import; remove after Phase 3/4.
 
+## Phase 4 — Mixing sections from different kits (1 Dec 2026) — Verified on the preview
+- Library import finished: 236 real kits (all ZIPs that are Elementor kits; 31 others are WordPress themes/HTML/plugins and are skipped). ~13,500 labelled sections. Craftis needed >60 s → import endpoint allows 300 s.
+- Editor "Add section" panel: filter by type (16 roles), kit, search; live mini-previews; inserts below the selected block with fresh ids; keeps the section's own colours/fonts (baked) or adopts the site's; rewrites the inserted section's text for the business (same rules as generation). Error/coming-soon pages excluded.
+- Logged-in test on the preview (`scripts/e2e/preview-mix-sections.mjs`): hero + services + testimonials from 3 different kits, save, reload, preview: 12/12.
+- Unconfirmed flake: in that long test Ctrl+S once did not save after inserting; in a focused repro it works. Listed for Betel's feedback round.
+
+## Rendering accuracy (1 Dec 2026) — compared with the kits' own screenshots (`docs/phase3/fidelity/`)
+- Fixed: Elementor container defaults (column, no wrap), boxed containers lay out through their inner wrapper, container widths written (incl. per device), flex variables reset per container; kit typography keeps sizes; buttons follow the kit's theme style; default heading sizes. Creato and Digicy home pages now follow the designer layout (hero two columns, grids, counters, cards).
+- Remaining (for the feedback round / later): counter prefix/suffix placement, some card backgrounds, icon fonts for some plugins, per-device sizes of kit typography.
+- Cloud environment now also allows Google Fonts, cdnjs and the 12 largest kit image hosts (approved by Betel) so screenshots are realistic.
+
+## Phase 5 — Publishing (1 Dec 2026) — built and unit-tested; live test waits on Betel's site
+- WordPress client rewritten (`src/lib/wordpress/client.ts`): finds the API root itself (`/wp-json/` or `/?rest_route=` for Plain permalinks), safeFetch everywhere, plain-language errors (header stripping, wrong password, missing plugin, missing Editor role).
+- SiteForge Connector plugin (`wordpress-plugin/siteforge-connector/`, download at `/downloads/siteforge-connector.zip`, built by `scripts/build-connector-zip.mjs`): `siteforge/v1/status` and `siteforge/v1/pages` (create/update a page with Elementor data, optional copy of images into the Media Library). Requires a logged-in user who can edit pages. `php -l` clean.
+- Publish bakes the project's kit colours/fonts into the page, so the site's own kit/theme isn't changed; drafts by default, "Publish live" optional; re-publishing updates the same page. Settings page shows setup steps, the plugin download and clear test results. "Download HTML" export.
+- Old broken path removed (`/wp/v2/pages/{id}/meta`).
+- Waiting on Betel: add the `.htaccess` lines (login header) and install the plugin on betsamisdemo.beteladdisu.com; then I run a real publish test (draft, then delete).
+
 ## Phase 5 prep — WordPress test site (1 Dec 2026)
 - Betel's site `betsamisdemo.beteladdisu.com` (LiteSpeed, Elementor + Elementor Pro + ElementsKit). Credential (user `SiteForge`, Application Password) saved as a network secret on the "SiteForge-AI" cloud environment via the secure form; never seen by Claude.
 - Note: Betel pasted the WP user's *login* password in chat; advised to change it. It is not used anywhere.

@@ -50,8 +50,13 @@ export async function GET(
       globalKitPageSettings: (project.kitSettings as Record<string, unknown> | null) ?? undefined,
     });
 
+    const download = new URL(request.url).searchParams.get('download');
+    const filename = `${project.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'website'}.html`;
     return new NextResponse(html, {
-      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        ...(download ? { 'Content-Disposition': `attachment; filename="${filename}"` } : {}),
+      },
     });
   } catch (error) {
     console.error('Error rendering preview:', error);

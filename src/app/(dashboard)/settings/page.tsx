@@ -36,6 +36,7 @@ export default function SettingsPage() {
   const [wordpressAppPassword, setWordpressAppPassword] = useState('');
   const [wpConnected, setWpConnected] = useState(false);
   const [testingWp, setTestingWp] = useState(false);
+  const [wpMessage, setWpMessage] = useState<{ ok: boolean; lines: string[] } | null>(null);
   const [savingWp, setSavingWp] = useState(false);
   
   // API Keys state
@@ -97,17 +98,32 @@ export default function SettingsPage() {
         body: JSON.stringify({ url: wordpressUrl, username: wordpressUsername, appPassword: wordpressAppPassword }),
       });
       
+      const data = await response.json().catch(() => ({}));
       if (response.ok) {
         setWpConnected(true);
         // Save the connection
-        await fetch('/api/settings/wordpress', {
+        const saved = await fetch('/api/settings/wordpress', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ url: wordpressUrl, username: wordpressUsername, appPassword: wordpressAppPassword }),
         });
+        const savedData = await saved.json().catch(() => ({}));
+        setWpMessage({
+          ok: saved.ok && !(data.warnings?.length),
+          lines: [
+            `Connected as ${data.user?.name || data.user?.username}.`,
+            data.connector ? `SiteForge Connector ${data.connector.version} is active${data.connector.elementorPro ? ' (Elementor Pro found)' : ''}.` : '',
+            ...(data.warnings ?? []),
+            saved.ok ? '' : `Could not save the connection: ${savedData.error || saved.status}`,
+          ].filter(Boolean),
+        });
+      } else {
+        setWpConnected(false);
+        setWpMessage({ ok: false, lines: [data.error || `Connection failed (${response.status})`] });
       }
     } catch (err) {
       console.error('WordPress test failed:', err);
+      setWpMessage({ ok: false, lines: ['Could not reach SiteForge. Check your internet connection and try again.'] });
     } finally {
       setTestingWp(false);
     }
@@ -221,6 +237,23 @@ export default function SettingsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              <div className="rounded-lg border bg-muted/40 p-4 text-sm" data-testid="wp-setup-steps">
+                <p className="font-medium">Set up (once)</p>
+                <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
+                  <li>
+                    <a className="text-primary underline" href="/downloads/siteforge-connector.zip" download>Download the SiteForge Connector plugin</a>{' '}
+                    and install it: WordPress → Plugins → Add New → Upload Plugin → Activate.
+                  </li>
+                  <li>Create a WordPress user for SiteForge with the <b>Editor</b> role.</li>
+                  <li>As that user: Users → Profile → Application Passwords → add one named &quot;SiteForge&quot;, copy it.</li>
+                  <li>Enter the site address, username and that Application Password below, then Test connection.</li>
+                </ol>
+              </div>
+              {wpMessage && (
+                <div role="status" className={cn('rounded-lg border p-3 text-sm', wpMessage.ok ? 'border-green-500 bg-green-50 text-green-800' : 'border-amber-500 bg-amber-50 text-amber-900')}>
+                  {wpMessage.lines.map((l, i) => <p key={i}>{l}</p>)}
+                </div>
+              )}
               {/* Connection Status */}
               <div className={cn(
                 'flex items-center gap-3 rounded-lg border p-4',

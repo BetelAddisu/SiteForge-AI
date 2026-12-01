@@ -1,38 +1,61 @@
+/**
+ * POST /api/projects/:id/publish  { status?: 'draft' | 'publish', importImages?: boolean }
+ * Publishes the project's page to the user's WordPress site through the
+ * SiteForge Connector plugin. The kit's colours/fonts are baked into the page
+ * so it looks right whatever kit/theme the site uses.
+ */
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { createServerSupabaseClient } from '@/lib/database/server-supabase';
-import { publishToWordPress, getWordPressConnection } from '@/lib/wordpress';
+import { requireUser } from '@/lib/auth/server';
+import { getWordPressConnection, recordDeployment, WordPressClient, WordPressError, EncryptionKeyMissingError } from '@/lib/wordpress';
+import { UnsafeUrlError } from '@/lib/security/safe-url';
+import { bakeGlobals } from '@/lib/generator/kit-style';
+import type { EditorNode } from '@/lib/editor/tree';
+
+export const maxDuration = 120;
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireUser();
+  if (auth instanceof NextResponse) return auth;
+  const { id } = await params;
+  const body = await request.json().catch(() => ({}));
+
+  const project = await prisma.project.findFirst({ where: { id, userId: auth.appUser.id } });
+  if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+  const elements = (project.elementorData as { elements?: EditorNode[] } | null)?.elements ?? [];
+  if (!elements.length) return NextResponse.json({ error: 'No page yet. Generate the website first.' }, { status: 400 });
+
   try {
-    const { id } = await params;
-    const supabase = await createServerSupabaseClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const connection = await getWordPressConnection(auth.appUser.id);
+    if (!connection) return NextResponse.json({ error: 'No WordPress site connected. Add it in Settings → WordPress first.' }, { status: 400 });
 
-    const appUser = await prisma.user.findUnique({ where: { supabaseId: user.id } });
-    if (!appUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    const client = new WordPressClient(connection);
+    const status = await client.connectorStatus();
+    if (!status) {
+      return NextResponse.json({ error: 'The SiteForge Connector plugin is not active on your WordPress site. Download it from Settings → WordPress and install it (Plugins → Add New → Upload).', code: 'connector_missing' }, { status: 409 });
+    }
+    if (!status.elementor) return NextResponse.json({ error: 'Elementor is not active on your WordPress site.' }, { status: 409 });
 
-    const project = await prisma.project.findFirst({ where: { id, userId: appUser.id } });
-    if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
-    if (!project.elementorData) return NextResponse.json({ error: 'No generated content yet. Generate the website first.' }, { status: 400 });
-
-    const connection = await getWordPressConnection(appUser.id);
-    if (!connection) return NextResponse.json({ error: 'No WordPress site connected. Add your WordPress details in Settings first.' }, { status: 400 });
-
-    const elementorData = project.elementorData as { elements?: unknown[] };
-    const slug = project.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-
-    const result = await publishToWordPress(appUser.id, id, [
-      { title: project.businessName, slug, elementorData: elementorData.elements ?? [], status: 'publish' },
-    ]);
-
-    if (!result.success) return NextResponse.json({ error: result.errors?.join('; ') || 'Publish failed' }, { status: 502 });
-
-    await prisma.project.update({ where: { id }, data: { status: 'PUBLISHED' } });
-    return NextResponse.json({ success: true, publishedPages: result.publishedPages });
+    const kitSettings = (project.kitSettings as Record<string, unknown> | null) ?? null;
+    const baked = kitSettings ? elements.map((n) => bakeGlobals(n, kitSettings)) : elements;
+    const previous = await prisma.deployment.findFirst({ where: { projectId: id }, orderBy: { createdAt: 'desc' } });
+    const wantPublish = body?.status === 'publish';
+    const result = await client.publishPage({
+      id: previous?.pageId ? Number(previous.pageId) || undefined : undefined,
+      title: project.businessName,
+      slug: project.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 60),
+      status: wantPublish ? 'publish' : 'draft',
+      elementorData: baked,
+      importImages: body?.importImages !== false,
+    });
+    await recordDeployment(id, result.id, result.link);
+    if (result.status === 'publish') await prisma.project.update({ where: { id }, data: { status: 'PUBLISHED' } });
+    return NextResponse.json({ success: true, page: result, connector: { version: status.version, elementorPro: Boolean(status.elementorPro) } });
   } catch (error) {
-    console.error('Error publishing to WordPress:', error);
-    return NextResponse.json({ error: 'Failed to publish to WordPress' }, { status: 500 });
+    if (error instanceof WordPressError) return NextResponse.json({ error: error.message, code: error.code }, { status: 502 });
+    if (error instanceof UnsafeUrlError) return NextResponse.json({ error: `That site address can't be used: ${error.message}` }, { status: 400 });
+    if (error instanceof EncryptionKeyMissingError) return NextResponse.json({ error: 'Server is missing its encryption key; ask the admin to set ENCRYPTION_KEY.' }, { status: 503 });
+    console.error('[publish] failed', error);
+    return NextResponse.json({ error: 'Publishing failed. Try again in a minute.' }, { status: 500 });
   }
 }
