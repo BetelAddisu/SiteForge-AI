@@ -8,6 +8,7 @@
  * mirroring Elementor's `print_widget_css()`.
  */
 
+import { parseShortcode, renderFormPreview } from '../../forms/siteforge-form';
 import type { ElementorNode } from './elements';
 import type { RenderContext } from './elements';
 import type { ResolvedStyles, GlobalTypography, KitContext } from './kit';
@@ -2019,6 +2020,8 @@ function renderSlides(settings: Record<string, unknown>, resolvedStyles: Resolve
 }
 
 function renderShortcode(settings: Record<string, unknown>): string {
+  const form = parseShortcode(settings.shortcode);
+  if (form) return `<div class="elementor-shortcode">${renderFormPreview(form)}</div>`;
   return `<div class="elementor-shortcode">${esc(settings.shortcode as string || '')}</div>`;
 }
 

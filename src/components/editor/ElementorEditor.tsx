@@ -18,6 +18,7 @@ import {
 } from '@/lib/editor/tree';
 import { historyReducer, initHistory, isDirty } from '@/lib/editor/history';
 import { getFieldsFor, nodeLabel } from '@/lib/editor/widget-fields';
+import { FORM_TYPES, buildShortcode, formLabel, formSection, parseShortcode, type FormOptions, type FormType } from '@/lib/forms/siteforge-form';
 import { Field, sanitizeRichText } from './fields';
 import { SectionLibrary } from './SectionLibrary';
 import { livePatchFor } from '@/lib/editor/live-patch';
@@ -316,6 +317,16 @@ export default function ElementorEditor({
           >
             <LayoutTemplate className="mr-1 h-4 w-4" /> Add section
           </Button>
+          <select
+            className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+            value=""
+            aria-label="Add a working form"
+            data-testid="add-form"
+            onChange={(e) => { const t = e.target.value as FormType; if (t) { setPreviewMode(false); doInsertSection(formSection(t) as EditorNode); } }}
+          >
+            <option value="">+ Add form…</option>
+            {FORM_TYPES.map((t) => <option key={t} value={t}>{formLabel(t)}</option>)}
+          </select>
           <Button variant={previewMode ? 'default' : 'outline'} size="sm" onClick={() => setPreviewMode((p) => !p)}>
             {previewMode ? <EyeOff className="mr-1 h-4 w-4" /> : <Eye className="mr-1 h-4 w-4" />}
             {previewMode ? 'Back to editing' : 'Preview'}
@@ -428,7 +439,8 @@ function PropertyPanel({
   const repeaterCount = useMemo(() => getFieldsFor(node).repeater?.items.length ?? 0, [node]);
    
   const { fields, repeater } = useMemo(() => getFieldsFor(node), [node.id, node.widgetType, repeaterCount]);
-  const content = fields.filter((f) => f.group === 'content');
+  const form = node.widgetType === 'shortcode' ? parseShortcode(node.settings?.shortcode) : null;
+  const content = fields.filter((f) => f.group === 'content' && !(form && f.path === 'shortcode'));
   const style = fields.filter((f) => f.group === 'style');
   const render = (f: (typeof fields)[number]) => (
     <Field
@@ -457,6 +469,7 @@ function PropertyPanel({
         </div>
       </div>
       <div className="flex-1 space-y-5 overflow-auto p-3">
+        {form && <FormFields key={node.id} form={form} onChange={(next) => onField('shortcode', buildShortcode(next))} />}
         {content.length > 0 && <section className="space-y-3"><h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Content</h4>{content.map(render)}</section>}
         {repeater && (
           <section className="space-y-3">
@@ -547,3 +560,35 @@ const LayerItem = React.memo(function LayerItem({
     </li>
   );
 });
+
+/** Settings of a working SiteForge form (stored in the Shortcode widget). */
+function FormFields({ form, onChange }: { form: FormOptions; onChange: (next: FormOptions) => void }) {
+  const [draft, setDraft] = useState(form);
+  const set = (patch: Partial<FormOptions>) => { const next = { ...draft, ...patch }; setDraft(next); onChange(next); };
+  const input = 'w-full rounded-md border border-input bg-background px-2 py-1 text-sm';
+  return (
+    <section className="space-y-3" data-testid="form-fields">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Form</h4>
+      <p className="text-xs text-slate-500">Works on your published WordPress page: messages are saved there and emailed to the business email. Here it is a preview.</p>
+      <label className="block text-sm">Kind of form
+        <select className={input} value={draft.type} onChange={(e) => set({ type: e.target.value as FormType })}>
+          {FORM_TYPES.map((t) => <option key={t} value={t}>{formLabel(t)}</option>)}
+        </select>
+      </label>
+      <label className="block text-sm">Title (optional)
+        <input className={input} value={draft.title ?? ''} onChange={(e) => set({ title: e.target.value })} />
+      </label>
+      <label className="block text-sm">Button text
+        <input className={input} value={draft.button ?? ''} placeholder="Default" onChange={(e) => set({ button: e.target.value })} />
+      </label>
+      <label className="block text-sm">Thank-you message
+        <input className={input} value={draft.success ?? ''} placeholder="Default" onChange={(e) => set({ success: e.target.value })} />
+      </label>
+      {draft.type === 'booking' && (
+        <label className="block text-sm">Services to choose from (one per line)
+          <textarea className={input} rows={3} value={(draft.services ?? []).join('\n')} onChange={(e) => set({ services: e.target.value.split('\n') })} />
+        </label>
+      )}
+    </section>
+  );
+}

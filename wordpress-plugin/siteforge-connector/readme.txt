@@ -2,10 +2,14 @@
 Requires at least: 5.6
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPLv2 or later
 
 Lets SiteForge AI publish Elementor pages to this site.
+
+== Changelog ==
+= 1.1.0 =
+* Working contact, booking-request and newsletter forms.
 
 == Installation ==
 1. In WordPress: Plugins → Add New → Upload Plugin → choose siteforge-connector.zip → Install → Activate.
@@ -13,7 +17,9 @@ Lets SiteForge AI publish Elementor pages to this site.
 3. In SiteForge: Settings → WordPress → enter your site address, that username and the Application Password → Test connection.
 
 == Notes ==
-* All endpoints require a logged-in user who can edit pages. Nothing is public.
+* All REST endpoints require a logged-in user who can edit pages.
+* Working forms (1.1): the [siteforge_form type="contact|booking|newsletter"] shortcode. Messages are saved under "SiteForge messages" in wp-admin and emailed to the address SiteForge set for the page (else the site admin email). This is the only public entry point: spam-protected (hidden field, minimum fill time, 5 per 10 minutes per visitor), and visitors can never choose the recipient.
+* If form emails don't arrive, install an SMTP plugin (e.g. WP Mail SMTP); messages are saved either way.
 * Pages are published with the design baked in, so your site's own theme/kit settings are not changed.
 * Optional: images used by the page can be copied into your Media Library on publish.
 * Some hosts strip the login header. If "Test connection" says you are not logged in, add these two lines at the top of .htaccess:

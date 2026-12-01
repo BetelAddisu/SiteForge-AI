@@ -31,6 +31,17 @@ export interface ConnectorStatus {
   user: string | null;
   canPublish: boolean;
   canUpload: boolean;
+  /** Connector 1.1+: working forms (contact, booking, newsletter). */
+  forms?: boolean;
+}
+
+export interface FormEntry {
+  id: number;
+  type: 'contact' | 'booking' | 'newsletter' | string;
+  date: string;
+  page: { id: number; title: string };
+  fields: Record<string, string>;
+  mailed: boolean;
 }
 
 export interface PublishResult {
@@ -107,8 +118,14 @@ export class WordPressClient {
     }
   }
 
-  async publishPage(page: { id?: number; title: string; slug?: string; status: 'draft' | 'publish'; elementorData: unknown[]; html?: string; importImages?: boolean }): Promise<PublishResult> {
+  async publishPage(page: { id?: number; title: string; slug?: string; status: 'draft' | 'publish'; elementorData: unknown[]; html?: string; importImages?: boolean; notifyEmail?: string }): Promise<PublishResult> {
     return this.request<PublishResult>('/siteforge/v1/pages', { method: 'POST', body: JSON.stringify(page) });
+  }
+
+  /** Form messages stored by the connector (newest first). */
+  async entries(perPage = 50): Promise<FormEntry[]> {
+    const data = await this.request<FormEntry[]>('/siteforge/v1/entries', {}, { per_page: String(perPage) });
+    return Array.isArray(data) ? data.map((e) => ({ ...e, fields: e.fields && typeof e.fields === 'object' ? e.fields : {} })) : [];
   }
 }
 

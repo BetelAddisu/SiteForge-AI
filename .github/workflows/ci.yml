@@ -30,6 +30,11 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: WordPress plugin checks (PHP syntax + form handler harness)
+        run: |
+          for f in wordpress-plugin/siteforge-connector/*.php; do php -l "$f"; done
+          php wordpress-plugin/tests/forms-harness.php
+
       - name: Phase 0 smoke test
         run: npm run test:phase0
 

@@ -11,6 +11,8 @@ import { getWordPressConnection, recordDeployment, WordPressClient, WordPressErr
 import { UnsafeUrlError } from '@/lib/security/safe-url';
 import { bakeGlobals } from '@/lib/generator/kit-style';
 import type { EditorNode } from '@/lib/editor/tree';
+import { convertForms, hasForms } from '@/lib/forms/siteforge-form';
+import { profileFromProject } from '@/lib/generator/v2';
 
 export const maxDuration = 120;
 
@@ -37,7 +39,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!status.elementor) return NextResponse.json({ error: 'Elementor is not active on your WordPress site.' }, { status: 409 });
 
     const kitSettings = (project.kitSettings as Record<string, unknown> | null) ?? null;
-    const baked = kitSettings ? elements.map((n) => bakeGlobals(n, kitSettings)) : elements;
+    const profile = profileFromProject(project);
+    // Kit forms that can't work on this site (Elementor Pro missing, demo Contact Form 7 ids…) become working SiteForge forms.
+    const forms = convertForms(elements, { hasElementorPro: Boolean(status.elementorPro), services: profile.services });
+    const pageElements = forms.elements as EditorNode[];
+    const withForms = hasForms(pageElements);
+    if (withForms && !status.forms) {
+      return NextResponse.json({ error: 'This page has a form. Update the SiteForge Connector plugin on your WordPress site (Settings → WordPress → download, then Plugins → Add New → Upload → Replace) so forms can send messages.', code: 'connector_outdated' }, { status: 409 });
+    }
+    const baked = kitSettings ? pageElements.map((n) => bakeGlobals(n, kitSettings)) : pageElements;
     // Only update a page we published earlier ON THIS SITE (the user may have switched sites).
     const siteHost = new URL(connection.siteUrl).host;
     const deployments = await prisma.deployment.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' }, take: 10 });
@@ -50,10 +60,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       status: wantPublish ? 'publish' : 'draft',
       elementorData: baked,
       importImages: body?.importImages !== false,
+      // Form messages from this page go to the business email (else WordPress's admin email).
+      notifyEmail: profile.contact?.email || '',
     });
     await recordDeployment(id, result.id, result.link);
     if (result.status === 'publish') await prisma.project.update({ where: { id }, data: { status: 'PUBLISHED' } });
-    return NextResponse.json({ success: true, page: result, connector: { version: status.version, elementorPro: Boolean(status.elementorPro) } });
+    return NextResponse.json({ success: true, page: result, connector: { version: status.version, elementorPro: Boolean(status.elementorPro) }, forms: { onPage: withForms, converted: forms.converted, notifyEmail: profile.contact?.email || null } });
   } catch (error) {
     if (error instanceof WordPressError) return NextResponse.json({ error: error.message, code: error.code }, { status: 502 });
     if (error instanceof UnsafeUrlError) return NextResponse.json({ error: `That site address can't be used: ${error.message}` }, { status: 400 });

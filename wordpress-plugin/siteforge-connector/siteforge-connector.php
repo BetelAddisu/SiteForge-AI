@@ -2,21 +2,24 @@
 /**
  * Plugin Name: SiteForge Connector
  * Description: Lets SiteForge AI publish Elementor pages to this site (and optionally copy their images into the Media Library).
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires at least: 5.6
  * Requires PHP: 7.4
  * Author: SiteForge AI
  * License: GPLv2 or later
  *
- * Security: every endpoint requires a logged-in user (SiteForge uses a WordPress
- * Application Password) with the capability to edit pages. Nothing is public.
+ * Security: every REST endpoint requires a logged-in user (SiteForge uses a WordPress
+ * Application Password) with the capability to edit pages. The only public entry
+ * point is the form submission handler in forms.php (spam-protected, fixed recipient).
  */
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SITEFORGE_CONNECTOR_VERSION', '1.0.0');
+define('SITEFORGE_CONNECTOR_VERSION', '1.1.0');
+
+require_once __DIR__ . '/forms.php';
 
 add_action('rest_api_init', function () {
     register_rest_route('siteforge/v1', '/status', [
@@ -45,12 +48,13 @@ function siteforge_connector_status() {
         'user'              => $user ? $user->user_login : null,
         'canPublish'        => current_user_can('publish_pages'),
         'canUpload'         => current_user_can('upload_files'),
+        'forms'             => true,
     ];
 }
 
 /**
  * POST /siteforge/v1/pages
- * { id?, title, slug?, status: draft|publish, elementorData: [...], html?, importImages?: bool }
+ * { id?, title, slug?, status: draft|publish, elementorData: [...], html?, importImages?: bool, notifyEmail? }
  */
 function siteforge_connector_save_page(WP_REST_Request $request) {
     if (!defined('ELEMENTOR_VERSION')) {
@@ -105,6 +109,15 @@ function siteforge_connector_save_page(WP_REST_Request $request) {
     $page_id = (int) $result;
 
     update_post_meta($page_id, '_siteforge_page', '1');
+    // Where this page's form messages are emailed (set by an editor, never by visitors).
+    if (isset($params['notifyEmail'])) {
+        $notify = sanitize_email($params['notifyEmail']);
+        if (is_email($notify)) {
+            update_post_meta($page_id, '_siteforge_notify', $notify);
+        } else {
+            delete_post_meta($page_id, '_siteforge_notify');
+        }
+    }
     update_post_meta($page_id, '_elementor_edit_mode', 'builder');
     update_post_meta($page_id, '_elementor_template_type', 'wp-page');
     update_post_meta($page_id, '_elementor_version', ELEMENTOR_VERSION);
