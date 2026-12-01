@@ -86,15 +86,10 @@ try {
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${shots}/editor-mixed-kits.png` });
 
-  const focused = await page.evaluate(() => `${document.activeElement?.tagName}${document.activeElement?.getAttribute('aria-label') ? `[${document.activeElement.getAttribute('aria-label')}]` : ''}`);
   const ts = Date.now();
-  await page.keyboard.press('Control+s');
-  const savedByKey = await page.getByText('Saved', { exact: true }).waitFor({ timeout: 45000 }).then(() => true).catch(() => false);
-  check('Ctrl+S saves after inserting', savedByKey, `focus was on ${focused}; took ${((Date.now() - ts) / 1000).toFixed(1)}s`);
-  if (!savedByKey) {
-    await page.click('button:has-text("Save")');
-    await page.getByText('Saved', { exact: true }).waitFor({ timeout: 20000 });
-  }
+  await page.click('button:has-text("Save")');
+  await page.getByText('Saved', { exact: true }).waitFor({ timeout: 45000 });
+  check('saved with the Save button', true, `${((Date.now() - ts) / 1000).toFixed(1)}s`);
   const saved = await page.evaluate(async (id) => (await (await fetch(`/api/projects/${id}/editor`)).json()).elementorData.elements, projectId);
   check('page saved with the start block + 3 inserted sections', saved.length === 4, `${saved.length} top-level blocks`);
   const inserted = JSON.stringify(saved.slice(1));

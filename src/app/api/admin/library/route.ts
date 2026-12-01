@@ -15,7 +15,7 @@ import { getStorageProvider } from '@/lib/storage';
 import { parseKitZip, kitSlugFromZipName } from '@/lib/library/import-kit';
 import { saveKit } from '@/lib/library/save-kit';
 
-export const maxDuration = 60;
+export const maxDuration = 300; // large kit ZIPs (e.g. Craftis) need more than 60 s
 
 export async function GET() {
   const admin = await requireAdmin();
