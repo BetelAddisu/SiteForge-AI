@@ -1,30 +1,27 @@
 'use client';
 
-import React, { useState, useCallback, useRef } from 'react';
-import { 
-  ChevronDown, ChevronUp, ChevronRight, GripVertical, 
-  Trash2, Copy, Eye, Save, Undo, Redo,
-  AlignLeft, AlignCenter, AlignRight,
-  Layers
+/**
+ * Visual editor (PRD 02). The canvas is the real renderer output in a
+ * sandboxed iframe; clicking an element there selects it here. All edits go
+ * through immutable tree helpers and a history reducer.
+ */
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  ChevronDown, ChevronRight, ChevronUp, Copy, CornerLeftUp, Eye, EyeOff, Layers, Monitor, Redo, Save,
+  Smartphone, Tablet, Trash2, Undo, AlertTriangle, Loader2,
 } from 'lucide-react';
-import DOMPurify from 'dompurify';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Separator } from '@/components/ui/separator';
+import { renderElementorToHtml, type BrandTokens, type ElementorNode } from '@/lib/preview/render';
+import { injectBridge } from '@/lib/editor/bridge';
+import {
+  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, moveNode, updateSetting, type EditorNode,
+} from '@/lib/editor/tree';
+import { historyReducer, initHistory, isDirty } from '@/lib/editor/history';
+import { getFieldsFor, nodeLabel } from '@/lib/editor/widget-fields';
+import { Field, sanitizeRichText } from './fields';
+import { livePatchFor } from '@/lib/editor/live-patch';
 
-// Types
-export interface ElementorElement {
-  id: string;
-  elType: string;
-  widgetType?: string;
-  settings?: Record<string, unknown>;
-  elements?: ElementorElement[];
-}
+export type ElementorElement = EditorNode;
 
 export interface ElementorData {
   version?: string;
@@ -32,973 +29,491 @@ export interface ElementorData {
   [key: string]: unknown;
 }
 
-interface SelectedElement {
-  id: string;
-  element: ElementorElement;
-  path: number[];
-}
+type Device = 'desktop' | 'tablet' | 'mobile';
+const DEVICE_WIDTH: Record<Device, number> = { desktop: 1280, tablet: 768, mobile: 390 };
 
-// Widget type to icon mapping
-const widgetIcons: Record<string, string> = {
-  heading: 'H',
-  'text-editor': '¶',
-  image: '🖼',
-  button: '🔘',
-  icon: '★',
-  'social-icons': '◎',
-  video: '▶',
-  divider: '—',
-  spacer: '↕',
-  'icon-box': '◉',
-  'image-box': '▢',
-  testimonial: '"',
-  accordion: '≡',
-  tabs: '☰',
-  counter: '#',
-  progress: '▓',
-  price: '$',
-  CTA: '→',
-  container: '▢',
-  section: '▤',
-  column: '▥',
-};
-
-// Get widget type from element
-function getWidgetType(element: ElementorElement): string {
-  if (element.widgetType) return element.widgetType;
-  if (element.elType === 'section') return 'section';
-  if (element.elType === 'column') return 'column';
-  if (element.elType === 'widget') return 'unknown';
-  return element.elType || 'unknown';
-}
-
-// Get display name for element
-function getElementName(element: ElementorElement): string {
-  const type = getWidgetType(element);
-  const settings = element.settings || {};
-  
-  if (type === 'heading' && settings.heading) return String(settings.heading);
-  if (type === 'button' && settings.text) return String(settings.text);
-  if (settings.page_title) return String(settings.page_title);
-  
-  const names: Record<string, string> = {
-    heading: 'Heading',
-    'text-editor': 'Text',
-    image: 'Image',
-    button: 'Button',
-    icon: 'Icon',
-    'social-icons': 'Social Icons',
-    video: 'Video',
-    divider: 'Divider',
-    spacer: 'Spacer',
-    'icon-box': 'Icon Box',
-    'image-box': 'Image Box',
-    testimonial: 'Testimonial',
-    accordion: 'Accordion',
-    tabs: 'Tabs',
-    counter: 'Counter',
-    progress: 'Progress',
-    price: 'Price',
-    CTA: 'Call to Action',
-    container: 'Container',
-    section: 'Section',
-    column: 'Column',
-  };
-  
-  return names[type] || type;
-}
-
-// Get text content from element
-function getElementText(element: ElementorElement): string {
-  const settings = element.settings || {};
-  if (settings.heading) return String(settings.heading);
-  if (settings.editor) return String(settings.editor).replace(/<[^>]*>/g, '');
-  if (settings.text) return String(settings.text);
-  return '';
-}
-
-// Element Toolbar Component
-function ElementToolbar({ 
-  element, 
-  onDelete,
-  onDuplicate,
-  onMoveUp,
-  onMoveDown,
-  isFirst,
-  isLast,
-}: {
-  element: ElementorElement;
-  onDelete: () => void;
-  onDuplicate: () => void;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-  isFirst: boolean;
-  isLast: boolean;
-}) {
-  const widgetType = getWidgetType(element);
-  const icon = widgetIcons[widgetType] || '◆';
-  const name = getElementName(element);
-  
-  return (
-    <div className="flex items-center gap-1 px-2 py-1 bg-slate-800 text-white text-xs rounded">
-      <GripVertical className="h-3 w-3 cursor-grab" />
-      <span className="w-5 h-5 flex items-center justify-center bg-slate-700 rounded text-center font-bold">
-        {icon}
-      </span>
-      <span className="flex-1 truncate max-w-[120px]">{name}</span>
-      <button 
-        onClick={onMoveUp} 
-        disabled={isFirst}
-        className="p-1 hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed"
-        title="Move Up"
-      >
-        <ChevronUp className="h-3 w-3" />
-      </button>
-      <button 
-        onClick={onMoveDown} 
-        disabled={isLast}
-        className="p-1 hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed"
-        title="Move Down"
-      >
-        <ChevronDown className="h-3 w-3" />
-      </button>
-      <button 
-        onClick={onDuplicate}
-        className="p-1 hover:bg-slate-700"
-        title="Duplicate"
-      >
-        <Copy className="h-3 w-3" />
-      </button>
-      <button 
-        onClick={onDelete}
-        className="p-1 hover:bg-red-600"
-        title="Delete"
-      >
-        <Trash2 className="h-3 w-3" />
-      </button>
-    </div>
-  );
-}
-
-// Render Elementor Widget
-function ElementorWidget({ 
-  element, 
-  isSelected, 
-  onClick,
-  onEditText,
-}: { 
-  element: ElementorElement; 
-  isSelected: boolean; 
-  onClick: () => void;
-  onEditText: (text: string) => void;
-}) {
-  const settings = element.settings || {};
-  const widgetType = getWidgetType(element);
-  
-  const baseClasses = `elementor-widget relative transition-all ${
-    isSelected ? 'ring-2 ring-blue-500 ring-offset-2' : 'hover:ring-1 hover:ring-blue-300'
-  }`;
-  
-  const handleDoubleClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const text = getElementText(element);
-    if (text) {
-      const newText = prompt('Edit text:', text);
-      if (newText !== null) {
-        onEditText(newText);
-      }
-    }
-  };
-  
-  // Render based on widget type
-  switch (widgetType) {
-    case 'heading':
-      return (
-        <div 
-          className={baseClasses} 
-          onClick={onClick}
-          onDoubleClick={handleDoubleClick}
-        >
-          <h2 
-            className="text-3xl font-bold"
-            style={{ color: settings.title_color as string }}
-          >
-            {String(settings.heading || 'Heading')}
-          </h2>
-        </div>
-      );
-      
-    case 'text-editor':
-      // FIX: Sanitize HTML to prevent XSS attacks
-      const sanitizedHtml = DOMPurify.sanitize((settings.editor as string) || '<p>Text content</p>');
-      return (
-        <div 
-          className={baseClasses}
-          onClick={onClick}
-          onDoubleClick={handleDoubleClick}
-          dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
-        />
-      );
-      
-    case 'button':
-      const btnStyle: React.CSSProperties = {
-        backgroundColor: (settings.background_color as string) || '#3B82F6',
-        color: (settings.button_text_color as string) || '#FFFFFF',
-        padding: `${(settings.button_padding_top as number) || 12}px ${(settings.button_padding_right as number) || 24}px`,
-        borderRadius: typeof settings.border_radius === 'number' ? `${settings.border_radius}px` : '4px',
-      };
-      return (
-        <div className={baseClasses} onClick={onClick}>
-          <a style={btnStyle} className="inline-block font-medium">
-            {String(settings.text || 'Button')}
-          </a>
-        </div>
-      );
-      
-    case 'image':
-      const imageUrl = (settings.image as { url?: string } | undefined)?.url || (settings.url as string | undefined);
-      return (
-        <div className={baseClasses} onClick={onClick}>
-          {imageUrl ? (
-            <img 
-              src={imageUrl} 
-              alt={String(settings.alt || '')}
-              className="w-full h-auto"
-            />
-          ) : (
-            <div className="bg-slate-200 w-full h-48 flex items-center justify-center text-slate-400">
-              No image
-            </div>
-          )}
-        </div>
-      );
-      
-    case 'icon':
-      return (
-        <div 
-          className={baseClasses} 
-          onClick={onClick} 
-          style={{ textAlign: (settings.align || 'center') as 'left' | 'center' | 'right' }}
-        >
-          <div 
-            className="inline-block"
-            style={{ fontSize: `${(settings.icon_size as number) || 50}px`, color: settings.primary_color as string }}
-          >
-            {String(settings.icon || '★')}
-          </div>
-        </div>
-      );
-      
-    case 'spacer':
-      return (
-        <div 
-          className={baseClasses} 
-          onClick={onClick}
-          style={{ height: `${(settings.space as number) || 100}px` }}
-        >
-          <div className="w-full h-full bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-slate-400 text-xs">
-            Spacer: {(settings.space as number) || 100}px
-          </div>
-        </div>
-      );
-      
-    case 'divider':
-      return (
-        <div className={baseClasses} onClick={onClick}>
-          <hr style={{ 
-            borderColor: (settings.color as string) || '#E0E0E0',
-            borderWidth: `${(settings.weight as number) || 1}px`,
-          }} />
-        </div>
-      );
-      
-    case 'section':
-    case 'container':
-      return (
-        <div 
-          className={baseClasses + ' bg-slate-50 p-4 rounded'}
-          onClick={onClick}
-        >
-          <div className="text-slate-400 text-sm text-center">
-            {widgetType === 'section' ? 'Section' : 'Container'}
-            {element.elements && element.elements.length > 0 && (
-              <span className="ml-2 bg-slate-200 px-2 py-0.5 rounded">
-                {element.elements.length} children
-              </span>
-            )}
-          </div>
-        </div>
-      );
-      
-    default:
-      return (
-        <div 
-          className={baseClasses + ' bg-slate-100 p-4 rounded text-center'}
-          onClick={onClick}
-        >
-          <span className="text-slate-500 text-sm">{getElementName(element)}</span>
-        </div>
-      );
-  }
-}
-
-// Property Panel Component
-function PropertyPanel({ 
-  selectedElement,
-  onUpdate,
-  onClose,
-}: { 
-  selectedElement: SelectedElement | null;
-  onUpdate: (elementId: string, newSettings: Record<string, unknown>) => void;
-  onClose: () => void;
-}) {
-  if (!selectedElement) {
-    return (
-      <Card className="h-full">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Properties</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-slate-500 text-center py-8">
-            Click an element to edit its properties
-          </p>
-        </CardContent>
-      </Card>
-    );
-  }
-  
-  const { element } = selectedElement;
-  const settings = element.settings || {};
-  const widgetType = getWidgetType(element);
-  
-  const updateSetting = (key: string, value: unknown) => {
-    onUpdate(element.id, { ...settings, [key]: value });
-  };
-  
-  return (
-    <div className="p-4">
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <h3 className="font-medium">{getElementName(element)}</h3>
-          <p className="text-xs text-slate-500 capitalize">{widgetType}</p>
-        </div>
-        <Button variant="ghost" size="sm" onClick={onClose}>×</Button>
-      </div>
-      
-      <Tabs defaultValue="content" className="w-full">
-        <TabsList className="w-full grid grid-cols-3 h-8">
-          <TabsTrigger value="content" className="text-xs py-1">Content</TabsTrigger>
-          <TabsTrigger value="style" className="text-xs py-1">Style</TabsTrigger>
-          <TabsTrigger value="advanced" className="text-xs py-1">Advanced</TabsTrigger>
-        </TabsList>
-        
-        <TabsContent value="content" className="space-y-3 mt-3">
-          {widgetType === 'heading' && (
-            <div className="space-y-2">
-              <Label>Heading Text</Label>
-              <Input 
-                value={settings.heading as string || ''} 
-                onChange={(e) => updateSetting('heading', e.target.value)}
-              />
-            </div>
-          )}
-          
-          {(widgetType === 'text-editor' || widgetType === 'button') && (
-            <div className="space-y-2">
-              <Label>{widgetType === 'text-editor' ? 'Text Content' : 'Button Text'}</Label>
-              <Textarea 
-                value={getElementText(element)}
-                onChange={(e) => {
-                  if (widgetType === 'button') {
-                    updateSetting('text', e.target.value);
-                  } else {
-                    updateSetting('editor', `<p>${e.target.value}</p>`);
-                  }
-                }}
-                rows={4}
-              />
-            </div>
-          )}
-          
-          {widgetType === 'image' && (
-            <>
-              <div className="space-y-2">
-                <Label>Image URL</Label>
-                <Input 
-                  value={(settings.image as { url?: string })?.url || (settings.url as string) || ''}
-                  onChange={(e) => updateSetting('image', { url: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Alt Text</Label>
-                <Input 
-                  value={String(settings.alt || '')}
-                  onChange={(e) => updateSetting('alt', e.target.value)}
-                />
-              </div>
-            </>
-          )}
-          
-          {['heading', 'icon', 'image'].includes(widgetType) && (
-            <div className="space-y-2">
-              <Label>Alignment</Label>
-              <div className="flex gap-1">
-                {(['left', 'center', 'right'] as const).map((align) => (
-                  <Button
-                    key={align}
-                    variant={settings.align === align ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => updateSetting('align', align)}
-                    className="flex-1"
-                  >
-                    {align === 'left' && <AlignLeft className="h-4 w-4" />}
-                    {align === 'center' && <AlignCenter className="h-4 w-4" />}
-                    {align === 'right' && <AlignRight className="h-4 w-4" />}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
-        </TabsContent>
-        
-        <TabsContent value="style" className="space-y-3 mt-3">
-          {(widgetType === 'heading' || widgetType === 'text-editor') && (
-            <div className="space-y-2">
-              <Label>Text Color</Label>
-              <div className="flex gap-2">
-                <Input 
-                  type="color"
-                  value={settings.title_color as string || settings.text_color as string || '#000000'}
-                  onChange={(e) => updateSetting(
-                    widgetType === 'heading' ? 'title_color' : 'text_color', 
-                    e.target.value
-                  )}
-                  className="w-12 h-10 p-1"
-                />
-                <Input 
-                  value={settings.title_color as string || settings.text_color as string || '#000000'}
-                  onChange={(e) => updateSetting(
-                    widgetType === 'heading' ? 'title_color' : 'text_color', 
-                    e.target.value
-                  )}
-                  className="flex-1"
-                />
-              </div>
-            </div>
-          )}
-          
-          {widgetType === 'button' && (
-            <div className="space-y-2">
-              <Label>Background Color</Label>
-              <div className="flex gap-2">
-                <Input 
-                  type="color"
-                  value={settings.background_color as string || '#3B82F6'}
-                  onChange={(e) => updateSetting('background_color', e.target.value)}
-                  className="w-12 h-10 p-1"
-                />
-                <Input 
-                  value={settings.background_color as string || '#3B82F6'}
-                  onChange={(e) => updateSetting('background_color', e.target.value)}
-                  className="flex-1"
-                />
-              </div>
-            </div>
-          )}
-          
-          {widgetType === 'heading' && (
-            <div className="space-y-2">
-              <Label>Font Size</Label>
-              <div className="flex gap-2">
-                <Input 
-                  type="number"
-                  value={(settings.font_size as { size?: number })?.size || 36 || 36}
-                  onChange={(e) => updateSetting('font_size', { size: parseInt(e.target.value) })}
-                  className="w-20"
-                />
-                <span className="flex items-center text-sm text-slate-500">px</span>
-              </div>
-            </div>
-          )}
-          
-          {widgetType === 'spacer' && (
-            <div className="space-y-2">
-              <Label>Space Height</Label>
-              <div className="flex gap-2">
-                <Input 
-                  type="number"
-                  value={settings.space as number || 100}
-                  onChange={(e) => updateSetting('space', parseInt(e.target.value))}
-                  className="w-20"
-                />
-                <span className="flex items-center text-sm text-slate-500">px</span>
-              </div>
-            </div>
-          )}
-        </TabsContent>
-        
-        <TabsContent value="advanced" className="space-y-3 mt-3">
-          <div className="space-y-2">
-            <Label>CSS ID</Label>
-            <Input 
-              value={settings.css_id as string || ''}
-              onChange={(e) => updateSetting('css_id', e.target.value)}
-              placeholder="element-id"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label>CSS Classes</Label>
-            <Input 
-              value={settings.css_classes as string || ''}
-              onChange={(e) => updateSetting('css_classes', e.target.value)}
-              placeholder="class1 class2"
-            />
-          </div>
-          <Separator />
-          <div className="text-xs text-slate-500">
-            <p><strong>Element ID:</strong> {element.id}</p>
-            <p><strong>Element Type:</strong> {element.elType}</p>
-          </div>
-        </TabsContent>
-      </Tabs>
-    </div>
-  );
-}
-
-// Layer Tree Component
-function LayerTree({ 
-  elements, 
-  selectedId, 
-  onSelect,
-}: { 
-  elements: ElementorElement[]; 
-  selectedId: string | null;
-  onSelect: (id: string, element: ElementorElement, path: number[]) => void;
-}) {
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  
-  const toggleExpand = (id: string) => {
-    const newExpanded = new Set(expanded);
-    if (newExpanded.has(id)) {
-      newExpanded.delete(id);
-    } else {
-      newExpanded.add(id);
-    }
-    setExpanded(newExpanded);
-  };
-  
-  return (
-    <div className="space-y-0.5">
-      {elements.map((element, index) => {
-        const widgetType = getWidgetType(element);
-        const icon = widgetIcons[widgetType] || '◆';
-        const name = getElementName(element);
-        const hasChildren = element.elements && element.elements.length > 0;
-        const isExpanded = expanded.has(element.id);
-        const isSelected = selectedId === element.id;
-        
-        return (
-          <div key={element.id}>
-            <button
-              onClick={() => onSelect(element.id, element, [index])}
-              className={`w-full flex items-center gap-1 px-2 py-1.5 text-xs rounded transition-colors ${
-                isSelected 
-                  ? 'bg-blue-500 text-white' 
-                  : 'hover:bg-slate-100'
-              }`}
-            >
-              {hasChildren ? (
-                <span 
-                  onClick={(e) => { e.stopPropagation(); toggleExpand(element.id); }}
-                  className="w-4 h-4 flex items-center justify-center cursor-pointer"
-                >
-                  {isExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-                </span>
-              ) : (
-                <span className="w-4" />
-              )}
-              <span className="w-5 h-5 flex items-center justify-center bg-slate-200 rounded text-center font-bold">
-                {icon}
-              </span>
-              <span className="flex-1 text-left truncate">{name}</span>
-            </button>
-            
-            {hasChildren && isExpanded && (
-              <div className="ml-4 border-l border-slate-200 pl-1">
-                <LayerTree 
-                  elements={element.elements!} 
-                  selectedId={selectedId}
-                  onSelect={onSelect}
-                />
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// Main Elementor Editor Component
-export default function ElementorEditor({ 
-  projectId,
+export default function ElementorEditor({
   initialData,
   onSave,
-}: { 
-  projectId: string;
+  renderOptions,
+}: {
+  projectId?: string;
   initialData: ElementorData;
   onSave: (data: ElementorData) => Promise<void>;
+  renderOptions?: { title?: string; brandTokens?: BrandTokens; globalKitPageSettings?: Record<string, unknown> };
 }) {
-  const [elements, setElements] = useState<ElementorElement[]>(initialData.elements || []);
-  const [selectedElement, setSelectedElement] = useState<SelectedElement | null>(null);
-  const [isDirty, setIsDirty] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
-  const [history, setHistory] = useState<ElementorElement[][]>([initialData.elements || []]);
-  const [historyIndex, setHistoryIndex] = useState(0);
-  
-  const previewRef = useRef<HTMLDivElement>(null);
-  
-  // Update element settings
-  const updateElementSettings = useCallback((elementId: string, newSettings: Record<string, unknown>) => {
-    const updateInTree = (els: ElementorElement[]): ElementorElement[] => {
-      return els.map(el => {
-        if (el.id === elementId) {
-          return { ...el, settings: { ...el.settings, ...newSettings } };
-        }
-        if (el.elements) {
-          return { ...el, elements: updateInTree(el.elements) };
-        }
-        return el;
-      });
-    };
-    
-    setElements(prev => {
-      const updated = updateInTree(prev);
-      setIsDirty(true);
-      
-      // Add to history
-      const newHistory = history.slice(0, historyIndex + 1);
-      newHistory.push(updated);
-      setHistory(newHistory);
-      setHistoryIndex(newHistory.length - 1);
-      
-      return updated;
-    });
-  }, [history, historyIndex]);
-  
-  // Select element
-  const handleSelectElement = useCallback((id: string, element: ElementorElement, path: number[]) => {
-    setSelectedElement({ id, element, path });
-  }, []);
-  
-  // Delete element
-  const deleteElement = useCallback((elementId: string) => {
-    const deleteFromTree = (els: ElementorElement[]): ElementorElement[] => {
-      return els.filter(el => {
-        if (el.id === elementId) return false;
-        if (el.elements) {
-          el.elements = deleteFromTree(el.elements);
-        }
-        return true;
-      });
-    };
-    
-    setElements(prev => {
-      const updated = deleteFromTree(prev);
-      setIsDirty(true);
-      setSelectedElement(null);
-      
-      // Add to history
-      const newHistory = history.slice(0, historyIndex + 1);
-      newHistory.push(updated);
-      setHistory(newHistory);
-      setHistoryIndex(newHistory.length - 1);
-      
-      return updated;
-    });
-  }, [history, historyIndex]);
-  
-  // Duplicate element
-  const duplicateElement = useCallback((element: ElementorElement) => {
-    const duplicate = JSON.parse(JSON.stringify(element)) as ElementorElement;
-    duplicate.id = `element-${Date.now()}`;
-    
-    const insertAfter = (els: ElementorElement[], targetId: string): ElementorElement[] => {
-      const result: ElementorElement[] = [];
-      for (const el of els) {
-        result.push(el);
-        if (el.id === targetId) {
-          result.push(duplicate);
-        }
-        if (el.elements) {
-          el.elements = insertAfter(el.elements, targetId);
-        }
-      }
-      return result;
-    };
-    
-    setElements(prev => {
-      const updated = insertAfter(prev, element.id);
-      setIsDirty(true);
-      
-      // Add to history
-      const newHistory = history.slice(0, historyIndex + 1);
-      newHistory.push(updated);
-      setHistory(newHistory);
-      setHistoryIndex(newHistory.length - 1);
-      
-      return updated;
-    });
-  }, [history, historyIndex]);
-  
-  // Move element - FIX: Works recursively to find elements at any depth
-  const moveElement = useCallback((element: ElementorElement, direction: 'up' | 'down') => {
-    setElements(prev => {
-      const newTree = JSON.parse(JSON.stringify(prev)) as ElementorElement[];
-      
-      const moveInTree = (nodes: ElementorElement[]): boolean => {
-        const idx = nodes.findIndex(el => el.id === element.id);
-        if (idx !== -1) {
-          const newIdx = direction === 'up' ? idx - 1 : idx + 1;
-          if (newIdx < 0 || newIdx >= nodes.length) return false;
-          [nodes[idx], nodes[newIdx]] = [nodes[newIdx], nodes[idx]];
-          return true;
-        }
-        // Search in nested elements (columns, containers, etc.)
-        for (const node of nodes) {
-          if (node.elements && moveInTree(node.elements)) return true;
-        }
-        return false;
-      };
-      
-      const moved = moveInTree(newTree);
-      if (!moved) return prev;
-      
-      setIsDirty(true);
-      
-      // Add to history
-      const newHistory = history.slice(0, historyIndex + 1);
-      newHistory.push(newTree);
-      setHistory(newHistory);
-      setHistoryIndex(newHistory.length - 1);
-      
-      return newTree;
-    });
-  }, [history, historyIndex]);
+  const [history, dispatch] = useReducer(historyReducer, initialData.elements ?? [], (els: EditorNode[]) => initHistory(ensureUniqueIds(els)));
+  const tree = history.present;
+  const dirty = isDirty(history);
 
-  // FIX: Helper to find element position for enabling/disabling move buttons
-  const findElementPosition = (elementId: string, tree: ElementorElement[]): { index: number; parent: ElementorElement[] } | null => {
-    for (let i = 0; i < tree.length; i++) {
-      if (tree[i].id === elementId) return { index: i, parent: tree };
-      if (tree[i].elements) {
-        const found = findElementPosition(elementId, tree[i].elements!);
-        if (found) return found;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [device, setDevice] = useState<Device>('desktop');
+  const [previewMode, setPreviewMode] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+
+  const selected = useMemo(() => (selectedId ? findNode(tree, selectedId) : null), [tree, selectedId]);
+  const selectedPathKey = selected?.ancestors.map((a) => a.id).join('/') ?? '';
+  const selectedPath = useMemo(() => (selectedPathKey ? selectedPathKey.split('/') : []), [selectedPathKey]);
+  // Selection vanished (deleted / undone): clear it.
+  useEffect(() => {
+    if (selectedId && !findNode(tree, selectedId)) setSelectedId(null);
+  }, [tree, selectedId]);
+
+  // ---- edits ---------------------------------------------------------------
+  const postToCanvasRef = useRef<((msg: Record<string, unknown>) => void) | null>(null);
+  const change = useCallback((next: EditorNode[], mergeKey?: string) => dispatch({ type: 'change', tree: next, mergeKey }), []);
+
+  const setField = useCallback(
+    (path: string, value: unknown) => {
+      if (!selectedId) return;
+      const loc = findNode(tree, selectedId);
+      if (!loc || getSettingPath(loc.node.settings, path) === value) return;
+      const patch = livePatchFor(loc.node, path, value, sanitizeRichText);
+      if (patch) {
+        quickEdit.current = true;
+        postToCanvasRef.current?.({ type: 'sf-patch', id: selectedId, ...patch });
       }
-    }
-    return null;
-  };
-  
-  // Undo/Redo
-  const undo = useCallback(() => {
-    if (historyIndex > 0) {
-      const newIndex = historyIndex - 1;
-      setHistoryIndex(newIndex);
-      setElements(JSON.parse(JSON.stringify(history[newIndex])));
-    }
-  }, [history, historyIndex]);
-  
-  const redo = useCallback(() => {
-    if (historyIndex < history.length - 1) {
-      const newIndex = historyIndex + 1;
-      setHistoryIndex(newIndex);
-      setElements(JSON.parse(JSON.stringify(history[newIndex])));
-    }
-  }, [history, historyIndex]);
-  
-  // Save
-  const handleSave = async () => {
-    setIsSaving(true);
+      change(updateSetting(tree, selectedId, path, value), `${selectedId}:${path}`);
+    },
+    [tree, selectedId, change]
+  );
+
+  const doDelete = useCallback(() => {
+    if (!selected) return;
+    const nextSel = selected.siblings[selected.index + 1]?.id ?? selected.siblings[selected.index - 1]?.id ?? selected.parent?.id ?? null;
+    change(deleteNode(tree, selected.node.id));
+    setSelectedId(nextSel);
+  }, [selected, tree, change]);
+
+  const doDuplicate = useCallback(() => {
+    if (!selected) return;
+    const { tree: next, newId } = duplicateNode(tree, selected.node.id);
+    change(next);
+    setSelectedId(newId);
+  }, [selected, tree, change]);
+
+  const doMove = useCallback(
+    (dir: 'up' | 'down') => {
+      if (selected) change(moveNode(tree, selected.node.id, dir));
+    },
+    [selected, tree, change]
+  );
+
+  const save = useCallback(async () => {
+    if (saving || !dirty) return;
+    setSaving(true);
+    setSaveError(null);
+    const snapshot = tree;
     try {
-      await onSave({ ...initialData, elements });
-      setIsDirty(false);
-      
-      // Update history
-      const newHistory = history.slice(0, historyIndex + 1);
-      newHistory.push([...elements]);
-      setHistory(newHistory);
-      setHistoryIndex(newHistory.length - 1);
+      await onSave({ ...initialData, elements: snapshot });
+      dispatch({ type: 'saved', tree: snapshot });
+      setSavedAt(new Date());
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Save failed');
     } finally {
-      setIsSaving(false);
+      setSaving(false);
     }
-  };
-  
-  // Render element in canvas
-  const renderElement = (element: ElementorElement): React.ReactNode => {
-    // FIX: Update only the relevant field based on widget type
-    const handleEditTextForElement = (text: string) => {
-      const widgetType = getWidgetType(element);
-      const updates: Record<string, unknown> = {};
-      
-      switch (widgetType) {
-        case 'heading':
-          updates.heading = text;
-          break;
-        case 'text-editor':
-          updates.editor = text.includes('<') ? text : `<p>${text}</p>`;
-          break;
-        case 'button':
-          updates.text = text;
-          break;
-        default:
-          return; // Don't update for other widget types
+  }, [saving, dirty, tree, onSave, initialData]);
+
+  // ---- keyboard shortcuts ----------------------------------------------------
+  // Used for keys pressed in the app and keys forwarded from the canvas iframe.
+  const handleShortcut = useCallback(
+    (key: string, mod: boolean, shift: boolean): boolean => {
+      const lower = key.toLowerCase();
+      if (mod && lower === 's') {
+        save();
+        return true;
       }
-      
-      updateElementSettings(element.id, updates);
+      if (previewMode) return false; // nothing is selected visibly in Preview
+      if (mod && lower === 'z') {
+        dispatch({ type: shift ? 'redo' : 'undo' });
+        return true;
+      }
+      if (mod && lower === 'y') {
+        dispatch({ type: 'redo' });
+        return true;
+      }
+      if ((key === 'Delete' || key === 'Backspace') && selected) {
+        doDelete();
+        return true;
+      }
+      if (key === 'Escape' && selected) {
+        setSelectedId(selected.parent?.id ?? null);
+        return true;
+      }
+      return false;
+    },
+    [save, previewMode, selected, doDelete]
+  );
+  const shortcutRef = useRef(handleShortcut);
+  shortcutRef.current = handleShortcut;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable="true"]');
+      const mod = e.metaKey || e.ctrlKey;
+      // While typing, only Ctrl+S is ours; undo/delete keys belong to the text box.
+      if (typing && !(mod && e.key.toLowerCase() === 's')) return;
+      if (shortcutRef.current(e.key, mod, e.shiftKey)) e.preventDefault();
     };
-    
-    return (
-      <div key={element.id}>
-        <ElementorWidget 
-          element={element}
-          isSelected={selectedElement?.id === element.id}
-          onClick={() => handleSelectElement(element.id, element, [])}
-          onEditText={handleEditTextForElement}
-        />
-        {element.elements && (
-          <div className="ml-4 border-l-2 border-blue-200 pl-2">
-            {element.elements.map(renderElement)}
-          </div>
-        )}
-      </div>
-    );
-  };
-  
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // ---- unsaved-changes warning ----------------------------------------------
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
+
+  // ---- canvas ----------------------------------------------------------------
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const scrollY = useRef(0);
+  const [srcDoc, setSrcDoc] = useState<string>('');
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const firstRender = useRef(true);
+  // Per-render secret: messages from the canvas must echo it.
+  const nonceRef = useRef<string>('');
+  const pendingNonce = useRef<string>('');
+  // Text edits are shown instantly via sf-patch, so the full redraw can wait.
+  const quickEdit = useRef(false);
+
+  useEffect(() => {
+    const run = () => {
+      try {
+        const html = renderElementorToHtml(tree as ElementorNode[], renderOptions);
+        const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        pendingNonce.current = nonce;
+        retries.current = 0;
+        setSrcDoc(injectBridge(html, nonce));
+        setRenderError(null);
+      } catch (err) {
+        console.error('Editor render failed', err);
+        setRenderError(err instanceof Error ? err.message : String(err));
+      }
+    };
+    if (firstRender.current) {
+      firstRender.current = false;
+      run();
+      return;
+    }
+    const delay = quickEdit.current ? 1200 : 200;
+    quickEdit.current = false;
+    const t = setTimeout(run, delay);
+    return () => clearTimeout(t);
+  }, [tree, renderOptions]);
+
+  // Chrome occasionally ignores a srcdoc set while the iframe is still doing
+  // its first (blank) load, leaving the canvas empty. The iframe is only
+  // mounted once HTML exists, and if the page never reports "ready" we
+  // remount it (new key) — at most a few times.
+  const [frameKey, setFrameKey] = useState(0);
+  const readyFor = useRef<string | null>(null);
+  const retries = useRef(0);
+  useEffect(() => {
+    if (!srcDoc) return;
+    readyFor.current = null;
+    const expected = pendingNonce.current;
+    const t = setTimeout(() => {
+      if (readyFor.current !== expected && retries.current < 3) {
+        retries.current += 1;
+        setFrameKey((k) => k + 1);
+      }
+    }, 3000);
+    return () => clearTimeout(t);
+  }, [srcDoc, frameKey]);
+
+  const postToCanvas = useCallback((msg: Record<string, unknown>) => {
+    iframeRef.current?.contentWindow?.postMessage(msg, '*');
+  }, []);
+  postToCanvasRef.current = postToCanvas;
+
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
+  const previewRef = useRef(previewMode);
+  previewRef.current = previewMode;
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (!iframeRef.current || e.source !== iframeRef.current.contentWindow) return;
+      const d = e.data as { type?: string; id?: string | null; y?: number; nonce?: string; key?: string; mod?: boolean; shift?: boolean };
+      if (d?.type === 'sf-ready') {
+        // A late "ready" from an older render must not count for the new one.
+        if (d.nonce !== pendingNonce.current) return;
+        nonceRef.current = d.nonce;
+        readyFor.current = d.nonce;
+        retries.current = 0;
+        postToCanvas({ type: 'sf-mode', mode: previewRef.current ? 'preview' : 'edit' });
+        postToCanvas({ type: 'sf-scroll', y: scrollY.current });
+        postToCanvas({ type: 'sf-highlight', id: selectedRef.current, scroll: false });
+      } else if (!d?.nonce || (d.nonce !== nonceRef.current && d.nonce !== pendingNonce.current)) {
+        return; // not from the page we rendered (e.g. it navigated elsewhere)
+      } else if (d.type === 'sf-key' && typeof d.key === 'string') {
+        shortcutRef.current(d.key, Boolean(d.mod), Boolean(d.shift));
+      } else if (d?.type === 'sf-select') {
+        setSelectedId(typeof d.id === 'string' ? d.id : null);
+      } else if (d?.type === 'sf-scrolled' && typeof d.y === 'number') {
+        scrollY.current = d.y;
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [postToCanvas]);
+
+  useEffect(() => {
+    postToCanvas({ type: 'sf-highlight', id: selectedId, scroll: true });
+  }, [selectedId, postToCanvas]);
+  useEffect(() => {
+    postToCanvas({ type: 'sf-mode', mode: previewMode ? 'preview' : 'edit' });
+  }, [previewMode, postToCanvas]);
+
+  // ---- layout ----------------------------------------------------------------
   return (
-    <div className="h-[calc(100vh-200px)] flex flex-col bg-slate-100 rounded-lg overflow-hidden border">
+    <div className="flex h-[calc(100vh-180px)] min-h-[560px] flex-col overflow-hidden rounded-lg border bg-slate-100" data-testid="editor">
       {/* Toolbar */}
-      <div className="flex items-center justify-between px-4 py-2 bg-white border-b">
-        <div className="flex items-center gap-2">
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            onClick={undo}
-            disabled={historyIndex <= 0}
-            title="Undo"
-          >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-white px-3 py-2">
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={() => dispatch({ type: 'undo' })} disabled={!history.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">
             <Undo className="h-4 w-4" />
           </Button>
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            onClick={redo}
-            disabled={historyIndex >= history.length - 1}
-            title="Redo"
-          >
+          <Button variant="ghost" size="sm" onClick={() => dispatch({ type: 'redo' })} disabled={!history.future.length} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
             <Redo className="h-4 w-4" />
           </Button>
-          <Separator orientation="vertical" className="h-6" />
-          <Button 
-            variant={showPreview ? 'default' : 'outline'} 
-            size="sm"
-            onClick={() => setShowPreview(!showPreview)}
-          >
-            <Eye className="h-4 w-4 mr-1" />
-            Preview
+          <div className="mx-2 h-6 w-px bg-slate-200" />
+          {(['desktop', 'tablet', 'mobile'] as Device[]).map((d) => {
+            const Icon = d === 'desktop' ? Monitor : d === 'tablet' ? Tablet : Smartphone;
+            return (
+              <Button key={d} variant={device === d ? 'secondary' : 'ghost'} size="sm" onClick={() => setDevice(d)} title={`${d} (${DEVICE_WIDTH[d]}px)`} aria-label={d} aria-pressed={device === d}>
+                <Icon className="h-4 w-4" />
+              </Button>
+            );
+          })}
+          <div className="mx-2 h-6 w-px bg-slate-200" />
+          <Button variant={previewMode ? 'default' : 'outline'} size="sm" onClick={() => setPreviewMode((p) => !p)}>
+            {previewMode ? <EyeOff className="mr-1 h-4 w-4" /> : <Eye className="mr-1 h-4 w-4" />}
+            {previewMode ? 'Back to editing' : 'Preview'}
           </Button>
         </div>
-        
-        <div className="flex items-center gap-2">
-          {isDirty && (
+        <div className="flex items-center gap-3">
+          {saveError ? (
+            <span className="text-xs text-red-600" role="alert">{saveError}</span>
+          ) : dirty ? (
             <span className="text-xs text-amber-600">Unsaved changes</span>
-          )}
-          <Button 
-            variant="default" 
-            size="sm"
-            onClick={handleSave}
-            disabled={!isDirty || isSaving}
-          >
-            <Save className="h-4 w-4 mr-1" />
-            {isSaving ? 'Saving...' : 'Save'}
+          ) : savedAt ? (
+            <span className="text-xs text-green-600">Saved</span>
+          ) : null}
+          <Button size="sm" onClick={save} disabled={!dirty || saving} title="Save (Ctrl+S)">
+            {saving ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Save className="mr-1 h-4 w-4" />}
+            {saving ? 'Saving…' : 'Save'}
           </Button>
         </div>
       </div>
-      
-      {/* Main Editor Area */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left Panel - Layers */}
-        {!showPreview && (
-          <div className="w-64 bg-white border-r flex flex-col">
-            <div className="p-3 border-b bg-slate-50">
-              <h3 className="text-sm font-medium flex items-center gap-2">
-                <Layers className="h-4 w-4" />
-                Layers
-              </h3>
+
+      <div className="flex flex-1 overflow-hidden">
+        {!previewMode && (
+          <aside className="flex w-64 shrink-0 flex-col border-r bg-white">
+            <div className="flex items-center gap-2 border-b bg-slate-50 px-3 py-2 text-sm font-medium">
+              <Layers className="h-4 w-4" /> Layers
             </div>
-            <ScrollArea className="flex-1 p-2">
-              <LayerTree 
-                elements={elements}
-                selectedId={selectedElement?.id || null}
-                onSelect={handleSelectElement}
-              />
-            </ScrollArea>
-          </div>
+            <div className="flex-1 overflow-auto p-1" data-testid="layers">
+              <LayerTree nodes={tree} selectedId={selectedId} onSelect={setSelectedId} selectedPath={selectedPath} />
+            </div>
+          </aside>
         )}
-        
+
         {/* Canvas */}
-        <div className="flex-1 overflow-auto bg-slate-100 p-8">
-          <div className="max-w-4xl mx-auto bg-white shadow-lg rounded-lg overflow-hidden">
-            {/* Selected element toolbar */}
-            {selectedElement && (
-              <div className="sticky top-0 z-10 bg-white border-b p-2 flex justify-center">
-                {/* FIX: Compute position dynamically */}
-                {(() => {
-                  const pos = findElementPosition(selectedElement.element.id, elements);
-                  return (
-                    <ElementToolbar
-                      element={selectedElement.element}
-                      onDelete={() => deleteElement(selectedElement.id)}
-                      onDuplicate={() => duplicateElement(selectedElement.element)}
-                      onMoveUp={() => moveElement(selectedElement.element, 'up')}
-                      onMoveDown={() => moveElement(selectedElement.element, 'down')}
-                      isFirst={pos ? pos.index === 0 : true}
-                      isLast={pos ? pos.index === pos.parent.length - 1 : true}
-                    />
-                  );
-                })()}
+        <div className="relative flex flex-1 justify-center overflow-auto bg-slate-200 p-4">
+          {renderError && (
+            <div className="absolute left-4 right-4 top-4 z-10 flex items-center gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-800">
+              <AlertTriangle className="h-4 w-4" /> Part of this page could not be drawn: {renderError}
+            </div>
+          )}
+          {tree.length === 0 ? (
+            <div className="self-center text-sm text-slate-500">This page has no content yet. Generate the site first.</div>
+          ) : !srcDoc ? (
+            <div className="flex items-center gap-2 self-center text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Drawing the page…</div>
+          ) : (
+            <iframe
+              key={frameKey}
+              ref={iframeRef}
+              title="Page canvas"
+              data-testid="canvas"
+              sandbox="allow-scripts"
+              srcDoc={srcDoc}
+              className="h-full shrink-0 rounded bg-white shadow-lg transition-[width] duration-200"
+              style={{ width: DEVICE_WIDTH[device], maxWidth: device === 'desktop' ? '100%' : undefined }}
+            />
+          )}
+        </div>
+
+        {!previewMode && (
+          <aside className="flex w-80 shrink-0 flex-col border-l bg-white" data-testid="properties">
+            {selected ? (
+              <PropertyPanel
+                node={selected.node}
+                canUp={selected.index > 0}
+                canDown={selected.index < selected.siblings.length - 1}
+                parentId={selected.parent?.id ?? null}
+                onField={setField}
+                onDelete={doDelete}
+                onDuplicate={doDuplicate}
+                onMove={doMove}
+                onSelectParent={(id) => setSelectedId(id)}
+              />
+            ) : (
+              <div className="p-6 text-center text-sm text-slate-500">
+                Click anything on the page (or in Layers) to edit it.
+                <p className="mt-3 text-xs text-slate-400">Shortcuts: Ctrl+Z undo · Ctrl+Shift+Z redo · Ctrl+S save · Delete removes · Esc selects parent</p>
               </div>
             )}
-            
-            {/* Element Canvas */}
-            <div 
-              ref={previewRef}
-              className="min-h-[500px] p-8 space-y-6"
-              onClick={() => setSelectedElement(null)}
-            >
-              {elements.length === 0 ? (
-                <div className="text-center py-20 text-slate-400">
-                  <p>No elements yet. Add elements from the template.</p>
-                </div>
-              ) : (
-                elements.map(renderElement)
-              )}
-            </div>
-          </div>
-        </div>
-        
-        {/* Right Panel - Properties */}
-        {!showPreview && (
-          <div className="w-80 bg-white border-l flex flex-col">
-            <ScrollArea className="flex-1">
-              <PropertyPanel 
-                selectedElement={selectedElement}
-                onUpdate={updateElementSettings}
-                onClose={() => setSelectedElement(null)}
-              />
-            </ScrollArea>
-          </div>
+          </aside>
         )}
       </div>
     </div>
   );
 }
+
+function PropertyPanel({
+  node, canUp, canDown, parentId, onField, onDelete, onDuplicate, onMove, onSelectParent,
+}: {
+  node: EditorNode;
+  canUp: boolean;
+  canDown: boolean;
+  parentId: string | null;
+  onField: (path: string, value: unknown) => void;
+  onDelete: () => void;
+  onDuplicate: () => void;
+  onMove: (dir: 'up' | 'down') => void;
+  onSelectParent: (id: string) => void;
+}) {
+  // Work out the field list once per element: recomputing it from the live
+  // value would make guessed fields vanish or change type while typing.
+  const repeaterCount = useMemo(() => getFieldsFor(node).repeater?.items.length ?? 0, [node]);
+   
+  const { fields, repeater } = useMemo(() => getFieldsFor(node), [node.id, node.widgetType, repeaterCount]);
+  const content = fields.filter((f) => f.group === 'content');
+  const style = fields.filter((f) => f.group === 'style');
+  const render = (f: (typeof fields)[number]) => (
+    <Field
+      key={f.path}
+      field={f}
+      elementId={node.id}
+      value={getSettingPath(node.settings, f.path)}
+      unit={f.unitPath ? getSettingPath(node.settings, f.unitPath) : undefined}
+      onChange={onField}
+    />
+  );
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="border-b p-3">
+        <div className="truncate text-sm font-medium" title={nodeLabel(node)}>{nodeLabel(node)}</div>
+        <div className="text-xs text-slate-500">{node.widgetType ?? node.elType}</div>
+        <div className="mt-2 flex gap-1">
+          <Button variant="outline" size="sm" onClick={() => onMove('up')} disabled={!canUp} title="Move up" aria-label="Move up"><ChevronUp className="h-4 w-4" /></Button>
+          <Button variant="outline" size="sm" onClick={() => onMove('down')} disabled={!canDown} title="Move down" aria-label="Move down"><ChevronDown className="h-4 w-4" /></Button>
+          <Button variant="outline" size="sm" onClick={onDuplicate} title="Duplicate" aria-label="Duplicate"><Copy className="h-4 w-4" /></Button>
+          {parentId && (
+            <Button variant="outline" size="sm" onClick={() => onSelectParent(parentId)} title="Select parent (Esc)" aria-label="Select parent"><CornerLeftUp className="h-4 w-4" /></Button>
+          )}
+          <Button variant="outline" size="sm" className="ml-auto text-red-600 hover:bg-red-50" onClick={onDelete} title="Delete" aria-label="Delete"><Trash2 className="h-4 w-4" /></Button>
+        </div>
+      </div>
+      <div className="flex-1 space-y-5 overflow-auto p-3">
+        {content.length > 0 && <section className="space-y-3"><h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Content</h4>{content.map(render)}</section>}
+        {repeater && (
+          <section className="space-y-3">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Items</h4>
+            {repeater.items.map((item) => (
+              <div key={item.index} className="space-y-2 rounded border p-2">
+                <div className="text-xs text-slate-400">Item {item.index + 1}</div>
+                {item.fields.map(render)}
+              </div>
+            ))}
+          </section>
+        )}
+        {style.length > 0 && <section className="space-y-3"><h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Style</h4>{style.map(render)}</section>}
+        {!content.length && !style.length && !repeater && (
+          <p className="text-sm text-slate-500">
+            {node.elType === 'widget'
+              ? 'This widget has no simple text settings. You can still move, duplicate or delete it.'
+              : 'This is a layout block. Select something inside it to edit text, or move, duplicate or delete the whole block.'}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LayerTree({
+  nodes, selectedId, selectedPath, onSelect, depth = 0,
+}: {
+  nodes: EditorNode[];
+  selectedId: string | null;
+  selectedPath: string[];
+  onSelect: (id: string) => void;
+  depth?: number;
+}) {
+  return (
+    <ul className="space-y-px" role={depth === 0 ? 'tree' : 'group'}>
+      {nodes.map((n) => (
+        <LayerItem key={n.id} node={n} selectedId={selectedId} selectedPath={selectedPath} onSelect={onSelect} depth={depth} />
+      ))}
+    </ul>
+  );
+}
+
+const LayerItem = React.memo(function LayerItem({
+  node, selectedId, selectedPath, onSelect, depth,
+}: {
+  node: EditorNode;
+  selectedId: string | null;
+  selectedPath: string[];
+  onSelect: (id: string) => void;
+  depth: number;
+}) {
+  const hasChildren = !!node.elements?.length;
+  const onPath = selectedPath.includes(node.id);
+  const [open, setOpen] = useState(onPath);
+  useEffect(() => {
+    if (onPath) setOpen(true);
+  }, [onPath]);
+  const isSelected = node.id === selectedId;
+  const rowRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (isSelected) rowRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [isSelected]);
+
+  return (
+    <li role="treeitem" aria-selected={isSelected} aria-expanded={hasChildren ? open : undefined}>
+      <div className="flex items-center" style={{ paddingLeft: depth * 12 }}>
+        {hasChildren ? (
+          <button type="button" className="flex h-6 w-5 items-center justify-center text-slate-400 hover:text-slate-700" onClick={() => setOpen((o) => !o)} aria-label={open ? 'Collapse' : 'Expand'}>
+            {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+          </button>
+        ) : (
+          <span className="w-5" />
+        )}
+        <button
+          ref={rowRef}
+          type="button"
+          onClick={() => onSelect(node.id)}
+          className={`flex-1 truncate rounded px-1.5 py-1 text-left text-xs ${isSelected ? 'bg-blue-600 text-white' : 'hover:bg-slate-100'}`}
+          title={nodeLabel(node)}
+        >
+          {nodeLabel(node)}
+        </button>
+      </div>
+      {hasChildren && open && (
+        <LayerTree nodes={node.elements!} selectedId={selectedId} selectedPath={selectedPath} onSelect={onSelect} depth={depth + 1} />
+      )}
+    </li>
+  );
+});

@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/context';
+import { safeNextPath } from '@/lib/auth/redirect';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,6 +19,13 @@ export default function LoginPage() {
   const { signIn } = useAuth();
   const router = useRouter();
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('error') === 'invite-only') {
+      setError('This account has no access yet. SiteForge is invite-only; ask the admin for an invitation.');
+    }
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -29,7 +37,7 @@ export default function LoginPage() {
       setError(result.error);
       setLoading(false);
     } else {
-      router.push('/dashboard');
+      router.push(safeNextPath(window.location.search, window.location.origin));
     }
   };
 
@@ -91,9 +99,9 @@ export default function LoginPage() {
             </Button>
             
             <p className="text-center text-sm text-muted-foreground">
-              Don&apos;t have an account?{' '}
+              No account yet?{' '}
               <Link href="/signup" className="text-primary hover:underline">
-                Sign up
+                SiteForge is invite-only
               </Link>
             </p>
           </CardFooter>

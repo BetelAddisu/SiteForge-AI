@@ -138,12 +138,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateProfile = async (data: { name?: string; email?: string }) => {
     if (!user?.id) return { error: 'Not authenticated' };
+    if (data.email !== undefined && data.email !== user.email) {
+      // Email changes need Supabase's verification flow; the profile API only stores the name.
+      return { error: 'Changing your email is not supported here yet.' };
+    }
     
     try {
       const response = await fetch(`/api/users/${user.supabaseId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ name: data.name }),
       });
       
       if (!response.ok) {

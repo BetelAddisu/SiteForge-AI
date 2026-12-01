@@ -18,6 +18,7 @@
  */
 
 import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/auth/server';
 import * as fs from 'fs';
 import * as path from 'path';
 import { renderElementorToHtml, type ElementorNode, type BrandTokens } from '@/lib/preview/render';
@@ -192,6 +193,9 @@ function convertToElementorNode(node: TemplateNode): ElementorNode {
 }
 
 export async function GET(request: Request) {
+  const auth = await requireUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const useMockContent = searchParams.get('mock') !== 'false';

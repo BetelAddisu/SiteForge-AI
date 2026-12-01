@@ -1,0 +1,121 @@
+# SiteForge AI — Progress
+
+Tags: **Verified** = checked in code, database, Vercel or a real browser run. **To verify** = not confirmed yet. **Stated** = Betel said so.
+
+## Goals (Stated, 1 Dec 2026)
+- Users: Betel first, then other website editors.
+- Mix sections from different template kits into one working site.
+- Paste a real website URL and copy its whole layout (new feature, see ROADMAP Phase 6).
+- A working visual editor.
+- Admin login. Hosting stays on Vercel; Vercel branch previews are fine, better preview ideas welcome.
+- Supabase has no real data yet.
+- Approved: the phase plan in docs/ROADMAP.md and the feature ideas. Ask before building.
+
+## Phase 0 — Understand (1 Dec 2026, no app code changed)
+
+### State of the repo (Verified)
+- main @ 8cee43f (8 Aug 2026): `tsc` clean, lint clean, 193/193 unit tests pass. No test touches the editor.
+- **Unmerged branch `elementor-renderer-rebuild`** (5 commits, 10–11 Aug 2026, newer than main): splits the renderer into `src/lib/preview/engine/*` (+6,600 lines), adds pipeline tests. `tsc` clean, 233/233 tests pass. Deployed as a Vercel preview, never merged. Decision needed (see Open questions).
+- Other remote branches (`feat/wordpress-first-rebuild`, `trae/agent-d3H7q1`, `vercel/*`, `feat/visual-qa-batch-tool`) are from before a history rewrite (no common ancestor with main) or already superseded. Candidates for clean-up — ask before deleting.
+- Supabase "SiteForge-AI": all 12 tables exist, columns match `prisma/schema.prisma`, RLS enabled on every table with 0 policies (anon key is locked out; Prisma bypasses RLS). **All tables are empty**, including templates. `supabase_migration.sql` in the repo is stale (missing columns) — not what the live DB uses.
+- Vercel `site-forge-ai`: production = main @ 8cee43f. vercel.app domains are behind Vercel login. Production `/api/templates` serves the kit library straight from R2 (~100+ kits) because the DB is empty, as one ~3 MB response.
+
+### Editor — reproduced in a real browser (Verified)
+Method: temporary page rendering `ElementorEditor` with real kit JSON, driven by Playwright (page removed afterwards). Screenshots: `docs/phase0/`.
+1. **Crash on load:** pages with a Spacer widget crash the whole editor ("Objects are not valid as a React child", `ElementorEditor.tsx:300`, `space` is `{unit,size}`). Hits 7 of 46 local template pages, incl. Digicy home and Sara's Wine home. → `docs/phase0/editor-crash-digicy-home.png`
+2. **Canvas click never selects:** the click bubbles to the canvas background, which clears the selection (`:976`). Only the Layers panel selects.
+3. **Headings read the wrong field:** Elementor stores heading text in `title`; editor uses `heading`. Every heading (252 in local kits) shows "Heading"; edits go to an unused field.
+4. **Typing is broken:** panel holds a stale copy of the element. Typing "ABC" in the heading box left the box empty and the heading's text = "C". → `docs/phase0/editor-before-creato-home.png`
+5. Canvas is not WYSIWYG: 807 containers drawn as grey "Container – N children" boxes; most widgets are grey placeholders. The real renderer already emits `data-id` per element → plan: use it in an iframe as the canvas.
+6. Undo/redo: delete/duplicate mutate history snapshots; each edit records history twice.
+7. Duplicate keeps children's ids → editing one copy edits both.
+8. Text editing strips HTML (bold/links/lists lost). "Preview" only hides panels. No unsaved-changes warning.
+
+### Other bugs found (Verified by reading code unless marked)
+Security (vercel.app is behind Vercel login today, so not exposed publicly yet — must be fixed before others use it):
+- No `middleware.ts`. No auth on: `/api/integrations/wordpress/test` (also SSRF), `/api/users`, `/api/users/[id]`, `/api/debug/*`, `/api/admin/*`, `/api/templates/import`, `/api/templates`, `/api/templates/[id]` (signed ZIP URLs), GET `/api/generate` (progress). No admin role in schema.
+- `ENCRYPTION_KEY` falls back to a hard-coded key (`src/lib/wordpress/index.ts:253`); AES-CBC without authentication.
+Generation / publish (from code review; To verify by a real run):
+- Brand applied only to an in-memory copy, never saved; `brandTokens` never stored → previews/editor/publish unbranded. Kit `__globals__` override plain brand values anyway.
+- `apply-content` reads `about.paragraphs`; pipeline writes `about.description` (Verified) → about text never applied.
+- Resume re-runs every step, in a different order. Failed generation returns HTTP 200 → UI shows success. A timed-out run leaves the project stuck in GENERATING (409 forever).
+- Import stores a whole page as one TemplateSection; pipeline wraps it in a new `section` → invalid nesting, and section classification sees one node per page.
+- WordPress publish writes to `/wp/v2/pages/{id}/meta` (not core WP) → fails after creating an orphan draft (To verify against a real WP).
+- Render/preview/publish never pass the kit's global settings → kit colours/fonts lost outside the template preview.
+- Smaller: no storage pagination, huge project list payloads, weak industry matching, screenshot route substring match, unescaped AI text in HTML, CI has no build/lint step.
+
+### Multi-kit composition today (Verified)
+Only whole pages from different kits get stacked, by accident. No section-level library, no picker. Kits share colour ids (`primary`, …) with different values → mixing kits gives wrong colours. Plan in ROADMAP Phase 4.
+
+## Phase 1 — Foundation & security (1 Dec 2026, branch claude/fervent-curie-l0c32n)
+Done (Verified: tsc, lint, 281/281 tests, production build, anonymous HTTP probe of a running build):
+- Merged `elementor-renderer-rebuild` (no conflicts; 233 tests passed after merge).
+- `src/middleware.ts`: every page and API route needs a signed-in user with access; pages redirect to `/login?next=…`, APIs return 401/403. Public: `/`, `/login`, `/signup`, `/set-password`.
+- Access rule (`src/lib/auth/access.ts`): admin (ADMIN_EMAILS) or allow-listed (ALLOWED_EMAILS) or invited (Supabase `invited_at`). Self-registered accounts are refused.
+- `requireUser` / `requireAdmin` (`src/lib/auth/server.ts`). Admin-only: `/api/admin/*`, `/api/debug/*`, `/api/templates/import`, new `/api/admin/invite`.
+- `/api/users*`: identity from the session only; users can read/update only themselves (name only).
+- `GET /api/generate?projectId=` only for the project owner.
+- `safeFetch` (`src/lib/security/safe-url.ts`): blocks private/reserved IPs, internal hostnames, odd ports, credentials in URLs, and unsafe redirects. Used for the WordPress test, the WordPress client, and when saving a site URL. Will be reused by the URL importer (Phase 6).
+- WordPress passwords: AES-256-GCM, ENCRYPTION_KEY required (no fallback).
+- Invite flow: Admin page "Invite someone" card → Supabase invite email → `/set-password`. `/signup` now explains invite-only.
+- CI: added lint + production build. Removed stale `supabase_migration.sql`.
+- Probe result: 14 API routes → 401 anonymously; `/dashboard`, `/admin`, `/templates`, editor → redirect to login. Screenshots: `docs/phase1/`.
+
+Fresh review (separate agent, diff only) — 8 findings, all fixed with regression tests (303 tests total):
+1. SSRF: IPv4 hidden in IPv6 forms (`[::ffff:a9fe:a9fe]`, NAT64, 6to4, Teredo, site-local) passed → full IPv6 expansion + checks.
+2. Invite links would fail (PKCE browser client ignores `#access_token`) → `/set-password` accepts token_hash (recommended), code, and hash links.
+3. Allow-listed/admin emails didn't need confirmation (address squatting) → access requires `email_confirmed_at`.
+4. Lockout risk if ADMIN_EMAILS empty → server logs a warning; documented go-live step.
+5. `safeFetch` forwarded the WordPress password to other sites on redirect and replayed POSTs → strips credentials cross-site, POST→GET on 301/302/303.
+6. Login `?next=` open redirect (`/\evil.com`) → same-origin URL check (`src/lib/auth/redirect.ts`).
+7. API paths ending in `.png`/`.js` were excluded by the matcher → `/api/:path*` always matched, and every remaining no-auth route now calls `requireUser` too.
+8. Re-invited email hit the unique-email constraint; email edits silently dropped; refreshed cookies lost on redirects → all fixed.
+Re-probe of a fresh production build: all 10 probed API paths 401 (incl. `/api/templates/x.png`), login keeps `?next=` with query.
+
+Before this can go live (Betel, in Vercel → Project site-forge-ai → Settings → Environment Variables):
+- `ADMIN_EMAILS` = Betel's login email (otherwise nobody can get in after deploy).
+- `ENCRYPTION_KEY`: already set in Vercel (Verified, names only).
+- Supabase → Authentication → URL Configuration: add `<site URL>/set-password` to Redirect URLs.
+- Supabase → Authentication → Sign In / Providers: turn off "Allow new users to sign up" (the app refuses them anyway; this stops junk accounts).
+- Supabase → Authentication → Emails → "Invite user" template: link to `{{ .SiteURL }}/set-password?token_hash={{ .TokenHash }}&type=invite` (the default link also works now, this one is more robust).
+
+Logged-in tests (Verified, 1 Dec 2026):
+- Cloud environment "SiteForge-AI" (personal, approved by Betel): allows only the Supabase project host and this branch's stable preview alias `site-forge-ai-git-claude-fe-4f7542-beteladdisu09-5700s-projects.vercel.app`, plus package registries. Setup script `npm ci` (unproven until a fresh session starts on it).
+- Test account `e2e-tester@siteforge.test` created directly in Supabase Auth (confirmed, not admin). Password generated locally and never printed; only its bcrypt hash was sent. Kept in the session scratchpad only — a new session resets it the same way.
+- Vercel env `ALLOWED_EMAILS=e2e-tester@siteforge.test`, Preview target, branch `claude/fervent-curie-l0c32n` only (production unaffected; safe to delete).
+- `scripts/e2e/preview-smoke.mjs` against the real preview: 11/11 checks passed (anonymous refused, redirect keeps target, login works, non-admin blocked from debug/admin/invite, can't read other users, WordPress test refuses internal address). Screenshot: `docs/phase1/preview-logged-in-projects.png`. ~15 requests per run (free-tier friendly).
+- Polish for later: Admin link is shown to non-admins (the page itself refuses them).
+
+Follow-up noted: `src/lib/business-miner/index.ts` uses plain `fetch` on user URLs (not called by any route today) — switch to `safeFetch` when it gets used.
+
+## Phase 2 — Working editor (1 Dec 2026, branch claude/fervent-curie-l0c32n) — PRD: docs/prd/02-editor.md
+Done (Verified):
+- Canvas = real renderer (same as Preview) in a sandboxed iframe; click any element to select it, hover shows an outline and label; Layers panel follows the selection.
+- Correct Elementor fields per widget (heading `title`, button text+link, image url+alt, icon/image box, counter, spacer, icon-list / accordion / tabs items, JKit / ElementsKit text), plus guessed text fields for other widgets. Rich text keeps formatting.
+- Undo/redo (typing = one step), duplicate (fresh ids for the whole copy), delete, move up/down, select parent; shortcuts Ctrl+Z / Ctrl+Shift+Z / Ctrl+S / Delete / Esc, also after clicking in the canvas; phone/tablet/desktop widths; Preview mode; unsaved-changes warning; save errors shown.
+- Instant text updates while typing, full redraw shortly after.
+Tests:
+- Unit: 20 editor tests (323 total), incl. every heading in the local kits.
+- Browser, local production build, temporary harness: 41/41 kit pages load without errors (before: 7 crashed, none were usable); full sequence (click → real text in panel → type → canvas updates → undo → redo → duplicate → no duplicate ids → delete → save → clean; focus/blur rich text changes nothing; Delete/Ctrl+Z after canvas click; Backspace in Preview does nothing) passes on 37/37 pages with headings, twice in a row. Script: `scripts/e2e/editor-all-kits.cjs`.
+- Logged-in on the Vercel preview with real Supabase (`scripts/e2e/preview-editor.mjs`): create project → open editor → click heading on canvas → type → Ctrl+S → reload → edit persisted in the canvas and the database; 8/8; test project deleted afterwards.
+- Screenshots: `docs/phase2/` (compare with `docs/phase0/`).
+Fresh review: 11 findings, all fixed (rich text silently stripping kit content on blur, guessed fields vanishing while typing, Backspace deleting in Preview, shortcuts dead after canvas click, full redraw per keystroke, duplicate ids, watchdog stale-ready, positioning CSS in rich text, selector escaping, messages from a navigated iframe, minor history cap).
+Also fixed: the canvas could stay blank when the browser ignored its first content (now mounted only once HTML exists, with a remount watchdog).
+Known / later:
+- Renderer accuracy: some kit pages overlap text (e.g. Creato contact "Our Office" over "Send Message"), so the covered element can only be selected via Layers. Renderer fidelity item for Phase 3.
+- Kit global colours/fonts are not stored per project yet, so the canvas uses the same fallback as Preview (Phase 3).
+- Not yet: adding new widgets/sections (Phase 4 section library), drag-and-drop, version history, inline editing on the canvas.
+- Admin link visible to non-admins (page refuses them).
+
+## Decisions log
+- 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
+- 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.
+
+- 1 Dec 2026 (Stated, Betel's answers):
+  - Build on `elementor-renderer-rebuild` (merge it into the working branch first).
+  - URL copy = layout + style only; text and images replaced with AI or the user's own content.
+  - Accounts: invite-only while testing; Betel is admin; admins listed by email in an environment setting.
+  - OK to create one clearly named test account in Supabase for automated browser tests (password kept as a secret, never in code or chat).
+
+## Open questions for Betel
+None right now.

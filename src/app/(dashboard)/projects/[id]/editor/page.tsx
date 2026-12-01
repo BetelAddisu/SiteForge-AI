@@ -6,9 +6,11 @@ import Link from 'next/link';
 import { ArrowLeft, Loader2, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import ElementorEditor, { ElementorData } from '@/components/editor/ElementorEditor';
+import type { BrandTokens } from '@/lib/preview/render';
 
 interface ProjectData {
   elementorData: ElementorData;
+  renderOptions?: { title?: string; brandTokens?: BrandTokens };
   project: {
     id: string;
     businessName: string;
@@ -58,8 +60,8 @@ export default function EditorPage() {
     });
     
     if (!response.ok) {
-      const data = await response.json();
-      throw new Error(data.error || 'Failed to save changes');
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || `Failed to save changes (${response.status})`);
     }
   };
 
@@ -138,6 +140,7 @@ export default function EditorPage() {
       <ElementorEditor
         projectId={projectId}
         initialData={projectData.elementorData}
+        renderOptions={projectData.renderOptions}
         onSave={handleSave}
       />
     </div>

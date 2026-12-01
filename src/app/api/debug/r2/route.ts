@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth/server';
 import { getStorageProvider, STORAGE_BUCKET } from '@/lib/storage';
 
 export async function GET() {
+  const admin = await requireAdmin();
+  if (admin instanceof NextResponse) return admin;
+
   try {
     console.log('[Debug] STORAGE_BUCKET:', STORAGE_BUCKET);
     console.log('[Debug] R2_ENDPOINT:', process.env.R2_ENDPOINT);

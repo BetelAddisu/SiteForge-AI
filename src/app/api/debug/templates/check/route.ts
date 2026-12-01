@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth/server';
 import { prisma } from '@/lib/prisma';
 
 export async function GET() {
+  const admin = await requireAdmin();
+  if (admin instanceof NextResponse) return admin;
+
   try {
     const templates = await prisma.template.findMany({
       include: {

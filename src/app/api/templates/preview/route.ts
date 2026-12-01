@@ -14,6 +14,7 @@
  */
 
 import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/auth/server';
 import { getStorageProvider } from '@/lib/storage';
 import JSZip from 'jszip';
 import { renderElementorToHtml, type ElementorNode } from '@/lib/preview/render';
@@ -80,6 +81,9 @@ async function extractTemplateContent(
 }
 
 export async function GET(request: Request) {
+  const auth = await requireUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const templateId = searchParams.get('id');

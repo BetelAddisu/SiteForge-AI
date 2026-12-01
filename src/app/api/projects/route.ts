@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createServerSupabaseClient } from '@/lib/database/server-supabase';
+import { requireUser } from '@/lib/auth/server';
 
 interface ErrorResponse {
   error: string;
@@ -63,56 +64,12 @@ export async function POST(request: Request) {
   let appUserId: string | null = null;
   
   try {
-    const supabase = await createServerSupabaseClient();
-    
-    // Get authenticated user from session
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    
-    console.log('POST /api/projects - Auth check:', { 
-      hasUser: !!user, 
-      userId: user?.id,
-      authError: authError?.message 
-    });
-    
-    if (authError || !user) {
-      const response: ErrorResponse = {
-        error: 'Unauthorized',
-        message: 'Please sign in to create a project',
-        code: 'AUTH_REQUIRED',
-      };
-      console.error('POST /api/projects - Auth failed:', authError);
-      return NextResponse.json(response, { status: 401 });
-    }
-    
+    const auth = await requireUser();
+    if (auth instanceof NextResponse) return auth;
+    const user = auth.authUser;
+    const appUser = auth.appUser;
     userId = user.id;
 
-    // Validate Supabase configuration
-    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-      const response: ErrorResponse = {
-        error: 'Configuration error',
-        message: 'Database configuration is incomplete',
-        code: 'CONFIG_ERROR',
-      };
-      console.error('POST /api/projects: Supabase not configured');
-      return NextResponse.json(response, { status: 500 });
-    }
-
-    // Find or create our user record
-    let appUser = await prisma.user.findUnique({
-      where: { supabaseId: user.id },
-    });
-
-    if (!appUser) {
-      console.log(`Creating new user record for supabaseId: ${user.id}`);
-      appUser = await prisma.user.create({
-        data: {
-          supabaseId: user.id,
-          email: user.email || '',
-          name: user.user_metadata?.full_name || null,
-        },
-      });
-    }
-    
     appUserId = appUser.id;
 
     // Validate required fields

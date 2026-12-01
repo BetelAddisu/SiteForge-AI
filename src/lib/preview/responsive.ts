@@ -105,6 +105,9 @@ export interface ResponsiveProp {
   css: string;
   /** Convert the raw value to a CSS value (defaults to passthrough). */
   convert?: (v: unknown) => string | null;
+  /** Emit the declaration with `!important` so it overrides the inline
+   * desktop value on the element (required for the CSS-variable flex props). */
+  important?: boolean;
 }
 
 /** Props that apply to every element type (padding/margin mostly `_`-prefixed). */
@@ -116,7 +119,11 @@ const BASE_PROPS: ResponsiveProp[] = [
 ];
 
 const STRING_PROPS: ResponsiveProp[] = [
-  { keys: ['flex_direction'], css: 'flex-direction' },
+  { keys: ['flex_direction'], css: '--flex-direction', important: true },
+  { keys: ['flex_justify_content'], css: '--justify-content', important: true },
+  { keys: ['flex_align_items'], css: '--align-items', important: true },
+  { keys: ['flex_wrap'], css: '--flex-wrap', important: true },
+  { keys: ['flex_align_content'], css: '--align-content', important: true },
   { keys: ['justify_content'], css: 'justify-content' },
   { keys: ['align_items'], css: 'align-items' },
   { keys: ['content_position'], css: 'align-items', convert: v => CONTENT_POSITION_MAP[String(v)] ?? String(v) },
@@ -124,10 +131,28 @@ const STRING_PROPS: ResponsiveProp[] = [
   { keys: ['text_align'], css: 'text-align' },
 ];
 
+/** Convert Elementor's `flex_gap` object to `gap` CSS value for a breakpoint. */
+function flexGapToCss(v: unknown): string | null {
+  if (!v || typeof v !== 'object') return null;
+  const g = v as { column?: unknown; row?: unknown; size?: unknown; unit?: unknown };
+  const unit = typeof g.unit === 'string' && g.unit ? g.unit : 'px';
+  const row = g.row ?? g.size;
+  const col = g.column ?? g.size;
+  const fmt = (x: unknown): string | null => (x === undefined || x === null || x === '') ? null : `${x}${unit}`;
+  const r = fmt(row);
+  const c = fmt(col);
+  if (!r && !c) return null;
+  return `${r || c} ${c || r}`;
+}
+
 const DIM_PROPS: ResponsiveProp[] = BASE_PROPS.map(p => ({
   ...p,
   convert: (v: unknown) => dimToCss(v),
 }));
+
+const GAP_PROPS: ResponsiveProp[] = [
+  { keys: ['flex_gap'], css: 'gap', convert: v => flexGapToCss(v) },
+];
 
 const MEDIA_QUERIES: Array<[ResponsiveDevice, string]> = [
   ['tablet', `@media (max-width: ${BREAKPOINTS.tabletMax}px)`],
@@ -146,7 +171,7 @@ export function collectElementResponsiveCss(
   elType: 'section' | 'column' | 'container' | 'widget',
   settings: Record<string, unknown>
 ): string {
-  const props = elType === 'widget' ? [...DIM_PROPS, ...STRING_PROPS] : DIM_PROPS;
+  const props = elType === 'widget' ? [...DIM_PROPS, ...STRING_PROPS, ...GAP_PROPS] : [...DIM_PROPS, ...STRING_PROPS, ...GAP_PROPS];
   const selectors: string[] = [];
   const declsByDevice = new Map<ResponsiveDevice, string[]>();
 
@@ -160,7 +185,7 @@ export function collectElementResponsiveCss(
       const val = prop.convert ? prop.convert(raw) : String(raw);
       if (val === null) continue;
       if (!declsByDevice.has(device)) declsByDevice.set(device, []);
-      declsByDevice.get(device)!.push(`${prop.css}:${val}`);
+      declsByDevice.get(device)!.push(`${prop.css}:${val}${prop.important ? ' !important' : ''}`);
     }
   }
 

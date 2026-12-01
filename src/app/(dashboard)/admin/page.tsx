@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/context';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { InviteUser } from '@/components/admin/invite-user';
 import { 
   Users, 
   FolderOpen, 
@@ -123,6 +124,8 @@ export default function AdminPage() {
           Monitor system health and usage metrics
         </p>
       </div>
+
+      <InviteUser />
 
       {/* Stats Grid */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">

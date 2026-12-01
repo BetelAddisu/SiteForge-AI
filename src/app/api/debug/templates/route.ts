@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth/server';
 import { getStorageProvider, STORAGE_BUCKET } from '@/lib/storage';
 import { getZipFromR2, extractKitSlug, type Manifest } from '@/lib/templates/manifest';
 
 export async function GET() {
+  const admin = await requireAdmin();
+  if (admin instanceof NextResponse) return admin;
+
   try {
     console.log('[Debug] STORAGE_BUCKET:', STORAGE_BUCKET);
     
