@@ -16,7 +16,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { signIn } = useAuth();
+  const { signIn, signOut } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
@@ -36,9 +36,27 @@ export default function LoginPage() {
     if (result.error) {
       setError(result.error);
       setLoading(false);
-    } else {
-      router.push(safeNextPath(window.location.search, window.location.origin));
+      return;
     }
+    // Signed in with Supabase — now check this account may use SiteForge
+    // (otherwise the protected page would just bounce back here).
+    try {
+      const check = await fetch('/api/users', { method: 'POST' });
+      if (!check.ok) {
+        const data = await check.json().catch(() => ({}));
+        await signOut();
+        setError(check.status === 403
+          ? (data.error || 'This account has no access yet. SiteForge is invite-only; ask the admin for an invitation.')
+          : `Signed in, but SiteForge could not load your account (${data.error || check.status}). Try again.`);
+        setLoading(false);
+        return;
+      }
+    } catch {
+      setError('Could not reach SiteForge. Check your connection and try again.');
+      setLoading(false);
+      return;
+    }
+    router.push(safeNextPath(window.location.search, window.location.origin));
   };
 
   return (
