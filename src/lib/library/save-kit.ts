@@ -12,6 +12,7 @@ export interface SaveResult {
   pages: number;
   sections: number;
   roles: Record<string, number>;
+  replacedOld: number;
 }
 
 const json = (v: unknown) => v as Prisma.InputJsonValue;
@@ -81,5 +82,12 @@ export async function saveKit(kit: ParsedKit, zipName: string): Promise<SaveResu
     sectionCount += page.sections.length;
   }
 
-  return { kitId: saved.id, pages: kit.pages.length, sections: sectionCount, roles };
+  // Remove this kit's pages that the new import doesn't have — e.g. entries
+  // from the original importer (whole page stored as one section, with a
+  // second copy of the content in metadata). Library data only; projects keep
+  // their own copy of their page.
+  const keep = kit.pages.map((p) => p.slug);
+  const removed = await prisma.template.deleteMany({ where: { kitId: saved.id, slug: { notIn: keep } } });
+
+  return { kitId: saved.id, pages: kit.pages.length, sections: sectionCount, roles, replacedOld: removed.count };
 }

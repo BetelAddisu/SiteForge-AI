@@ -9,6 +9,7 @@ import type JSZip from 'jszip';
 import { parseTemplateDocument, getTemplateName } from '../elementor/template-document';
 import type { EditorNode } from '../editor/tree';
 import { splitPage, pageKindFromName, type LibrarySection, type PageKind } from './sections';
+import { extractKitSlug } from '../templates/manifest';
 
 export interface ParsedPage {
   slug: string;
@@ -48,9 +49,13 @@ export function slugify(text: string): string {
   return text.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'untitled';
 }
 
+/**
+ * Kit slug from the ZIP name — identical to the original importer's
+ * `extractKitSlug`, so re-importing updates existing kits instead of
+ * creating duplicates.
+ */
 export function kitSlugFromZipName(zipName: string): string {
-  const base = zipName.split('/').pop()!.replace(/\.zip$/i, '');
-  return slugify(base);
+  return extractKitSlug(zipName.split('/').pop()!);
 }
 
 /** Find a file in the zip by path, tolerating a single top-level folder. */

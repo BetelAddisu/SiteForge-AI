@@ -112,6 +112,7 @@ describe('helpers', () => {
   });
   it('slugifies names and zip files', () => {
     expect(slugify('Café & Bar — Home!')).toBe('cafe-bar-home');
-    expect(kitSlugFromZipName('kits/Digicy Digital Agency.zip')).toBe('digicy-digital-agency');
+    expect(kitSlugFromZipName('agenze-the-digital-agency-elementor-template-kit-2023-11-27-05-19-42-utc.zip')).toBe('agenze-the-digital-agency');
+    expect(kitSlugFromZipName('kits/alkahraba-electrical-shop-store-woocommerce-el-2023-11-27-05-20-39-utc.zip')).toBe('alkahraba-electrical-shop-store');
   });
 });
