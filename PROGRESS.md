@@ -51,5 +51,11 @@ Only whole pages from different kits get stacked, by accident. No section-level 
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
 - 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.
 
+- 1 Dec 2026 (Stated, Betel's answers):
+  - Build on `elementor-renderer-rebuild` (merge it into the working branch first).
+  - URL copy = layout + style only; text and images replaced with AI or the user's own content.
+  - Accounts: invite-only while testing; Betel is admin; admins listed by email in an environment setting.
+  - OK to create one clearly named test account in Supabase for automated browser tests (password kept as a secret, never in code or chat).
+
 ## Open questions for Betel
-See the current chat; answers will be recorded here.
+None right now.
