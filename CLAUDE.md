@@ -5,7 +5,7 @@ Run / Build / Test: `npm ci` · `npm run dev` · `npm run build` · `npx tsc --n
 Deploy: Vercel project `site-forge-ai` (team beteladdisu09-5700s-projects). Merge to main → production (site-forge-ai-vert.vercel.app); every branch gets a preview. vercel.app URLs are behind Vercel login (SSO protection).
 
 Key code:
-- Editor UI: `src/components/editor/ElementorEditor.tsx`, page `src/app/(dashboard)/projects/[id]/editor/page.tsx`, API `src/app/api/projects/[id]/editor/route.ts`
+- Editor UI: `src/components/editor/ElementorEditor.tsx` (+ `fields.tsx`; logic in `src/lib/editor/`: tree, history, widget-fields, bridge, live-patch), page `src/app/(dashboard)/projects/[id]/editor/page.tsx`, API `src/app/api/projects/[id]/editor/route.ts`
 - Real renderer (Elementor JSON → HTML, emits `data-id` per element): `src/lib/preview/render.ts`
 - Generation: `src/lib/generator/pipeline.ts`, matching `src/lib/elementor/template-matcher.ts`
 - Local sample kits: `templates/` (9 kits); the full library (~100+ kits) lives in R2.
@@ -21,4 +21,4 @@ Rules:
 Secrets (names only, see .env.example): NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, DATABASE_URL, DIRECT_URL, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, GEMINI_API_KEY, AI_PROVIDER, UNSPLASH_ACCESS_KEY, NEXT_PUBLIC_APP_URL, APP_URL, ENCRYPTION_KEY (WordPress passwords).
 
 Testing logged-in: `scripts/e2e/preview-smoke.mjs` (needs a Vercel share link + local test-account file; see PROGRESS.md). Mind free tiers (Supabase egress): keep automated runs small.
-Current status: Phase 1 (security) done and verified on the preview, 1 Dec 2026, not merged. Next: Phase 2 (working editor). Betel to set ADMIN_EMAILS before merge.
+Current status: Phases 1 (security) and 2 (editor) done and verified on the preview, 1 Dec 2026, not merged (ADMIN_EMAILS set by Betel). Next: Phase 3 (correct generation: brand + kit styles end to end).

@@ -88,6 +88,25 @@ Logged-in tests (Verified, 1 Dec 2026):
 
 Follow-up noted: `src/lib/business-miner/index.ts` uses plain `fetch` on user URLs (not called by any route today) — switch to `safeFetch` when it gets used.
 
+## Phase 2 — Working editor (1 Dec 2026, branch claude/fervent-curie-l0c32n) — PRD: docs/prd/02-editor.md
+Done (Verified):
+- Canvas = real renderer (same as Preview) in a sandboxed iframe; click any element to select it, hover shows an outline and label; Layers panel follows the selection.
+- Correct Elementor fields per widget (heading `title`, button text+link, image url+alt, icon/image box, counter, spacer, icon-list / accordion / tabs items, JKit / ElementsKit text), plus guessed text fields for other widgets. Rich text keeps formatting.
+- Undo/redo (typing = one step), duplicate (fresh ids for the whole copy), delete, move up/down, select parent; shortcuts Ctrl+Z / Ctrl+Shift+Z / Ctrl+S / Delete / Esc, also after clicking in the canvas; phone/tablet/desktop widths; Preview mode; unsaved-changes warning; save errors shown.
+- Instant text updates while typing, full redraw shortly after.
+Tests:
+- Unit: 20 editor tests (323 total), incl. every heading in the local kits.
+- Browser, local production build, temporary harness: 41/41 kit pages load without errors (before: 7 crashed, none were usable); full sequence (click → real text in panel → type → canvas updates → undo → redo → duplicate → no duplicate ids → delete → save → clean; focus/blur rich text changes nothing; Delete/Ctrl+Z after canvas click; Backspace in Preview does nothing) passes on 37/37 pages with headings, twice in a row. Script: `scripts/e2e/editor-all-kits.cjs`.
+- Logged-in on the Vercel preview with real Supabase (`scripts/e2e/preview-editor.mjs`): create project → open editor → click heading on canvas → type → Ctrl+S → reload → edit persisted in the canvas and the database; 8/8; test project deleted afterwards.
+- Screenshots: `docs/phase2/` (compare with `docs/phase0/`).
+Fresh review: 11 findings, all fixed (rich text silently stripping kit content on blur, guessed fields vanishing while typing, Backspace deleting in Preview, shortcuts dead after canvas click, full redraw per keystroke, duplicate ids, watchdog stale-ready, positioning CSS in rich text, selector escaping, messages from a navigated iframe, minor history cap).
+Also fixed: the canvas could stay blank when the browser ignored its first content (now mounted only once HTML exists, with a remount watchdog).
+Known / later:
+- Renderer accuracy: some kit pages overlap text (e.g. Creato contact "Our Office" over "Send Message"), so the covered element can only be selected via Layers. Renderer fidelity item for Phase 3.
+- Kit global colours/fonts are not stored per project yet, so the canvas uses the same fallback as Preview (Phase 3).
+- Not yet: adding new widgets/sections (Phase 4 section library), drag-and-drop, version history, inline editing on the canvas.
+- Admin link visible to non-admins (page refuses them).
+
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
 - 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.
