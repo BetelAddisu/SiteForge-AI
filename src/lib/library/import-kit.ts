@@ -34,7 +34,7 @@ export interface ParsedKit {
   warnings: string[];
 }
 
-interface ManifestEntry {
+export interface ManifestEntry {
   name?: string;
   title?: string;
   source?: string;
@@ -108,12 +108,40 @@ export function findPageSettings(doc: unknown): Record<string, unknown> | null {
   return ps && typeof ps === 'object' && !Array.isArray(ps) ? (ps as Record<string, unknown>) : null;
 }
 
+export const MAX_CONVERTED_PAGES = 40;
+
+export function limitConvertedEntries(entries: ManifestEntry[], max = MAX_CONVERTED_PAGES): ManifestEntry[] {
+  const seen = new Set<string>();
+  const kind = (e: ManifestEntry) => {
+    const t = (e.metadata?.template_type || '').toLowerCase();
+    return t === 'header' || t === 'footer' ? 0 : t === 'page' || t === 'wp-page' ? 1 : 2;
+  };
+  return entries
+    .filter((e) => {
+      const name = String(e.name || e.title || '').trim().toLowerCase();
+      if (!name || /^(elementor[- ]#?\d+|default kit|auto draft)$/.test(name) || seen.has(name)) return false;
+      seen.add(name);
+      return true;
+    })
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => kind(a.e) - kind(b.e) || a.i - b.i)
+    .slice(0, max)
+    .map((x) => x.e);
+}
+
 export async function parseKitZip(zip: JSZip, zipName: string): Promise<ParsedKit> {
   const warnings: string[] = [];
   const manifestFile = findFile(zip, 'manifest.json') ?? findFile(zip, 'kit-manifest.json');
   if (!manifestFile) throw new Error(`No manifest in ${zipName}`);
-  const manifest = JSON.parse(await manifestFile.async('string')) as { title?: string; name?: string; templates?: ManifestEntry[] };
-  const entries = Array.isArray(manifest.templates) ? manifest.templates : [];
+  const manifest = JSON.parse(await manifestFile.async('string')) as { title?: string; name?: string; templates?: ManifestEntry[]; converted_from?: string };
+  let entries = Array.isArray(manifest.templates) ? manifest.templates : [];
+  // Kits converted from a theme's demo content (scan-templates.ps1) can hold hundreds of
+  // variants/saved blocks: keep each title once, headers/footers first, at most 40.
+  if (manifest.converted_from) {
+    const before = entries.length;
+    entries = limitConvertedEntries(entries);
+    if (entries.length < before) warnings.push(`Converted theme: kept ${entries.length} of ${before} pages (same titles once, at most ${MAX_CONVERTED_PAGES}).`);
+  }
   const kitName = manifest.title || manifest.name || kitSlugFromZipName(zipName);
 
   let globalSettings: Record<string, unknown> | null = null;
