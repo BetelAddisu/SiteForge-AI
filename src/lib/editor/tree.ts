@@ -207,3 +207,43 @@ export function insertSection(tree: EditorNode[], section: EditorNode, afterId?:
 export function replaceNode(tree: EditorNode[], node: EditorNode): EditorNode[] {
   return tree.map((n) => (n.id === node.id ? node : n.elements?.length ? { ...n, elements: replaceNode(n.elements, node) } : n));
 }
+
+export type DropPosition = 'before' | 'after' | 'inside';
+
+/** Can `node` hold children (a drop "inside")? Widgets can't. */
+export const canContain = (node: EditorNode) => node.elType === 'container' || node.elType === 'section' || node.elType === 'column';
+
+/** Put `node` next to / inside `targetId`. Unknown target → returns the tree unchanged. */
+function placeNode(tree: EditorNode[], node: EditorNode, targetId: string, position: DropPosition): EditorNode[] | null {
+  const loc = findNode(tree, targetId);
+  if (!loc) return null;
+  if (position === 'inside') {
+    if (!canContain(loc.node)) return null;
+    return replaceNode(tree, { ...loc.node, elements: [...(loc.node.elements ?? []), node] });
+  }
+  const at = position === 'before' ? loc.index : loc.index + 1;
+  const siblings = [...loc.siblings.slice(0, at), node, ...loc.siblings.slice(at)];
+  if (!loc.parent) return siblings;
+  return replaceNode(tree, { ...loc.parent, elements: siblings });
+}
+
+/**
+ * Drag and drop: move element `id` before/after/inside `targetId`.
+ * Refuses (returns the same tree) to drop an element onto itself or into its own children.
+ */
+export function moveNodeTo(tree: EditorNode[], id: string, targetId: string, position: DropPosition): EditorNode[] {
+  if (id === targetId) return tree;
+  const loc = findNode(tree, id);
+  const target = findNode(tree, targetId);
+  if (!loc || !target) return tree;
+  if (target.ancestors.some((a) => a.id === id)) return tree; // into its own children
+  const without = deleteNode(tree, id);
+  return placeNode(without, loc.node, targetId, position) ?? tree;
+}
+
+/** Drop a new section (e.g. from the library) at a target; fresh ids. */
+export function insertAt(tree: EditorNode[], section: EditorNode, targetId: string, position: DropPosition): { tree: EditorNode[]; id: string } {
+  const copy = cloneWithNewIds(section, collectIds(tree));
+  const next = placeNode(tree, copy, targetId, position);
+  return next ? { tree: next, id: copy.id } : { tree: [...tree, copy], id: copy.id };
+}

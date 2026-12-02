@@ -31,11 +31,14 @@ const ROLE_LABELS: Record<string, string> = {
 
 export function SectionLibrary({
   onInsert,
+  onDragRow,
   onClose,
   insertHint,
   projectId,
 }: {
-  onInsert: (content: EditorNode, meta: { title: string; kitName: string }) => void;
+  onInsert: (content: EditorNode, meta: { title: string; kitName: string }, target?: { id: string; position: 'before' | 'after' | 'inside' } | null) => void;
+  /** Drag a card onto the canvas: receives a function that inserts at the drop target (null = drag ended). */
+  onDragRow?: (insertAt: ((target: { id: string; position: 'before' | 'after' | 'inside' } | null) => void) | null) => void;
   onClose: () => void;
   insertHint: string;
   /** When given, inserted sections are rewritten for this project's business. */
@@ -90,7 +93,7 @@ export function SectionLibrary({
     load(0);
   }, [load]);
 
-  const insert = async (row: SectionRow) => {
+  const insert = async (row: SectionRow, target?: { id: string; position: 'before' | 'after' | 'inside' } | null) => {
     setInserting(row.id);
     setError(null);
     try {
@@ -108,7 +111,7 @@ export function SectionLibrary({
         if (filled.ok && f.section) content = f.section as EditorNode;
         else setError("Inserted with the template's text (couldn't write your content). You can edit it.");
       }
-      onInsert(content, { title: row.title ?? ROLE_LABELS[row.role] ?? 'Section', kitName: row.kitName ?? '' });
+      onInsert(content, { title: row.title ?? ROLE_LABELS[row.role] ?? 'Section', kitName: row.kitName ?? '' }, target);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Insert failed');
     } finally {
@@ -166,7 +169,15 @@ export function SectionLibrary({
         {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
         {!loading && rows.length === 0 && !error && <p className="p-4 text-center text-xs text-slate-500">No sections match. Try another type or kit.</p>}
         {rows.map((row) => (
-          <div key={row.id} className="overflow-hidden rounded border bg-white" data-testid="library-card">
+          <div
+            key={row.id}
+            className="cursor-grab overflow-hidden rounded border bg-white active:cursor-grabbing"
+            data-testid="library-card"
+            draggable={inserting === null}
+            title="Drag onto the page, or click Insert"
+            onDragStart={(e) => { e.dataTransfer.setData('text/plain', row.id); e.dataTransfer.effectAllowed = 'copy'; onDragRow?.((target) => { void insert(row, target); }); }}
+            onDragEnd={() => setTimeout(() => onDragRow?.(null), 0)}
+          >
             <LazyPreview id={row.id} />
             <div className="flex items-start gap-2 p-2">
               <div className="min-w-0 flex-1">

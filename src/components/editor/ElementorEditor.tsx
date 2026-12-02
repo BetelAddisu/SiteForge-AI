@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { renderElementorToHtml, type BrandTokens, type ElementorNode } from '@/lib/preview/render';
 import { injectBridge } from '@/lib/editor/bridge';
 import {
-  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, insertSection, moveNode, replaceNode, updateSetting, type EditorNode,
+  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, insertSection, insertAt, moveNode, moveNodeTo, replaceNode, updateSetting, canContain, type DropPosition, type EditorNode,
 } from '@/lib/editor/tree';
 import { historyReducer, initHistory, isDirty } from '@/lib/editor/history';
 import { getFieldsFor, nodeLabel } from '@/lib/editor/widget-fields';
@@ -133,13 +133,24 @@ export default function ElementorEditor({
   }, [selected, tree, change]);
 
   const doInsertSection = useCallback(
-    (content: EditorNode) => {
-      const { tree: next, id } = insertSection(tree, content, selectedId);
+    (content: EditorNode, target?: { id: string; position: DropPosition } | null) => {
+      const { tree: next, id } = target ? insertAt(tree, content, target.id, target.position) : insertSection(tree, content, selectedId);
       change(next);
       setSelectedId(id);
     },
     [tree, selectedId, change]
   );
+
+  // Drag and drop: canvas/layers moves, library sections dropped onto the canvas.
+  const doMoveTo = useCallback((id: string, targetId: string, position: DropPosition) => {
+    const next = moveNodeTo(tree, id, targetId, position);
+    if (next !== tree) { change(next); setSelectedId(id); }
+  }, [tree, change]);
+  const dropRef = useRef(doMoveTo);
+  dropRef.current = doMoveTo;
+  const [libDrag, setLibDrag] = useState<((target: { id: string; position: DropPosition } | null) => void) | null>(null);
+  const hitRef = useRef<{ id: string; position: DropPosition } | null>(null);
+  const hitThrottle = useRef(0);
 
   const doMove = useCallback(
     (dir: 'up' | 'down') => {
@@ -312,6 +323,12 @@ export default function ElementorEditor({
         const shared = id && frameIdsRef.current.header.has(id) ? 'header' : id && frameIdsRef.current.footer.has(id) ? 'footer' : null;
         setSharedHint(shared);
         setSelectedId(shared ? null : id);
+      } else if (d?.type === 'sf-drop') {
+        const m = e.data as { id?: string; targetId?: string; position?: DropPosition };
+        if (m.id && m.targetId && m.position) dropRef.current(m.id, m.targetId, m.position);
+      } else if (d?.type === 'sf-hit-result') {
+        const m = e.data as { targetId?: string | null; position?: DropPosition | null };
+        hitRef.current = m.targetId && m.position ? { id: m.targetId, position: m.position } : null;
       } else if (d?.type === 'sf-scrolled' && typeof d.y === 'number') {
         scrollY.current = d.y;
       }
@@ -396,7 +413,8 @@ export default function ElementorEditor({
           <aside className="flex w-80 shrink-0 flex-col border-r bg-white">
             <SectionLibrary
               projectId={projectId}
-              onInsert={(content) => doInsertSection(content)}
+              onInsert={(content, _meta, target) => doInsertSection(content, target)}
+              onDragRow={(fn) => setLibDrag(() => fn)}
               onClose={() => setLeftPanel('layers')}
               insertHint={selected ? 'Inserts below the selected block.' : 'Inserts at the end of the page. Select a block first to insert below it.'}
             />
@@ -408,7 +426,8 @@ export default function ElementorEditor({
               <Layers className="h-4 w-4" /> Layers
             </div>
             <div className="flex-1 overflow-auto p-1" data-testid="layers">
-              <LayerTree nodes={tree} selectedId={selectedId} onSelect={setSelectedId} selectedPath={selectedPath} />
+              <LayerTree nodes={tree} selectedId={selectedId} onSelect={setSelectedId} selectedPath={selectedPath} onDropMove={doMoveTo} />
+              <p className="px-2 py-2 text-[11px] text-slate-400">Tip: drag rows here, or drag elements on the page, to move them.</p>
             </div>
           </aside>
         )}
@@ -419,6 +438,23 @@ export default function ElementorEditor({
             <div className="absolute left-4 right-4 top-4 z-10 flex items-center gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-800">
               <AlertTriangle className="h-4 w-4" /> Part of this page could not be drawn: {renderError}
             </div>
+          )}
+          {libDrag && (
+            <div
+              className="absolute inset-0 z-20 rounded border-2 border-dashed border-blue-400 bg-blue-50/10"
+              data-testid="canvas-drop"
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+                const now = Date.now();
+                if (now - hitThrottle.current < 60) return;
+                hitThrottle.current = now;
+                const r = iframeRef.current?.getBoundingClientRect();
+                if (r) postToCanvas({ type: 'sf-hit', x: e.clientX - r.left, y: e.clientY - r.top });
+              }}
+              onDragLeave={() => { postToCanvas({ type: 'sf-hit-clear' }); hitRef.current = null; }}
+              onDrop={(e) => { e.preventDefault(); postToCanvas({ type: 'sf-hit-clear' }); const run = libDrag; setLibDrag(null); run(hitRef.current); hitRef.current = null; }}
+            />
           )}
           {tree.length === 0 ? (
             <div className="self-center text-sm text-slate-500">This page has no content yet. Generate the site first.</div>
@@ -551,8 +587,9 @@ function PropertyPanel({
 }
 
 function LayerTree({
-  nodes, selectedId, selectedPath, onSelect, depth = 0,
+  nodes, selectedId, selectedPath, onSelect, depth = 0, onDropMove,
 }: {
+  onDropMove: (id: string, targetId: string, position: DropPosition) => void;
   nodes: EditorNode[];
   selectedId: string | null;
   selectedPath: string[];
@@ -562,15 +599,16 @@ function LayerTree({
   return (
     <ul className="space-y-px" role={depth === 0 ? 'tree' : 'group'}>
       {nodes.map((n) => (
-        <LayerItem key={n.id} node={n} selectedId={selectedId} selectedPath={selectedPath} onSelect={onSelect} depth={depth} />
+        <LayerItem key={n.id} node={n} selectedId={selectedId} selectedPath={selectedPath} onSelect={onSelect} depth={depth} onDropMove={onDropMove} />
       ))}
     </ul>
   );
 }
 
 const LayerItem = React.memo(function LayerItem({
-  node, selectedId, selectedPath, onSelect, depth,
+  node, selectedId, selectedPath, onSelect, depth, onDropMove,
 }: {
+  onDropMove: (id: string, targetId: string, position: DropPosition) => void;
   node: EditorNode;
   selectedId: string | null;
   selectedPath: string[];
@@ -585,13 +623,29 @@ const LayerItem = React.memo(function LayerItem({
   }, [onPath]);
   const isSelected = node.id === selectedId;
   const rowRef = useRef<HTMLButtonElement>(null);
+  const [dropPos, setDropPos] = useState<DropPosition | null>(null);
+  const posFor = (e: React.DragEvent<HTMLElement>): DropPosition => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const rel = (e.clientY - r.top) / Math.max(1, r.height);
+    if (canContain(node) && rel > 0.25 && rel < 0.75) return 'inside';
+    return rel < 0.5 ? 'before' : 'after';
+  };
   useEffect(() => {
     if (isSelected) rowRef.current?.scrollIntoView({ block: 'nearest' });
   }, [isSelected]);
 
   return (
     <li role="treeitem" aria-selected={isSelected} aria-expanded={hasChildren ? open : undefined}>
-      <div className="flex items-center" style={{ paddingLeft: depth * 12 }}>
+      <div
+        className={`flex items-center ${dropPos === 'before' ? 'border-t-2 border-blue-600' : dropPos === 'after' ? 'border-b-2 border-blue-600' : dropPos === 'inside' ? 'rounded bg-blue-100' : 'border-y-2 border-transparent'}`}
+        style={{ paddingLeft: depth * 12 }}
+        draggable
+        data-layer-id={node.id}
+        onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData('application/x-sf-layer', node.id); e.dataTransfer.effectAllowed = 'move'; }}
+        onDragOver={(e) => { if (!e.dataTransfer.types.includes('application/x-sf-layer')) return; e.preventDefault(); e.stopPropagation(); setDropPos(posFor(e)); }}
+        onDragLeave={() => setDropPos(null)}
+        onDrop={(e) => { e.preventDefault(); e.stopPropagation(); const id = e.dataTransfer.getData('application/x-sf-layer'); const pos = posFor(e); setDropPos(null); if (id && id !== node.id) onDropMove(id, node.id, pos); }}
+      >
         {hasChildren ? (
           <button type="button" className="flex h-6 w-5 items-center justify-center text-slate-400 hover:text-slate-700" onClick={() => setOpen((o) => !o)} aria-label={open ? 'Collapse' : 'Expand'}>
             {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
@@ -610,7 +664,7 @@ const LayerItem = React.memo(function LayerItem({
         </button>
       </div>
       {hasChildren && open && (
-        <LayerTree nodes={node.elements!} selectedId={selectedId} selectedPath={selectedPath} onSelect={onSelect} depth={depth + 1} />
+        <LayerTree nodes={node.elements!} selectedId={selectedId} selectedPath={selectedPath} onSelect={onSelect} depth={depth + 1} onDropMove={onDropMove} />
       )}
     </li>
   );
