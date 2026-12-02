@@ -1,5 +1,5 @@
-<#
-  SiteForge — sort a folder of downloaded template files (Windows PowerShell 5.1+ or PowerShell 7).
+﻿<#
+  SiteForge - sort a folder of downloaded template files (Windows PowerShell 5.1+ or PowerShell 7).
 
   SAFE BY DEFAULT: it only READS your files and writes a report into a NEW folder.
   Nothing is deleted, moved or changed. Copying only happens when you add -Copy.
@@ -105,7 +105,7 @@ foreach ($f in $files) {
   $rows.Add([pscustomobject]$row)
 }
 
-# Duplicates: same kit name → keep the highest version, then the newest file.
+# Duplicates: same kit name -> keep the highest version, then the newest file.
 $kits = $rows | Where-Object { $_.Kind -like 'template-kit*' }
 foreach ($g in ($kits | Group-Object { ($_.Name -replace '\s+', ' ').Trim().ToLower() })) {
   $best = $g.Group | Sort-Object @{ Expression = { try { [version]((($_.Version -replace '[^0-9.]', '') + '.0').Trim('.')) } catch { [version]'0.0' } }; Descending = $true }, @{ Expression = 'Modified'; Descending = $true } | Select-Object -First 1
@@ -117,14 +117,14 @@ $rows | Select-Object File, SizeMB, Modified, Kind, Name, Version, Templates, Pl
 # Summary
 $keep = $rows | Where-Object { $_.Keep -eq 'yes' }
 $lines = @()
-$lines += "SiteForge template sort — $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
+$lines += "SiteForge template sort - $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
 $lines += "Folder: $Source"
 $lines += "Files scanned: $($rows.Count)  (total $([math]::Round(($rows | Measure-Object SizeMB -Sum).Sum / 1024, 2)) GB)"
 $lines += ''
 $lines += 'By kind:'
 foreach ($g in ($rows | Group-Object Kind | Sort-Object Count -Descending)) { $lines += ('  {0,-36} {1,5} files  {2,8} MB' -f $g.Name, $g.Count, [math]::Round(($g.Group | Measure-Object SizeMB -Sum).Sum, 0)) }
 $lines += ''
-$lines += "Usable template kits (newest copy of each): $($keep.Count)  — $([math]::Round(($keep | Measure-Object SizeMB -Sum).Sum / 1024, 2)) GB"
+$lines += "Usable template kits (newest copy of each): $($keep.Count)  - $([math]::Round(($keep | Measure-Object SizeMB -Sum).Sum / 1024, 2)) GB"
 $lines += "Older duplicate copies: $(($rows | Where-Object { $_.Keep -like 'no*' }).Count)"
 $lines += ''
 $lines += 'Plugins the kits ask for (number of kits):'
