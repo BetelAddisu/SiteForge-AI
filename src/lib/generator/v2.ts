@@ -158,6 +158,8 @@ export interface GenerateOptions {
   kitId?: string;
   /** From a "mix" plan: the home page body, in order (section ids from any kit). */
   sectionIds?: string[];
+  /** Colours/fonts to use when the user has set no brand (e.g. from a website being copied). */
+  brandFallback?: BrandInput;
 }
 
 async function loadSectionsById(ids: string[]): Promise<{ node: EditorNode; role: SectionRole }[]> {
@@ -215,11 +217,11 @@ export async function generateSite(projectId: string, opts: GenerateOptions = {}
     // The business's own logo replaces the kit's logo.
     if (project.logo) elements = applyLogo(elements, project.logo, project.businessName).tree;
     // Colours typed straight into sections follow the brand too (not only the kit palette).
-    const brandIn = brandFromProject(project);
+    const brandIn = brandFromProject(project) ?? opts.brandFallback ?? null;
     if (brandIn) elements = recolorLiterals(elements, kitMainColors(kit.globalStyles as Record<string, unknown> | null), brandIn).tree;
     elements = ensureUniqueIds(elements);
 
-    const kitSettings = applyBrandToKitSettings(kit.globalStyles as Json | null, brandFromProject(project));
+    const kitSettings = applyBrandToKitSettings(kit.globalStyles as Json | null, brandFromProject(project) ?? opts.brandFallback ?? null);
 
     await prisma.project.update({
       where: { id: projectId },

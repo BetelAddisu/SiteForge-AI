@@ -34,7 +34,9 @@ export async function handleGenerate(projectId: string | undefined, options: { u
       return NextResponse.json({ success: false, error: 'The plan is not valid. Make a new plan.' }, { status: 400 });
     }
     gen.kitId = plan.data.kitId;
-    if (plan.data.mode === 'mix') gen.sectionIds = plan.data.sections.map((x) => x.id);
+    if (plan.data.mode === 'mix' || plan.data.mode === 'url') gen.sectionIds = plan.data.sections.map((x) => x.id);
+    const st = plan.data.siteStyle;
+    if (st && (Object.keys(st.colors).length || Object.keys(st.fonts).length)) gen.brandFallback = { primary: st.colors.primary, secondary: st.colors.secondary, text: st.colors.text, headingFont: st.fonts.heading, bodyFont: st.fonts.body };
   }
   // The plan re-creates the extra pages, so the old ones go (the user confirmed this in the browser).
   if (options.replacePages) await prisma.projectPage.deleteMany({ where: { projectId } });

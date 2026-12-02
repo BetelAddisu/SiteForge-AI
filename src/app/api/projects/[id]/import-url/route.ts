@@ -5,10 +5,13 @@
  * for the business and its images become placeholders).
  */
 import { NextResponse } from 'next/server';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { requireUser } from '@/lib/auth/server';
 import { prisma } from '@/lib/prisma';
-import { safeFetch, UnsafeUrlError } from '@/lib/security/safe-url';
+import { UnsafeUrlError } from '@/lib/security/safe-url';
+import { fetchSite, menuLinks, SiteFetchError } from '@/lib/url-import/fetch-site';
+import { fillStockPhotos } from '@/lib/brand/stock-photos';
+import { createPage } from '@/lib/pages/store';
 import { htmlToSections, extractStyle, styleToKitSettings } from '@/lib/url-import/convert';
 import { collectSlots, applySlots } from '@/lib/generator/slots';
 import { deterministicFill, applySocialLinks } from '@/lib/generator/fill';
@@ -17,33 +20,7 @@ import { profileFromProject, brandFromProject } from '@/lib/generator/v2';
 import { applyBrandToKitSettings } from '@/lib/generator/kit-style';
 import { ensureUniqueIds } from '@/lib/editor/tree';
 
-export const maxDuration = 60;
-
-const MAX_HTML = 3_000_000;
-const MAX_CSS = 600_000;
-const HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; SiteForgeLayoutCopy/1.0)', Accept: 'text/html,application/xhtml+xml' };
-
-/** Read at most `max` bytes, stopping the download there (memory stays bounded). */
-async function readCapped(res: Response, max: number): Promise<string> {
-  const declared = Number(res.headers.get('content-length') || 0);
-  if (declared > max * 4) throw new Error('Page too large');
-  const reader = res.body?.getReader();
-  if (!reader) return '';
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done || !value) break;
-    const room = max - size;
-    chunks.push(value.byteLength > room ? value.slice(0, room) : value);
-    size += Math.min(value.byteLength, room);
-    if (size >= max) { await reader.cancel().catch(() => {}); break; }
-  }
-  const all = new Uint8Array(size);
-  let off = 0;
-  for (const c of chunks) { all.set(c, off); off += c.byteLength; }
-  return new TextDecoder('utf-8', { fatal: false }).decode(all);
-}
+export const maxDuration = 300; // home + up to 4 more pages, each with AI text
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireUser();
@@ -58,25 +35,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const pageUrl = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
 
   try {
-    const res = await safeFetch(pageUrl, { headers: HEADERS }, { timeoutMs: 20000 });
-    if (!res.ok) return NextResponse.json({ error: `That website answered with an error (${res.status}).` }, { status: 422 });
-    if (!(res.headers.get('content-type') || '').includes('html')) return NextResponse.json({ error: 'That address is not a web page.' }, { status: 422 });
-    const html = await readCapped(res, MAX_HTML).catch(() => '');
-    if (!html) return NextResponse.json({ error: 'That page is too large or empty to copy.' }, { status: 422 });
-
-    // Up to 4 linked stylesheets for colours and fonts.
-    const base = new URL(res.url || pageUrl);
-    const links = [...html.matchAll(/<link[^>]+rel=["']?stylesheet["']?[^>]*>/gi)]
-      .map((m) => m[0].match(/href=["']([^"']+)["']/i)?.[1])
-      .filter((h): h is string => Boolean(h) && !/fonts\.googleapis/.test(h!))
-      .slice(0, 4);
-    const cssTexts = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]);
-    await Promise.all(links.map(async (href) => {
-      try {
-        const r = await safeFetch(new URL(href, base).toString(), { headers: { ...HEADERS, Accept: 'text/css' } }, { timeoutMs: 8000 });
-        if (r.ok && (r.headers.get('content-type') || 'text/css').includes('css')) cssTexts.push(await readCapped(r, MAX_CSS));
-      } catch { /* a stylesheet we can't read is fine */ }
-    }));
+    const { html, cssTexts, base } = await fetchSite(pageUrl);
 
     const sections = htmlToSections(html);
     if (sections.length < 2) {
@@ -95,6 +54,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     let elements = applySlots(sections.map((s) => s.node), slots, replacements);
     elements = ensureUniqueIds(applySocialLinks(elements, profile.socialLinks));
+    // Free photos that fit the business instead of grey placeholders.
+    const photoQuery = [profile.industry, profile.mainService].filter(Boolean).join(' ') || profile.businessName;
+    const photos = await fillStockPhotos(elements, photoQuery).catch(() => ({ tree: elements, filled: 0 }));
+    elements = photos.tree;
 
     const style = extractStyle(html, cssTexts);
     const kitSettings = applyBrandToKitSettings(styleToKitSettings(style), brandFromProject(project));
@@ -110,8 +73,34 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       },
     });
 
-    return NextResponse.json({ success: true, sections: sections.map((s) => s.role), style, ai, slots: slots.length });
+    // More pages from the site's menu (About, Services…), same treatment; shared header/footer.
+    const created: string[] = [];
+    if (body?.pages === true) {
+      await prisma.projectPage.deleteMany({ where: { projectId: id } });
+      await prisma.project.update({ where: { id }, data: { siteParts: Prisma.DbNull } });
+      for (const link of menuLinks(html, base, 4)) {
+        try {
+          const sub = await fetchSite(link.url, { withCss: false });
+          const subSections = htmlToSections(sub.html).filter((x) => x.role !== 'header' && x.role !== 'footer');
+          if (!subSections.length) continue;
+          const subSlots = collectSlots(subSections.map((x) => ({ node: x.node, role: x.role })));
+          const subRepl = deterministicFill(subSlots, profile, undefined, { replaceAll: true });
+          if (body?.useAI !== false) {
+            const r = await aiFill(subSlots, profile, { budgetMs: 40_000 }).catch(() => null);
+            if (r?.used) Object.assign(subRepl, r.replacements);
+          }
+          let subEls = ensureUniqueIds(applySocialLinks(applySlots(subSections.map((x) => x.node), subSlots, subRepl), profile.socialLinks));
+          subEls = (await fillStockPhotos(subEls, photoQuery).catch(() => ({ tree: subEls }))).tree;
+          const fresh = await prisma.project.findUniqueOrThrow({ where: { id }, select: { id: true, elementorData: true, siteParts: true } });
+          const pg = await createPage(fresh, { title: link.label, elements: subEls });
+          created.push(pg.title);
+        } catch { /* a page that can't be copied is skipped */ }
+      }
+    }
+
+    return NextResponse.json({ success: true, sections: sections.map((s) => s.role), style, ai, slots: slots.length, photos: photos.filled, pages: created });
   } catch (error) {
+    if (error instanceof SiteFetchError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof UnsafeUrlError) return NextResponse.json({ error: `That address can't be used: ${error.message}` }, { status: 400 });
     console.error('[import-url] failed', error);
     return NextResponse.json({ error: "Couldn't load that website. Check the address and try again." }, { status: 502 });

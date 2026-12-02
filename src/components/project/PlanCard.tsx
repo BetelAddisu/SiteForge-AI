@@ -11,11 +11,13 @@ import { Button } from '@/components/ui/button';
 import { Loader2, Sparkles } from 'lucide-react';
 
 interface Plan {
-  mode: 'single' | 'mix';
+  mode: 'single' | 'mix' | 'url';
+  siteStyle?: { colors: Record<string, string | undefined>; fonts: Record<string, string | undefined> };
+  sourceUrl?: string;
   kitId: string;
   kitName: string;
   reason: string;
-  sections: { id: string; role: string; title: string; kitName: string }[];
+  sections: { id: string; role: string; title: string; kitName: string; matchedTo?: string }[];
   pages: string[];
   aiUsed: boolean;
 }
@@ -32,7 +34,11 @@ async function readJson(r: Response): Promise<Record<string, unknown> & { error?
 const ROLE: Record<string, string> = { hero: 'Hero', about: 'About', services: 'Services', features: 'Features', stats: 'Numbers', testimonials: 'Testimonials', cta: 'Call to action', contact: 'Contact' };
 
 export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; hasSite: boolean; onDone: () => void | Promise<void> }) {
-  const [mode, setMode] = useState<'single' | 'mix'>('single');
+  const [mode, setMode] = useState<'single' | 'mix' | 'url'>('single');
+  const [url, setUrl] = useState('');
+  // Put the result in a new copy of the project, to compare versions side by side.
+  const [asCopy, setAsCopy] = useState(hasSite);
+  const [result, setResult] = useState<{ id: string; name: string } | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [existingPages, setExistingPages] = useState(0);
   const [pages, setPages] = useState<Set<string>>(new Set());
@@ -51,7 +57,7 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
     setError(null);
     setDone(false);
     try {
-      const r = await fetch(`/api/projects/${projectId}/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode, kitId: kitChoice || undefined }) });
+      const r = await fetch(`/api/projects/${projectId}/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(mode === 'url' ? { mode, url } : { mode, kitId: kitChoice || undefined }) });
       const j = await readJson(r);
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       const p = j.plan as Plan;
@@ -65,19 +71,55 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
     }
   };
 
+  /** The project to build into: this one, or a fresh copy (to compare). */
+  const target = async (label: string): Promise<string> => {
+    if (!asCopy) return projectId;
+    const r = await fetch(`/api/projects/${projectId}/duplicate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label }) });
+    const j = await readJson(r);
+    if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+    const p = j.project as { id: string; businessName: string };
+    setResult({ id: p.id, name: p.businessName });
+    return p.id;
+  };
+  const host = () => { try { return new URL(/^https?:/i.test(url) ? url : `https://${url}`).hostname; } catch { return 'website'; } };
+
+  /** Copy the website directly (its own layout, converted), with its menu pages. */
+  const copyDirect = async () => {
+    if (!url.trim()) return;
+    if (!asCopy && (hasSite || existingPages > 0) && !window.confirm('This replaces your current pages with the copied website. Continue?')) return;
+    setError(null);
+    setDone(false);
+    setResult(null);
+    try {
+      setBusy('Copying the website and its menu pages, writing your text… (1–4 minutes)');
+      const id = await target(`copied from ${host()}`);
+      const r = await fetch(`/api/projects/${id}/import-url`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, pages: true }) });
+      const j = await readJson(r);
+      if (!r.ok || !j.success) throw new Error(j.error || `Error ${r.status}`);
+      setDone(true);
+      await onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const generate = async () => {
     if (!plan) return;
-    if ((hasSite || existingPages > 0) && !window.confirm(`This replaces your current home page${existingPages ? ` and your ${existingPages} other page(s)` : ''} with the new plan. Continue?`)) return;
+    if (!asCopy && (hasSite || existingPages > 0) && !window.confirm(`This replaces your current home page${existingPages ? ` and your ${existingPages} other page(s)` : ''} with the new plan. Continue?`)) return;
     setError(null);
+    setResult(null);
     try {
       setBusy('Building the home page and writing its text…');
-      const r = await fetch(`/api/projects/${projectId}/generate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: { mode: plan.mode, kitId: plan.kitId, sections: plan.sections.map((s) => ({ id: s.id, role: s.role })) }, replacePages: true }) });
+      const pid = await target(plan.mode === 'url' ? `rebuilt from ${host()}` : plan.mode === 'mix' ? 'mixed kits' : plan.kitName.split(' - ')[0]);
+      const r = await fetch(`/api/projects/${pid}/generate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: { mode: plan.mode, kitId: plan.kitId, sections: plan.sections.map((s) => ({ id: s.id, role: s.role })), ...(plan.siteStyle ? { siteStyle: plan.siteStyle } : {}) }, replacePages: true }) });
       const j = await readJson(r);
       if (!r.ok || !j.success) throw new Error(j.error || `Error ${r.status}`);
       const list = [...pages];
       for (const [i, title] of list.entries()) {
         setBusy(`Page ${i + 1} of ${list.length}: ${title}…`);
-        const pr = await fetch(`/api/projects/${projectId}/pages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, start: 'kit' }) });
+        const pr = await fetch(`/api/projects/${pid}/pages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, start: 'kit' }) });
         if (!pr.ok) { const pj = await readJson(pr); throw new Error(`Home page is done, but the page "${title}" failed: ${pj.error || pr.status}. You can add it later in the editor.`); }
       }
       setDone(true);
@@ -99,13 +141,22 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
         <div className="flex flex-wrap gap-4 text-sm" role="radiogroup" aria-label="How to build">
           <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'single'} onChange={() => { setMode('single'); setPlan(null); }} /> One template kit</label>
           <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'mix'} onChange={() => { setMode('mix'); setPlan(null); }} /> Mix the best sections from several kits</label>
+          <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'url'} onChange={() => { setMode('url'); setPlan(null); }} data-testid="plan-mode-url" /> Copy a website I like</label>
+          {mode === 'url' ? (
+            <input className="min-w-[16rem] flex-1 rounded-md border px-2 py-1 text-sm" value={url} onChange={(e) => { setUrl(e.target.value); setPlan(null); }} placeholder="https://www.example.com" data-testid="plan-url" />
+          ) : (
           <label className="flex items-center gap-2">Template kit
             <select className="max-w-[18rem] rounded-md border px-2 py-1 text-sm" value={kitChoice} onChange={(e) => { setKitChoice(e.target.value); setPlan(null); }} data-testid="plan-kit">
               <option value="">AI recommendation</option>
               {kits.map((k) => <option key={k.id} value={k.id}>{k.name}{k.industry ? ` (${k.industry})` : ''}</option>)}
             </select>
           </label>
-          <Button size="sm" variant="outline" onClick={makePlan} disabled={busy !== null} data-testid="make-plan">{plan ? 'Make another plan' : 'Make a plan'}</Button>
+          )}
+          <Button size="sm" variant="outline" onClick={makePlan} disabled={busy !== null || (mode === 'url' && !url.trim())} data-testid="make-plan">{mode === 'url' ? (plan ? 'Rebuild plan again' : 'Plan: rebuild with my templates') : plan ? 'Make another plan' : 'Make a plan'}</Button>
+          {mode === 'url' && <Button size="sm" variant="outline" onClick={copyDirect} disabled={busy !== null || !url.trim()} data-testid="copy-direct">Copy directly</Button>}
+        </div>
+        <div className="flex flex-wrap gap-4 text-sm">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={asCopy} onChange={(e) => setAsCopy(e.target.checked)} data-testid="plan-as-copy" /> Put the result in a new project (keeps this one; good for comparing versions)</label>
         </div>
 
         {!plan && !busy && <p className="text-sm text-muted-foreground">Choose how to build and which kit, then click <strong>Make a plan</strong>. Changing a choice clears the plan so the new choice is always used.</p>}
@@ -113,18 +164,18 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
           <div className="space-y-3 rounded-lg border bg-slate-50 p-3 text-sm" data-testid="plan">
             <p><span className="font-medium">Template kit:</span> {plan.kitName}</p>
             <p className="text-muted-foreground">{plan.reason}{plan.aiUsed ? '' : ' (AI was not available, so the kit was chosen by matching words.)'}</p>
-            {plan.mode === 'mix' && (
+            {(plan.mode === 'mix' || plan.mode === 'url') && (
               <div>
                 <p className="font-medium">Home page sections</p>
                 <ol className="ml-5 list-decimal">
-                  {plan.sections.map((s) => <li key={s.id}>{ROLE[s.role] ?? s.role}: <span className="text-muted-foreground">{s.title} · from {s.kitName}</span></li>)}
+                  {plan.sections.map((s) => <li key={s.id}>{ROLE[s.role] ?? s.role}{s.matchedTo ? <span className="text-muted-foreground"> ({s.matchedTo})</span> : null}: <span className="text-muted-foreground">{s.title} · from {s.kitName}</span></li>)}
                 </ol>
                 <p className="mt-1 text-xs text-muted-foreground">All sections use the colours and fonts of {plan.kitName} (and your brand colours if you set them), so the page looks like one design.</p>
               </div>
             )}
             <div>
               <p className="font-medium">Pages</p>
-              <p className="text-xs text-muted-foreground">Home, plus:</p>
+              <p className="text-xs text-muted-foreground">Home, plus{plan.mode === 'url' ? ' (the pages in that site’s menu)' : ''}:</p>
               <div className="mt-1 flex flex-wrap gap-3">
                 {[...new Set([...plan.pages, ...pages])].map((p) => (
                   <label key={p} className="flex items-center gap-1"><input type="checkbox" checked={pages.has(p)} onChange={(e) => setPages((prev) => { const n = new Set(prev); if (e.target.checked) n.add(p); else n.delete(p); return n; })} /> {p}</label>
@@ -142,7 +193,7 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
         {error && <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {done && (
           <p className="text-sm text-green-700" data-testid="plan-done">
-            Done. <Link className="underline" href={`/projects/${projectId}/editor`}>Open the editor</Link> to check every page, or use the Design check there.
+            Done. {result ? <><Link className="underline" href={`/projects/${result.id}`}>Open “{result.name}”</Link> (new project) · </> : null}<Link className="underline" href={`/projects/${result?.id ?? projectId}/editor`}>Open the editor</Link> to check every page, or use the Design check there.
           </p>
         )}
       </CardContent>

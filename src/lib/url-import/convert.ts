@@ -60,7 +60,7 @@ export function findBlocks(root: HTMLElement): HTMLElement[] {
     }
     const t = textOf(el);
     const hasImg = el.querySelector('img') !== null;
-    if (t.length < 15 && !hasImg) return;
+    if (t.length < 15 && !hasImg && !el.querySelector('form')) return; // forms have little text but matter
     blocks.push(el);
   };
   container.childNodes.forEach((c) => { if ((c as HTMLElement).tagName) consider(c as HTMLElement); });
@@ -109,7 +109,8 @@ export function convertBlock(el: HTMLElement, index: number, total: number, ids:
   const isHeader = tag === 'HEADER' || (index === 0 && el.querySelector('nav') !== null);
   const isFooter = tag === 'FOOTER' || (index === total - 1 && /©|copyright|all rights/i.test(textOf(el)));
   const cards = isHeader ? [] : findCards(el);
-  const bg = inlineBackground(el);
+  // Dark sections are often marked by class names only (no inline colour we can read).
+  const bg = inlineBackground(el) ?? (/(^|[\s_-])(dark|bg-dark|black|inverse|bg-black|bg-primary|section-dark)([\s_-]|$)/i.test(el.getAttribute('class') ?? '') ? '#111827' : undefined);
   const sectionSettings: Record<string, unknown> = {
     content_width: 'boxed',
     flex_direction: 'column',
@@ -140,10 +141,14 @@ export function convertBlock(el: HTMLElement, index: number, total: number, ids:
 
   const children: EditorNode[] = [];
   if (hasImage && !cards.length && textCol.length) {
-    children.push(container(ids, { content_width: 'full', flex_direction: 'row', flex_align_items: 'center', flex_gap: { unit: 'px', size: 40, column: '40', row: '40' } }, [
-      container(ids, { content_width: 'full', width: { unit: '%', size: 50 }, width_mobile: { unit: '%', size: 100 } }, textCol),
-      container(ids, { content_width: 'full', width: { unit: '%', size: 50 }, width_mobile: { unit: '%', size: 100 } }, [imageW(ids)]),
-    ]));
+    // Keep the original's side: image first in the page → image on the left.
+    const html = el.toString();
+    const imgAt = html.search(/<img[\s>]/i);
+    const headAt = html.search(/<h[1-3][\s>]/i);
+    const imageLeft = imgAt >= 0 && headAt >= 0 && imgAt < headAt;
+    const textBox = container(ids, { content_width: 'full', width: { unit: '%', size: 50 }, width_mobile: { unit: '%', size: 100 } }, textCol);
+    const imageBox = container(ids, { content_width: 'full', width: { unit: '%', size: 50 }, width_mobile: { unit: '%', size: 100 } }, [imageW(ids)]);
+    children.push(container(ids, { content_width: 'full', flex_direction: 'row', flex_align_items: 'center', flex_gap: { unit: 'px', size: 40, column: '40', row: '40' } }, imageLeft ? [imageBox, textBox] : [textBox, imageBox]));
   } else {
     children.push(...textCol);
     if (hasImage && !cards.length) children.push(imageW(ids));
@@ -163,6 +168,9 @@ export function convertBlock(el: HTMLElement, index: number, total: number, ids:
     children.push(container(ids, { content_width: 'full', flex_direction: 'row', flex_wrap: 'wrap', flex_gap: { unit: 'px', size: 24, column: '24', row: '24' } }, cardNodes));
   }
 
+  if (el.querySelector('form') && el.querySelectorAll('input, textarea').length >= 2) {
+    children.push(widget(ids, 'shortcode', { shortcode: '[siteforge_form type="contact"]' }));
+  }
   if (!children.length) children.push(textW(ids, textOf(el).slice(0, 300)));
   const node = container(ids, sectionSettings, children);
   // The first block after the header is the page's hero.

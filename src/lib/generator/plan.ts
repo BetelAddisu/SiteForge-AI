@@ -16,13 +16,15 @@ import { generateJson } from '../ai/router';
 import { profileFromProject, scoreKit } from './v2';
 import type { BusinessProfile } from './fill';
 
-export type PlanMode = 'single' | 'mix';
+export type PlanMode = 'single' | 'mix' | 'url';
 
 export interface PlanSection {
   id: string;
   role: string;
   title: string;
   kitName: string;
+  /** URL plans: the website part this section stands in for. */
+  matchedTo?: string;
 }
 
 export interface SitePlan {
@@ -35,6 +37,9 @@ export interface SitePlan {
   /** Extra pages to create after the home page. */
   pages: string[];
   aiUsed: boolean;
+  /** URL plans: the copied site's colours/fonts (used when you set no brand) and address. */
+  siteStyle?: { colors: Record<string, string | undefined>; fonts: Record<string, string | undefined> };
+  sourceUrl?: string;
 }
 
 /** Section types of a mixed home page, in reading order. */
@@ -134,11 +139,45 @@ Answer as JSON: {"kit": "<exact kit name>", "reason": "<one short sentence for t
 }
 
 /** Validate a plan coming back from the browser before generating from it. */
+const HEXV = z.string().regex(/^#[0-9a-f]{3,8}$/i);
 export const PlanInput = z.object({
-  mode: z.enum(['single', 'mix']),
+  mode: z.enum(['single', 'mix', 'url']),
   kitId: z.string().min(1).max(64),
-  sections: z.array(z.object({ id: z.string().min(1).max(64), role: z.string().max(30) })).max(12).default([]),
+  sections: z.array(z.object({ id: z.string().min(1).max(64), role: z.string().max(30) })).max(14).default([]),
+  siteStyle: z.object({
+    colors: z.object({ primary: HEXV.optional(), secondary: HEXV.optional(), text: HEXV.optional(), background: HEXV.optional() }).partial().default({}),
+    fonts: z.object({ heading: z.string().regex(/^[\p{L}\p{N} \-]{1,60}$/u).optional(), body: z.string().regex(/^[\p{L}\p{N} \-]{1,60}$/u).optional() }).partial().default({}),
+  }).optional(),
 });
+
+/** "Copy the structure of a website": parts → closest library sections, site colours/fonts, the site's own pages. */
+export async function makeUrlPlan(project: Project, url: string): Promise<SitePlan | { error: string }> {
+  const { fetchSite } = await import('../url-import/fetch-site');
+  const { analyseSite, matchParts } = await import('../url-import/rebuild');
+  const { extractStyle, toHex } = await import('../url-import/convert');
+  const { menuLinks } = await import('../url-import/fetch-site');
+  const profile = profileFromProject(project);
+  const { html, cssTexts, base } = await fetchSite(url);
+  const parts = analyseSite(html);
+  if (parts.length < 2) return { error: "Couldn't find a page layout there. The site may build its content with JavaScript only; try another page." };
+  const { picks, baseKitId, baseKitName } = await matchParts(parts, profile);
+  if (!picks.length || !baseKitId) return { error: 'No matching sections in the library yet.' };
+  const style = extractStyle(html, cssTexts);
+  const colors = Object.fromEntries(Object.entries(style.colors).map(([k, v]) => [k, v ? toHex(v) ?? undefined : undefined]).filter(([, v]) => v));
+  const sitePages = menuLinks(html, base, 6).map((l) => l.label).filter((l) => !/^home$/i.test(l));
+  const kits = new Set(picks.map((p) => p.kitName)).size;
+  return {
+    mode: 'url',
+    kitId: baseKitId,
+    kitName: baseKitName ?? '',
+    reason: `${base.hostname} has ${parts.length} parts; each is rebuilt with the closest section from your library (${kits} kit${kits === 1 ? '' : 's'}). Header, footer${Object.keys(colors).length ? '' : ', colours and fonts'} come from ${baseKitName}${Object.keys(colors).length ? `; colours and fonts follow ${base.hostname} unless you set your own brand` : ''}.`,
+    sections: picks.map((p) => ({ id: p.id, role: p.role, title: p.title, kitName: p.kitName, matchedTo: p.matchedTo })),
+    pages: sitePages.length ? [...new Set(sitePages)].slice(0, 5) : defaultPages(profile),
+    aiUsed: false,
+    siteStyle: { colors, fonts: style.fonts },
+    sourceUrl: base.origin + base.pathname,
+  };
+}
 
 /** All kits that can build a site, for the "choose a kit" list. */
 export async function listPlanKits() {
