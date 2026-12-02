@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SiteForge Connector
  * Description: Lets SiteForge AI publish Elementor pages to this site (and optionally copy their images into the Media Library).
- * Version: 1.2.0
+ * Version: 1.2.1
  * Requires at least: 5.6
  * Requires PHP: 7.4
  * Author: SiteForge AI
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SITEFORGE_CONNECTOR_VERSION', '1.2.0');
+define('SITEFORGE_CONNECTOR_VERSION', '1.2.1');
 
 require_once __DIR__ . '/forms.php';
 
@@ -115,6 +115,20 @@ function siteforge_connector_save_page(WP_REST_Request $request) {
     $page_id = (int) $result;
 
     update_post_meta($page_id, '_siteforge_page', '1');
+    // The template kit's colours/fonts/theme styles for this page (printed in wp_head, see below).
+    if (isset($params['css'])) {
+        $css = (string) $params['css'];
+        $css = str_replace('<', '\\3c ', $css); // can never close the <style> tag
+        update_post_meta($page_id, '_siteforge_css', wp_slash(mb_substr($css, 0, 200000)));
+    }
+    if (isset($params['fontsUrl'])) {
+        $fonts = (string) $params['fontsUrl'];
+        if (strpos($fonts, 'https://fonts.googleapis.com/') === 0) {
+            update_post_meta($page_id, '_siteforge_fonts', esc_url_raw($fonts));
+        } else {
+            delete_post_meta($page_id, '_siteforge_fonts');
+        }
+    }
     // Where this page's form messages are emailed (set by an editor, never by visitors).
     if (isset($params['notifyEmail'])) {
         $notify = sanitize_email($params['notifyEmail']);
@@ -248,3 +262,28 @@ function siteforge_connector_save_menu(WP_REST_Request $request) {
     }
     return ['id' => $menu_id, 'slug' => $slug, 'name' => $name, 'count' => $count];
 }
+
+/** SiteForge pages: mark the body and add the template kit's styles, on that page only. */
+function siteforge_connector_is_page() {
+    return is_singular('page') && get_post_meta(get_queried_object_id(), '_siteforge_page', true) === '1';
+}
+add_filter('body_class', function ($classes) {
+    if (siteforge_connector_is_page()) {
+        $classes[] = 'siteforge-page';
+    }
+    return $classes;
+});
+add_action('wp_head', function () {
+    if (!siteforge_connector_is_page()) {
+        return;
+    }
+    $id    = get_queried_object_id();
+    $fonts = get_post_meta($id, '_siteforge_fonts', true);
+    $css   = get_post_meta($id, '_siteforge_css', true);
+    if ($fonts) {
+        echo '<link rel="stylesheet" id="siteforge-fonts" href="' . esc_url($fonts) . '">' . "\n";
+    }
+    if ($css) {
+        echo '<style id="siteforge-kit">' . str_replace('<', '\\3c ', $css) . "</style>\n";
+    }
+}, 100);

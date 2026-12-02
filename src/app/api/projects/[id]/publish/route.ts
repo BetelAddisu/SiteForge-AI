@@ -10,6 +10,7 @@ import { requireUser } from '@/lib/auth/server';
 import { getWordPressConnection, recordDeployment, WordPressClient, WordPressError, EncryptionKeyMissingError } from '@/lib/wordpress';
 import { UnsafeUrlError } from '@/lib/security/safe-url';
 import { bakeGlobals } from '@/lib/generator/kit-style';
+import { kitStylesForPublish } from '@/lib/preview/render';
 import type { EditorNode } from '@/lib/editor/tree';
 import { convertForms, hasForms } from '@/lib/forms/siteforge-form';
 import { profileFromProject } from '@/lib/generator/v2';
@@ -75,6 +76,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       importImages: body?.importImages !== false,
       // Form messages from this page go to the business email (else WordPress's admin email).
       notifyEmail: profile.contact?.email || '',
+      // The kit's colours/fonts/theme styles, so the page doesn't take the WordPress site's own kit look.
+      ...(kitSettings ? kitStylesForPublish(kitSettings) : {}),
     });
     await recordDeployment(id, result.id, result.link, pageSlug);
     if (result.status === 'publish' && pageSlug === HOME) await prisma.project.update({ where: { id }, data: { status: 'PUBLISHED' } });

@@ -268,6 +268,19 @@ ${body}
     }
     if (next) next.addEventListener('click', function() { step('next'); });
     if (prev) prev.addEventListener('click', function() { step('prev'); });
+    // Autoplay (Elementor's default): advance, wrap to the start, pause on hover / while editing.
+    var root = track.closest('[data-autoplay]');
+    var delay = root ? parseInt(root.getAttribute('data-autoplay')) || 5000 : 0;
+    if (delay) {
+      var hover = false;
+      track.addEventListener('mouseenter', function() { hover = true; });
+      track.addEventListener('mouseleave', function() { hover = false; });
+      setInterval(function() {
+        if (hover || document.documentElement.classList.contains('sf-editing')) return;
+        if (track.scrollLeft >= track.scrollWidth - track.clientWidth - 2) track.scrollTo({ left: 0, behavior: 'smooth' });
+        else step('next');
+      }, Math.max(delay, 1500));
+    }
   });
 
   // Tabs switching
@@ -746,4 +759,33 @@ function buildStaticCss(
   /* --- Responsive overrides (from *_tablet / *_mobile / *_widescreen settings) --- */
   ${collectResponsiveCss(elements as unknown as ResponsiveNode[])}
 `;
+}
+
+/**
+ * The kit's site-wide styles for publishing to WordPress: global colour/font
+ * variables, theme styles (body, headings, links, buttons) and the Google Fonts
+ * URL. Scoped to `scope` (the plugin adds `siteforge-page` to the page's body),
+ * so they beat the WordPress site's own Elementor kit on that page only.
+ */
+export function kitSiteCss(
+  globalKitPageSettings: Record<string, unknown> | undefined,
+  extractKit: RenderDocumentOptions['extractKit'],
+  scope = 'body.siteforge-page'
+): { css: string; fontsUrl: string } {
+  const kitStyles = extractKit([], globalKitPageSettings);
+  const resolved = resolveKitStyles(kitStyles);
+  const fonts = new Set<string>();
+  Object.values(resolved.typography).forEach((t) => { if (t.fontFamily && /^[A-Za-z0-9 ]+$/.test(t.fontFamily)) fonts.add(t.fontFamily); });
+  if (resolved.defaultFonts.heading && /^[A-Za-z0-9 ]+$/.test(resolved.defaultFonts.heading)) fonts.add(resolved.defaultFonts.heading);
+  if (resolved.defaultFonts.body && /^[A-Za-z0-9 ]+$/.test(resolved.defaultFonts.body)) fonts.add(resolved.defaultFonts.body);
+  const fontsUrl = fonts.size ? `https://fonts.googleapis.com/css2?${[...fonts].map((f) => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:wght@400;500;600;700`).join('&')}&display=swap` : '';
+  const ss = new Stylesheet();
+  buildKitThemeCss(globalKitPageSettings || {}, resolved.colors, ss, scope);
+  const vars = buildKitCssVars(resolved, kitStyles.defaultGenericFonts || 'Sans-serif');
+  const body = [
+    resolved.defaultFonts.body && `font-family: ${resolved.defaultFonts.body}, sans-serif;`,
+    resolved.colors.text && `color: ${resolved.colors.text};`,
+    resolved.pageBackground && `background: ${resolved.pageBackground};`,
+  ].filter(Boolean).join(' ');
+  return { css: guardCss(`${scope} { ${vars} ${body} }\n${ss.toString()}`), fontsUrl };
 }

@@ -183,6 +183,15 @@ Plan: docs/ROADMAP.md (Phases 7–13), docs/prd/04-dynamic-sites.md.
 - Test-cleanup note: one multi-page test project was left by a failed cleanup and deleted directly in the DB (only that row, by id + name).
 - Not done yet (next session): Phase 11 library scale-up, Phase 12 drag and drop, Phase 13 generation v3/AI assistant; generation does not yet create extra pages automatically (pages are added in the editor).
 
+
+## Betel's test of Phases 7–10 (2 Dec 2026) and fixes
+Betel: connection OK; AI check Gemini/Groq/Cloudflare OK, OpenRouter rate-limited upstream (free model busy; it is the last fallback); About page from kit OK; no double header. Problems → causes → fixes:
+- Booking form "Sorry, something went wrong", nothing saved → plugin script used `f.action`, which returns the hidden `<input name="action">`, not the URL (Verified: fixed with `getAttribute('action')`, checked in Chromium against the real plugin HTML). Connector 1.2.1.
+- Colours differ preview vs WordPress → widgets without their own colour fall back to the WordPress site's own Elementor kit globals. Fix: publish sends the template kit's global colour/font variables + theme styles + Google Fonts URL; plugin stores them per page and prints them scoped to `body.siteforge-page` (beats `.elementor-kit-N`). (To verify on Betel's site.)
+- No movement/carousel in the Preview tab → its iframe had `sandbox="allow-same-origin"` (no scripts). Now `allow-scripts allow-forms`. Image carousel had no autoplay → added (Elementor default 5 s, pause on hover/editing). My earlier test opened the render URL directly, so it missed the iframe.
+- "youtube" everywhere: project has one service and empty services list; added pages were filled without AI → added pages now use AI (router) on top of the user's details.
+- Seen in the editor: `elementskit-header-offcanvas` shows the "not yet supported" box (editor only). Not fixed yet.
+
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
 - 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.

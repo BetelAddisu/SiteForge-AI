@@ -630,7 +630,8 @@ export default function ProjectDetailPage() {
                       src={`/api/projects/${projectId}/render`}
                       title="Website Preview"
                       className="w-full h-full border-0"
-                      sandbox="allow-same-origin"
+                      // Scripts on (animations, carousels, menus between pages); no same-origin, so the page can't reach the app.
+                      sandbox="allow-scripts allow-forms"
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">

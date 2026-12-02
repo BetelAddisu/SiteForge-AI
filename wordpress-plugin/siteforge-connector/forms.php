@@ -124,7 +124,7 @@ function siteforge_form_shortcode($atts) {
     echo '</form>';
     if ($n === 1) {
         // Small enhancement: send without leaving the page. Without JS the form still works.
-        echo "<script>document.addEventListener('submit',function(e){var f=e.target;if(!f.classList||!f.classList.contains('sf-form'))return;e.preventDefault();var s=f.querySelector('.sf-form-status'),b=f.querySelector('button');b.disabled=true;s.textContent='Sending…';var d=new FormData(f);d.append('sf_ajax','1');fetch(f.action,{method:'POST',body:d,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){if(j&&j.success){f.reset();s.textContent=f.getAttribute('data-success');}else{s.textContent=(j&&j.data&&j.data.message)||'Sorry, something went wrong.';}}).catch(function(){s.textContent='Sorry, something went wrong. Please try again.';}).finally(function(){b.disabled=false;});});</script>";
+        echo "<script>document.addEventListener('submit',function(e){var f=e.target;if(!f.classList||!f.classList.contains('sf-form'))return;e.preventDefault();var s=f.querySelector('.sf-form-status'),b=f.querySelector('button');b.disabled=true;s.textContent='Sending…';var d=new FormData(f);d.append('sf_ajax','1');fetch(f.getAttribute('action'),{method:'POST',body:d,credentials:'same-origin'}).then(function(r){return r.json().catch(function(){return null;})}).then(function(j){if(j&&j.success){f.reset();s.textContent=f.getAttribute('data-success');}else{s.textContent=(j&&j.data&&j.data.message)||'Sorry, something went wrong.';}}).catch(function(){s.textContent='Sorry, something went wrong. Please try again.';}).finally(function(){b.disabled=false;});});</script>";
     }
     return ob_get_clean();
 }

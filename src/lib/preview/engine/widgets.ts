@@ -920,7 +920,7 @@ function renderImageCarousel(settings: Record<string, unknown>): string {
   ).join('');
   const n = carouselImages.length;
   return `<div class="elementor-swiper">
-    <div class="elementor-image-carousel-wrapper elementor-main-swiper swiper" role="region" aria-roledescription="carousel" aria-label="${esc((settings.slides_name as string) || 'Carousel')}" dir="ltr" data-total="${n}">
+    <div class="elementor-image-carousel-wrapper elementor-main-swiper swiper" role="region" aria-roledescription="carousel" aria-label="${esc((settings.slides_name as string) || 'Carousel')}" dir="ltr" data-total="${n}"${settings.autoplay !== 'no' ? ` data-autoplay="${Number((settings.autoplay_speed as number) || 5000)}"` : ''}>
       <div class="swiper-wrapper">${items}</div>
       ${n > 1 ? `<div class="swiper-pagination">${bullets}</div>
       <div class="elementor-swiper-button elementor-swiper-button-prev" role="button" tabindex="0" aria-label="Previous"><i class="eicon-chevron-left" aria-hidden="true"></i></div>

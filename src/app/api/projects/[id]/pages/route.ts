@@ -29,6 +29,8 @@ const titleBlock = (title: string): EditorNode => ({
   elements: [{ id: rid(), elType: 'widget', widgetType: 'heading', settings: { title, header_size: 'h1', align: 'center' } }],
 });
 
+export const maxDuration = 60;
+
 export async function GET(_r: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const r = await owned(id);

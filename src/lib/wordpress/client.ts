@@ -120,7 +120,7 @@ export class WordPressClient {
     }
   }
 
-  async publishPage(page: { id?: number; title: string; slug?: string; status: 'draft' | 'publish'; elementorData: unknown[]; html?: string; importImages?: boolean; notifyEmail?: string; fullPage?: boolean }): Promise<PublishResult> {
+  async publishPage(page: { id?: number; title: string; slug?: string; status: 'draft' | 'publish'; elementorData: unknown[]; html?: string; importImages?: boolean; notifyEmail?: string; fullPage?: boolean; css?: string; fontsUrl?: string }): Promise<PublishResult> {
     return this.request<PublishResult>('/siteforge/v1/pages', { method: 'POST', body: JSON.stringify(page) });
   }
 

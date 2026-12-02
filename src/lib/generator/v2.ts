@@ -207,10 +207,10 @@ export function isStaleGeneration(project: Pick<Project, 'status' | 'updatedAt'>
 
 /**
  * Multi-page sites: build one more page (e.g. "About") from the project's kit,
- * without its header/footer (those are shared), with text from the user's
- * details (no AI call, to save the free quota). Null if the kit has no such page.
+ * without its header/footer (those are shared), with text written by AI
+ * (falling back to the user's details). Null if the kit has no such page.
  */
-export async function buildKitPage(project: Project, title: string, match: RegExp): Promise<EditorNode[] | null> {
+export async function buildKitPage(project: Project, title: string, match: RegExp, opts: { useAI?: boolean } = {}): Promise<EditorNode[] | null> {
   if (!project.kitId) return null;
   const templates = await prisma.template.findMany({ where: { kitId: project.kitId }, select: { id: true, name: true, category: true } });
   const t = templates.find((x) => match.test(x.name) && !['header', 'footer', 'error', 'coming-soon', 'global-styles'].includes(x.category));
@@ -220,6 +220,11 @@ export async function buildKitPage(project: Project, title: string, match: RegEx
   const profile = profileFromProject(project);
   const slots = collectSlots(body);
   const replacements = deterministicFill(slots, profile, undefined, { replaceAll: true });
+  // AI on top (the router falls back across free providers); the user's details stay as the base.
+  if (opts.useAI !== false) {
+    const r = await aiFill(slots, profile).catch(() => null);
+    if (r?.used) Object.assign(replacements, r.replacements);
+  }
   let elements = applySlots(body.map((s) => s.node), slots, replacements);
   elements = applySocialLinks(elements, profile.socialLinks);
   return ensureUniqueIds(elements);

@@ -7,7 +7,7 @@
  * column widths, section backgrounds/overlays, and shape dividers.
  */
 
-import { renderDocument } from './engine/document';
+import { renderDocument, kitSiteCss } from './engine/document';
 
 export interface ElementorNode {
   id: string;
@@ -372,4 +372,9 @@ export function renderElementorToHtml(
     resolveTemplate: options?.resolveTemplate,
     menu: options?.menu,
   });
+}
+
+/** Kit-wide styles (colours, fonts, theme styles) to send along when publishing to WordPress. */
+export function kitStylesForPublish(globalKitPageSettings: Record<string, unknown> | undefined): { css: string; fontsUrl: string } {
+  return kitSiteCss(globalKitPageSettings, extractKitStyles);
 }
