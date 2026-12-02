@@ -65,7 +65,7 @@ export interface AiFillResult {
 const CHUNK = 100; // fewer requests: the Gemini free tier allows only ~20 per day
 const PARALLEL = 4;
 
-export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { only?: ProviderId[]; env?: Record<string, string | undefined>; instruction?: string } = {}): Promise<AiFillResult> {
+export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { only?: ProviderId[]; env?: Record<string, string | undefined>; instruction?: string; budgetMs?: number } = {}): Promise<AiFillResult> {
   const sendable = slots.filter((s) => s.kind !== 'testimonial' && s.kind !== 'name' && !(s.role === 'testimonials' && s.kind === 'label'));
   if (!sendable.length) return { replacements: {}, used: false, slotsSent: 0 };
 
@@ -75,7 +75,10 @@ export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { only?: P
   const results: { items: { key: string; text: string }[] }[] = [];
   const errors: string[] = [];
   const providers = new Set<string>();
+  // Time budget: chunks not started in time keep the text from the user's details.
+  const deadline = Date.now() + (opts.budgetMs ?? 150_000);
   for (let i = 0; i < chunks.length; i += PARALLEL) {
+    if (Date.now() > deadline) { errors.push('AI time budget reached'); continue; }
     // The router tries Gemini → Groq → Cloudflare → OpenRouter until one answers.
     const batch = await Promise.all(chunks.slice(i, i + PARALLEL).map((c) => generateJson(ResultSchema, buildPrompt(c, p, opts.instruction), { only: opts.only, env: opts.env }).catch((e) => ({ success: false as const, error: String(e), data: undefined, provider: undefined, tried: [] }))));
     for (const r of batch) {

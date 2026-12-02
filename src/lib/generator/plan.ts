@@ -52,9 +52,10 @@ const KitChoice = z.object({ kit: z.string(), reason: z.string(), pages: z.array
 
 /** Rank kits by word match; ties shuffled so repeated plans can differ. */
 async function candidateKits(profile: BusinessProfile, limit = 40) {
-  const kits = await prisma.templateKit.findMany({ where: { importStatus: 'COMPLETE', templates: { some: { category: 'home' } } }, select: { id: true, name: true } });
+  const kits = await prisma.templateKit.findMany({ where: { importStatus: 'COMPLETE', templates: { some: { category: 'home' } } }, select: { id: true, name: true, industry: true } });
   return kits
-    .map((k) => ({ ...k, score: scoreKit(k.name, profile) + Math.random() * 0.5 }))
+    // the kit's category (industry) counts too, when the kit has one
+    .map((k) => ({ ...k, score: scoreKit(`${k.name} ${k.industry ?? ''}`, profile) + Math.random() * 0.5 }))
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 }
@@ -93,7 +94,7 @@ async function mixSections(profile: BusinessProfile, baseKitName: string): Promi
   return out;
 }
 
-export async function makePlan(project: Project, mode: PlanMode): Promise<SitePlan | null> {
+export async function makePlan(project: Project, mode: PlanMode, chosenKitId?: string): Promise<SitePlan | null> {
   const profile = profileFromProject(project);
   const kits = await candidateKits(profile);
   if (!kits.length) return null;
@@ -102,6 +103,13 @@ export async function makePlan(project: Project, mode: PlanMode): Promise<SitePl
   let reason = kit.score >= 1 ? `Its name matches your business (${profile.industry || profile.mainService || 'your details'}).` : 'A well-structured kit from the library (no kit name matched your business closely).';
   let pages = defaultPages(profile);
   let aiUsed = false;
+
+  // The user picked a kit: use it; AI only suggests pages.
+  const chosen = chosenKitId ? await prisma.templateKit.findFirst({ where: { id: chosenKitId, importStatus: 'COMPLETE' }, select: { id: true, name: true, industry: true } }) : null;
+  if (chosen) {
+    const sections = mode === 'mix' ? await mixSections(profile, chosen.name) : [];
+    return { mode, kitId: chosen.id, kitName: chosen.name, reason: mode === 'mix' ? `You chose this kit. Header, footer, colours and fonts come from it; the page sections are the best matches from ${new Set(sections.map((s) => s.kitName)).size} kits.` : 'You chose this kit.', sections, pages, aiUsed: false };
+  }
 
   const ai = await generateJson(KitChoice, `You help choose a website template kit for a small business.
 Business: ${profile.businessName}${profile.industry ? `, industry: ${profile.industry}` : ''}${profile.mainService ? `, main service: ${profile.mainService}` : ''}.
@@ -131,3 +139,9 @@ export const PlanInput = z.object({
   kitId: z.string().min(1).max(64),
   sections: z.array(z.object({ id: z.string().min(1).max(64), role: z.string().max(30) })).max(12).default([]),
 });
+
+/** All kits that can build a site, for the "choose a kit" list. */
+export async function listPlanKits() {
+  const kits = await prisma.templateKit.findMany({ where: { importStatus: 'COMPLETE', templates: { some: { category: 'home' } } }, select: { id: true, name: true, industry: true }, orderBy: { name: 'asc' } });
+  return kits.map((k) => ({ id: k.id, name: k.name.replace(/\s*[-–|]?\s*Elementor( Pro)? Template Kit\s*$/i, '').replace(/\s*Template Kit\s*$/i, ''), industry: k.industry }));
+}

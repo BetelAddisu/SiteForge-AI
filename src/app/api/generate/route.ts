@@ -12,7 +12,7 @@ import { handleGenerate } from '@/lib/generator/handle-request';
 import { requireUser } from '@/lib/auth/server';
 
 
-export const maxDuration = 60;
+export const maxDuration = 300; // big kit pages + AI text can take over a minute (library import uses 300 too)
 
 /** Start generation for a project (Generator page and project page). */
 export async function POST(request: Request) {

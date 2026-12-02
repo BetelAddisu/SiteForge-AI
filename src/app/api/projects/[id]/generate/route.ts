@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { handleGenerate } from '@/lib/generator/handle-request';
 import { prisma } from '@/lib/prisma';
 import { createServerSupabaseClient } from '@/lib/database/server-supabase';
-export const maxDuration = 60;
+export const maxDuration = 300; // big kit pages + AI text can take over a minute (library import uses 300 too)
 
 // POST - Trigger generation for a project (generator v2)
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {

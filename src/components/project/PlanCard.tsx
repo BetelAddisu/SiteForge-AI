@@ -4,7 +4,7 @@
  * "Plan my website": see the plan (kit and why, mixed sections, pages) before
  * generating, then generate the home page and every chosen page with AI text.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,15 @@ interface Plan {
   aiUsed: boolean;
 }
 
+/** Read a response as JSON; a timeout/crash page from the host becomes a clear message. */
+async function readJson(r: Response): Promise<Record<string, unknown> & { error?: string }> {
+  const text = await r.text();
+  try { return JSON.parse(text); } catch {
+    if (/timeout|timed out|FUNCTION_INVOCATION/i.test(text) || r.status === 504) return { error: 'The server took too long. Try again; if it keeps happening, untick some pages or choose "One template kit".' };
+    return { error: `The server had a problem (${r.status}). Try again in a minute.` };
+  }
+}
+
 const ROLE: Record<string, string> = { hero: 'Hero', about: 'About', services: 'Services', features: 'Features', stats: 'Numbers', testimonials: 'Testimonials', cta: 'Call to action', contact: 'Contact' };
 
 export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; hasSite: boolean; onDone: () => void | Promise<void> }) {
@@ -31,18 +40,24 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [kits, setKits] = useState<{ id: string; name: string; industry: string | null }[]>([]);
+  const [kitChoice, setKitChoice] = useState('');
+  useEffect(() => {
+    fetch(`/api/projects/${projectId}/plan`).then((r) => r.json()).then((j) => setKits(j.kits ?? [])).catch(() => {});
+  }, [projectId]);
 
   const makePlan = async () => {
     setBusy('Making a plan…');
     setError(null);
     setDone(false);
     try {
-      const r = await fetch(`/api/projects/${projectId}/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode }) });
-      const j = await r.json();
+      const r = await fetch(`/api/projects/${projectId}/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode, kitId: kitChoice || undefined }) });
+      const j = await readJson(r);
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
-      setPlan(j.plan);
-      setExistingPages(j.existingPages ?? 0);
-      setPages(new Set(j.plan.pages));
+      const p = j.plan as Plan;
+      setPlan(p);
+      setExistingPages(Number(j.existingPages ?? 0));
+      setPages(new Set(p.pages));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -57,13 +72,13 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
     try {
       setBusy('Building the home page and writing its text…');
       const r = await fetch(`/api/projects/${projectId}/generate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: { mode: plan.mode, kitId: plan.kitId, sections: plan.sections.map((s) => ({ id: s.id, role: s.role })) }, replacePages: true }) });
-      const j = await r.json();
+      const j = await readJson(r);
       if (!r.ok || !j.success) throw new Error(j.error || `Error ${r.status}`);
       const list = [...pages];
       for (const [i, title] of list.entries()) {
         setBusy(`Page ${i + 1} of ${list.length}: ${title}…`);
         const pr = await fetch(`/api/projects/${projectId}/pages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, start: 'kit' }) });
-        if (!pr.ok) { const pj = await pr.json().catch(() => ({})); throw new Error(`${title}: ${pj.error || pr.status}`); }
+        if (!pr.ok) { const pj = await readJson(pr); throw new Error(`Home page is done, but the page "${title}" failed: ${pj.error || pr.status}. You can add it later in the editor.`); }
       }
       setDone(true);
       await onDone();
@@ -84,6 +99,12 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
         <div className="flex flex-wrap gap-4 text-sm" role="radiogroup" aria-label="How to build">
           <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'single'} onChange={() => setMode('single')} /> One template kit</label>
           <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'mix'} onChange={() => setMode('mix')} /> Mix the best sections from several kits</label>
+          <label className="flex items-center gap-2">Template kit
+            <select className="max-w-[18rem] rounded-md border px-2 py-1 text-sm" value={kitChoice} onChange={(e) => setKitChoice(e.target.value)} data-testid="plan-kit">
+              <option value="">AI recommendation</option>
+              {kits.map((k) => <option key={k.id} value={k.id}>{k.name}{k.industry ? ` (${k.industry})` : ''}</option>)}
+            </select>
+          </label>
           <Button size="sm" variant="outline" onClick={makePlan} disabled={busy !== null} data-testid="make-plan">{plan ? 'Make another plan' : 'Make a plan'}</Button>
         </div>
 

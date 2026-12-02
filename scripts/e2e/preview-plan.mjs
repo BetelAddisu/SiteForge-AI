@@ -23,30 +23,37 @@ try {
   await page.fill('#email', creds.email); await page.fill('#password', creds.password);
   await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login')), page.click('button[type=submit]')]);
   projectId = await page.evaluate(async () => {
-    const r = await fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ businessName: 'E2E plan test (auto-deleted)', industry: 'Hair salon', description: 'A friendly hair salon in Addis Ababa offering cuts, colour and bridal styling.', mainService: 'Haircuts', services: ['Colour', 'Bridal styling'], contact: { email: 'hello@salon.example', phone: '+251 911 000 000' } }) });
+    const r = await fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ businessName: 'E2E plan test (auto-deleted)', ...(process.env.CREATIVE ? { industry: 'Creative', description: 'A premium digital media hub specialising in video production and social media content for YouTube and TikTok.', mainService: 'Video production', services: ['Social media content', 'Editing'] } : { industry: 'Hair salon', description: 'A friendly hair salon in Addis Ababa offering cuts, colour and bridal styling.', mainService: 'Haircuts', services: ['Colour', 'Bridal styling'] }), contact: { email: 'hello@salon.example', phone: '+251 911 000 000' } }) });
     return (await r.json()).project.id;
   });
   await page.goto(`${origin}/projects/${projectId}`);
-  await page.locator('[data-testid=plan-card] input[type=radio]').nth(1).check();
+  // SINGLE=1: one kit; KIT_MATCH=text: choose that kit in the list (else AI recommendation)
+  await page.locator('[data-testid=plan-card] input[type=radio]').nth(process.env.SINGLE ? 0 : 1).check();
+  if (process.env.KIT_MATCH) {
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=plan-kit] option').length > 1);
+    const value = await page.locator('[data-testid=plan-kit] option', { hasText: process.env.KIT_MATCH }).first().getAttribute('value');
+    await page.selectOption('[data-testid=plan-kit]', value);
+  }
   await page.click('[data-testid=make-plan]');
   await page.locator('[data-testid=plan]').waitFor({ timeout: 60000 });
   const planText = await page.locator('[data-testid=plan]').innerText();
   console.log(planText.replace(/\n+/g, ' | ').slice(0, 600));
   const kits = (planText.match(/from ([^\n|]+)/g) || []).map((x) => x.trim());
-  check('plan lists mixed sections from more than one kit', new Set(kits).size >= 2, `${kits.length} sections, ${new Set(kits).size} kits`);
+  if (process.env.SINGLE) check('plan uses the chosen kit', !process.env.KIT_MATCH || planText.includes(process.env.KIT_MATCH), planText.split('\n')[0]);
+  else check('plan lists mixed sections from more than one kit', new Set(kits).size >= 2, `${kits.length} sections, ${new Set(kits).size} kits`);
   check('plan suggests pages', (await page.locator('[data-testid=plan] input[type=checkbox]').count()) >= 2);
   await page.screenshot({ path: `${shots}/plan.png` });
   // keep it small: only two extra pages
   const boxes = page.locator('[data-testid=plan] input[type=checkbox]');
   const n = await boxes.count();
-  for (let i = 2; i < n; i++) await boxes.nth(i).uncheck();
+  for (let i = Number(process.env.KEEP_PAGES ?? 2); i < n; i++) await boxes.nth(i).uncheck();
   page.once('dialog', (d) => d.accept());
   await page.click('[data-testid=generate-plan]');
   await page.locator('[data-testid=plan-done], [data-testid=plan-card] .text-red-700').first().waitFor({ timeout: 240000 });
   const err = await page.locator('[data-testid=plan-card] .text-red-700').count() ? await page.locator('[data-testid=plan-card] .text-red-700').innerText() : '';
   check('generated home + pages without error', !err, err);
   const pages = await page.evaluate(async (id) => (await (await fetch(`/api/projects/${id}/pages`)).json()).pages.map((p) => p.title), projectId);
-  check('pages created', pages.length === 3, pages.join(', '));
+  check('pages created', pages.length === 1 + Math.min(n, Number(process.env.KEEP_PAGES ?? 2)), pages.join(', '));
   const gen = await page.evaluate(async (id) => (await (await fetch(`/api/projects/${id}`)).json()), projectId);
   const g = gen.project?.generatedContent ?? gen.generatedContent;
   console.log('ai:', JSON.stringify(g?.ai));

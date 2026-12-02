@@ -16,7 +16,7 @@ import { deterministicFill, applySocialLinks, sweepLorem } from '@/lib/generator
 import { aiFill } from '@/lib/generator/ai-fill';
 import { profileFromProject } from '@/lib/generator/v2';
 
-export const maxDuration = 30;
+export const maxDuration = 120;
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireUser();

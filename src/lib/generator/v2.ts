@@ -113,9 +113,9 @@ async function pickKit(project: Project, profile: BusinessProfile): Promise<{ ki
     kit = (await prisma.templateKit.findUnique({ where: { id: project.kitId }, include })) ?? (await prisma.templateKit.findUnique({ where: { slug: project.kitId }, include }));
   }
   if (!kit) {
-    const kits = await prisma.templateKit.findMany({ where: { importStatus: 'COMPLETE', templates: { some: { category: 'home' } } }, select: { id: true, name: true } });
+    const kits = await prisma.templateKit.findMany({ where: { importStatus: 'COMPLETE', templates: { some: { category: 'home' } } }, select: { id: true, name: true, industry: true } });
     if (!kits.length) return null;
-    const ranked = kits.map((k) => ({ k, s: scoreKit(k.name, profile) })).sort((a, b) => b.s - a.s);
+    const ranked = kits.map((k) => ({ k, s: scoreKit(`${k.name} ${k.industry ?? ''}`, profile) })).sort((a, b) => b.s - a.s);
     const top = ranked.filter((r) => r.s === ranked[0].s).slice(0, 5);
     const choice = top[Math.floor(Math.random() * top.length)].k;
     kit = await prisma.templateKit.findUnique({ where: { id: choice.id }, include });
