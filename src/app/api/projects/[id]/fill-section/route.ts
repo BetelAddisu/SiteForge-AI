@@ -1,5 +1,7 @@
 /**
- * POST /api/projects/:id/fill-section  { section, role, useAI? }
+ * POST /api/projects/:id/fill-section  { section, role, useAI?, rewrite?, instruction? }
+ * rewrite: keep the current text as the base and let AI rewrite it (editor's "Rewrite with AI"),
+ * optionally following the editor's instruction ("shorter", "friendlier", "in Amharic"…).
  * Rewrites a section's text for this project's business (same rules as
  * generation: real facts, no invented people, no lorem ipsum). Used when a
  * section is inserted from the library.
@@ -33,13 +35,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const profile = profileFromProject(project);
   const slots = collectSlots([{ node: section, role }], 120);
-  const replacements = deterministicFill(slots, profile, undefined, { replaceAll: true });
+  const rewrite = body?.rewrite === true;
+  const instruction = typeof body?.instruction === 'string' ? body.instruction.replace(/[\r\n]+/g, ' ').trim().slice(0, 300) : '';
+  const replacements: Record<string, string> = rewrite ? {} : deterministicFill(slots, profile, undefined, { replaceAll: true });
   let ai: { used: boolean; error?: string } = { used: false };
-  // AI only when asked: the free tier allows ~20 requests a day.
-  if (body?.useAI === true && slots.length) {
-    const r = await aiFill(slots, profile).catch((e) => ({ replacements: {}, used: false, error: String(e), slotsSent: 0 }));
+  // AI only when asked.
+  if ((body?.useAI === true || rewrite) && slots.length) {
+    const r = await aiFill(slots, profile, { instruction }).catch((e) => ({ replacements: {}, used: false, error: String(e), slotsSent: 0 }));
     Object.assign(replacements, r.replacements);
     ai = { used: r.used, error: r.error };
+    if (rewrite && !r.used) return NextResponse.json({ error: r.error || 'AI could not rewrite this section right now.' }, { status: 502 });
   }
   const [filled] = applySocialLinks(applySlots([section], slots, replacements), profile.socialLinks);
   return NextResponse.json({ section: filled, slots: slots.length, ai });

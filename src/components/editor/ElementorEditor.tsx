@@ -8,13 +8,13 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   ChevronDown, ChevronRight, ChevronUp, Copy, CornerLeftUp, Eye, EyeOff, Layers, Monitor, Redo, Save,
-  Smartphone, Tablet, Trash2, Undo, AlertTriangle, Loader2, LayoutTemplate, PanelLeft, PanelRight,
+  Smartphone, Tablet, Trash2, Undo, AlertTriangle, Loader2, LayoutTemplate, PanelLeft, PanelRight, Maximize, Minimize, Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { renderElementorToHtml, type BrandTokens, type ElementorNode } from '@/lib/preview/render';
 import { injectBridge } from '@/lib/editor/bridge';
 import {
-  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, insertSection, moveNode, updateSetting, type EditorNode,
+  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, insertSection, moveNode, replaceNode, updateSetting, type EditorNode,
 } from '@/lib/editor/tree';
 import { historyReducer, initHistory, isDirty } from '@/lib/editor/history';
 import { getFieldsFor, nodeLabel } from '@/lib/editor/widget-fields';
@@ -76,6 +76,16 @@ export default function ElementorEditor({
   // Hide the side panels to give the page more room.
   const [showLeft, setShowLeft] = useState(true);
   const [showRight, setShowRight] = useState(true);
+  const [fullScreen, setFullScreen] = useState(false);
+  useEffect(() => {
+    const on = () => setFullScreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  const toggleFullScreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen?.().catch(() => {});
+  };
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
@@ -324,6 +334,7 @@ export default function ElementorEditor({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-white px-3 py-2">
         <div className="flex items-center gap-1">
           <Button variant={showLeft ? 'secondary' : 'ghost'} size="sm" onClick={() => setShowLeft((v) => !v)} title="Show/hide layers" aria-label="Toggle layers panel" aria-pressed={showLeft}><PanelLeft className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="sm" onClick={toggleFullScreen} title={fullScreen ? 'Exit full screen (Esc)' : 'Full screen'} aria-label="Toggle full screen">{fullScreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}</Button>
           <Button variant={showRight ? 'secondary' : 'ghost'} size="sm" onClick={() => setShowRight((v) => !v)} title="Show/hide settings" aria-label="Toggle settings panel" aria-pressed={showRight}><PanelRight className="h-4 w-4" /></Button>
           <div className="mx-2 h-6 w-px bg-slate-200" />
           <Button variant="ghost" size="sm" onClick={() => dispatch({ type: 'undo' })} disabled={!history.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">
@@ -440,6 +451,8 @@ export default function ElementorEditor({
                 onDuplicate={doDuplicate}
                 onMove={doMove}
                 onSelectParent={(id) => setSelectedId(id)}
+                projectId={projectId}
+                onReplace={(n) => change(replaceNode(tree, n))}
               />
             ) : (
               <div className="p-6 text-center text-sm text-slate-500">
@@ -461,8 +474,10 @@ export default function ElementorEditor({
 }
 
 function PropertyPanel({
-  node, canUp, canDown, parentId, onField, onDelete, onDuplicate, onMove, onSelectParent,
+  node, canUp, canDown, parentId, onField, onDelete, onDuplicate, onMove, onSelectParent, projectId, onReplace,
 }: {
+  projectId?: string;
+  onReplace: (node: EditorNode) => void;
   node: EditorNode;
   canUp: boolean;
   canDown: boolean;
@@ -508,6 +523,7 @@ function PropertyPanel({
         </div>
       </div>
       <div className="flex-1 space-y-5 overflow-auto p-3">
+        {projectId && <AiRewrite key={node.id} projectId={projectId} node={node} onDone={onReplace} />}
         {form && <FormFields key={node.id} form={form} onChange={(next) => onField('shortcode', buildShortcode(next))} />}
         {content.length > 0 && <section className="space-y-3"><h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Content</h4>{content.map(render)}</section>}
         {repeater && (
@@ -628,6 +644,37 @@ function FormFields({ form, onChange }: { form: FormOptions; onChange: (next: Fo
           <textarea className={input} rows={3} value={(draft.services ?? []).join('\n')} onChange={(e) => set({ services: e.target.value.split('\n') })} />
         </label>
       )}
+    </section>
+  );
+}
+
+/** "Rewrite with AI": rewrites the selected element's text for the business, optionally following an instruction. */
+function AiRewrite({ projectId, node, onDone }: { projectId: string; node: EditorNode; onDone: (node: EditorNode) => void }) {
+  const [instruction, setInstruction] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch(`/api/projects/${projectId}/fill-section`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ section: node, rewrite: true, instruction }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      if (!j.slots) { setMsg('No text to rewrite here. Select a section or a text element.'); return; }
+      onDone(j.section as EditorNode);
+      setMsg('Rewritten. Undo (Ctrl+Z) brings the old text back.');
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="space-y-2 rounded-md border border-violet-200 bg-violet-50 p-2" data-testid="ai-rewrite">
+      <h4 className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-violet-700"><Sparkles className="h-3 w-3" /> Rewrite with AI</h4>
+      <input className="w-full rounded-md border border-input bg-white px-2 py-1 text-sm" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Optional: friendlier, shorter, more formal, in Amharic…" onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void run(); }} />
+      <Button type="button" size="sm" className="w-full" onClick={run} disabled={busy}>{busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1 h-4 w-4" />}{busy ? 'Writing…' : 'Rewrite this for my business'}</Button>
+      {msg && <p className="text-xs text-slate-600" role="status">{msg}</p>}
     </section>
   );
 }

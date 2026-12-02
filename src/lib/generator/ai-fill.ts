@@ -14,7 +14,7 @@ const ResultSchema = z.object({
   items: z.array(z.object({ key: z.string(), text: z.string() })),
 });
 
-export function buildPrompt(slots: Slot[], p: BusinessProfile): string {
+export function buildPrompt(slots: Slot[], p: BusinessProfile, instruction = ''): string {
   const facts = [
     `Business name: ${p.businessName}`,
     p.industry && `Industry: ${p.industry}`,
@@ -49,7 +49,7 @@ Rules:
 - Contact slots must use the real email/phone/address above, or a general call to action if none is given.
 - Return every key you were given, with plain text only (no HTML, no markdown).
 
-Slots (key | section | kind | length | original):
+${instruction ? `Extra instruction from the website editor (follow it, within the rules above): ${instruction}\n\n` : ''}Slots (key | section | kind | length | original):
 ${rows.join('\n')}`;
 }
 
@@ -65,7 +65,7 @@ export interface AiFillResult {
 const CHUNK = 100; // fewer requests: the Gemini free tier allows only ~20 per day
 const PARALLEL = 4;
 
-export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { only?: ProviderId[]; env?: Record<string, string | undefined> } = {}): Promise<AiFillResult> {
+export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { only?: ProviderId[]; env?: Record<string, string | undefined>; instruction?: string } = {}): Promise<AiFillResult> {
   const sendable = slots.filter((s) => s.kind !== 'testimonial' && s.kind !== 'name' && !(s.role === 'testimonials' && s.kind === 'label'));
   if (!sendable.length) return { replacements: {}, used: false, slotsSent: 0 };
 
@@ -77,7 +77,7 @@ export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { only?: P
   const providers = new Set<string>();
   for (let i = 0; i < chunks.length; i += PARALLEL) {
     // The router tries Gemini → Groq → Cloudflare → OpenRouter until one answers.
-    const batch = await Promise.all(chunks.slice(i, i + PARALLEL).map((c) => generateJson(ResultSchema, buildPrompt(c, p), { only: opts.only, env: opts.env }).catch((e) => ({ success: false as const, error: String(e), data: undefined, provider: undefined, tried: [] }))));
+    const batch = await Promise.all(chunks.slice(i, i + PARALLEL).map((c) => generateJson(ResultSchema, buildPrompt(c, p, opts.instruction), { only: opts.only, env: opts.env }).catch((e) => ({ success: false as const, error: String(e), data: undefined, provider: undefined, tried: [] }))));
     for (const r of batch) {
       if (r.success && r.data) { results.push(r.data); if (r.provider) providers.add(r.provider); }
       else errors.push(r.error ?? 'AI returned nothing');

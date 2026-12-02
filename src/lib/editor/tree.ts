@@ -202,3 +202,8 @@ export function insertSection(tree: EditorNode[], section: EditorNode, afterId?:
   }
   return { tree: [...tree.slice(0, index), copy, ...tree.slice(index)], id: copy.id };
 }
+
+/** Replace the element with the same id (e.g. after an AI rewrite). */
+export function replaceNode(tree: EditorNode[], node: EditorNode): EditorNode[] {
+  return tree.map((n) => (n.id === node.id ? node : n.elements?.length ? { ...n, elements: replaceNode(n.elements, node) } : n));
+}
