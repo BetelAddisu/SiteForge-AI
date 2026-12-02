@@ -17,7 +17,9 @@
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Source,
-  [switch]$Copy
+  [switch]$Copy,
+  # Where to write the report (and kits with -Copy). Default: inside Source. Use a folder outside OneDrive to avoid syncing copies.
+  [string]$Out = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,7 +28,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 if (-not (Test-Path -LiteralPath $Source)) { Write-Host "Folder not found: $Source" -ForegroundColor Red; exit 1 }
 $Source = (Resolve-Path -LiteralPath $Source).Path
-$OutDir = Join-Path $Source '_siteforge_sorted'
+$OutDir = if ($Out) { $Out } else { Join-Path $Source '_siteforge_sorted' }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ('siteforge_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
