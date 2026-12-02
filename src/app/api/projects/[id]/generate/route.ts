@@ -8,7 +8,7 @@ export const maxDuration = 60;
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await request.json().catch(() => ({}));
-  return handleGenerate(id, { useAI: body?.useAI !== false });
+  return handleGenerate(id, { useAI: body?.useAI !== false, plan: body?.plan, replacePages: body?.replacePages === true });
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {

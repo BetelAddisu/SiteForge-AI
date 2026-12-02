@@ -8,7 +8,8 @@
  *  5. save      – elementorData + kitSettings + generatedContent, status PREVIEW
  * Failures set status FAILED with a message; the caller reports a real error.
  */
-import type { Prisma, Project, Template, TemplateKit } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { Project, Template, TemplateKit } from '@prisma/client';
 import { prisma } from '../prisma';
 import type { EditorNode } from '../editor/tree';
 import { ensureUniqueIds } from '../editor/tree';
@@ -131,7 +132,25 @@ async function loadSections(templateId: string): Promise<{ node: EditorNode; rol
     .filter((r) => r.node && typeof r.node === 'object' && typeof r.node.elType === 'string');
 }
 
-export async function generateSite(projectId: string, opts: { useAI?: boolean } = {}): Promise<GenerateResult> {
+export interface GenerateOptions {
+  useAI?: boolean;
+  /** From a plan: use this kit (header, footer, colours, fonts). */
+  kitId?: string;
+  /** From a "mix" plan: the home page body, in order (section ids from any kit). */
+  sectionIds?: string[];
+}
+
+async function loadSectionsById(ids: string[]): Promise<{ node: EditorNode; role: SectionRole }[]> {
+  const rows = await prisma.templateSection.findMany({ where: { id: { in: ids } } });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids
+    .map((id) => byId.get(id))
+    .filter((r): r is NonNullable<typeof r> => Boolean(r))
+    .map((r) => ({ node: r.content as unknown as EditorNode, role: r.type as SectionRole }))
+    .filter((r) => r.node && typeof r.node === 'object' && typeof r.node.elType === 'string');
+}
+
+export async function generateSite(projectId: string, opts: GenerateOptions = {}): Promise<GenerateResult> {
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) return { ok: false, error: 'Project not found' };
   const setStep = (checkpoint: string) => prisma.project.update({ where: { id: projectId }, data: { checkpoint } }).catch(() => {});
@@ -142,13 +161,14 @@ export async function generateSite(projectId: string, opts: { useAI?: boolean } 
     const profile = profileFromProject(project);
 
     await setStep('SELECT_TEMPLATE');
-    const picked = await pickKit(project, profile);
+    const picked = await pickKit(opts.kitId ? { ...project, kitId: opts.kitId, templateId: null } : project, profile);
     if (!picked) throw new Error('No template kits are in the library yet. An admin needs to import the kits first (Admin → Template library).');
     const { kit, home } = picked;
 
     const header = kit.templates.find((t) => t.category === 'header');
     const footer = kit.templates.find((t) => t.category === 'footer');
-    const body = await loadSections(home.id);
+    const mixed = Boolean(opts.sectionIds?.length);
+    const body = mixed ? await loadSectionsById(opts.sectionIds!) : await loadSections(home.id);
     if (!body.length) throw new Error(`The page "${home.name}" in kit "${kit.name}" has no sections. Re-import the kit.`);
     const sections = [
       ...(header && home.category !== 'header' && body[0]?.role !== 'header' ? await loadSections(header.id) : []),
@@ -182,7 +202,9 @@ export async function generateSite(projectId: string, opts: { useAI?: boolean } 
         checkpoint: 'READY',
         templateId: home.id,
         kitId: kit.id,
-        elementorData: { version: '0.4', elements, kitId: kit.id, templateId: home.id, templateName: `${kit.name} — ${home.name}` } as unknown as Prisma.InputJsonValue,
+        elementorData: { version: '0.4', elements, kitId: kit.id, templateId: home.id, templateName: mixed ? `${kit.name} — mixed sections` : `${kit.name} — ${home.name}` } as unknown as Prisma.InputJsonValue,
+        // A fresh home page includes its own header/footer again (the plan flow re-creates other pages).
+        siteParts: Prisma.DbNull,
         kitSettings: kitSettings as Prisma.InputJsonValue,
         generatedContent: { slots: slots.length, replacements, ai, generatedAt: new Date().toISOString() } as Prisma.InputJsonValue,
         checkpointData: { lastRun: { ok: true, kit: kit.slug, template: home.slug, at: new Date().toISOString() } } as Prisma.InputJsonValue,

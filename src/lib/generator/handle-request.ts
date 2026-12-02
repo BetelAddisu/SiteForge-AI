@@ -5,9 +5,10 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../prisma';
 import { requireUser } from '../auth/server';
-import { generateSite, STALE_GENERATION_MS } from './v2';
+import { generateSite, STALE_GENERATION_MS, type GenerateOptions } from './v2';
+import { PlanInput } from './plan';
 
-export async function handleGenerate(projectId: string | undefined, options: { useAI?: boolean } = {}): Promise<NextResponse> {
+export async function handleGenerate(projectId: string | undefined, options: { useAI?: boolean; plan?: unknown; replacePages?: boolean } = {}): Promise<NextResponse> {
   const auth = await requireUser();
   if (auth instanceof NextResponse) return auth;
   if (!projectId) return NextResponse.json({ success: false, error: 'Project ID required' }, { status: 400 });
@@ -24,7 +25,20 @@ export async function handleGenerate(projectId: string | undefined, options: { u
     return NextResponse.json({ success: false, error: 'Generation is already running for this project. Try again in a minute.' }, { status: 409 });
   }
 
-  const result = await generateSite(projectId, options);
+  // A plan from the "Plan my website" card: kit + (mix) section ids.
+  const gen: GenerateOptions = { useAI: options.useAI };
+  if (options.plan !== undefined) {
+    const plan = PlanInput.safeParse(options.plan);
+    if (!plan.success) {
+      await prisma.project.update({ where: { id: projectId }, data: { status: project.status } }).catch(() => {});
+      return NextResponse.json({ success: false, error: 'The plan is not valid. Make a new plan.' }, { status: 400 });
+    }
+    gen.kitId = plan.data.kitId;
+    if (plan.data.mode === 'mix') gen.sectionIds = plan.data.sections.map((x) => x.id);
+  }
+  // The plan re-creates the extra pages, so the old ones go (the user confirmed this in the browser).
+  if (options.replacePages) await prisma.projectPage.deleteMany({ where: { projectId } });
+  const result = await generateSite(projectId, gen);
   if (!result.ok) {
     const noLibrary = /library yet|no sections/i.test(result.error ?? '');
     return NextResponse.json({ success: false, error: result.error }, { status: noLibrary ? 422 : 500 });

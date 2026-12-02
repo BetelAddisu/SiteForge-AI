@@ -157,6 +157,7 @@ export default function EditorPage() {
         frame={projectData.frame ?? undefined}
         menu={projectData.menu ?? undefined}
         onDirtyChange={onDirtyChange}
+        isHome={projectData.page.slug === ''}
         onEditShared={(part) => switchPage(part === 'header' ? '__header' : '__footer')}
         onSave={handleSave}
       />

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { MessagesPanel } from '@/components/project/MessagesPanel';
+import { PlanCard } from '@/components/project/PlanCard';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -533,7 +534,8 @@ export default function ProjectDetailPage() {
           <TabsTrigger value="messages">Messages</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview">
+        <TabsContent value="overview" className="space-y-4">
+          <PlanCard projectId={projectId} hasSite={Boolean(project.elementorData)} onDone={loadProject} />
           <Card>
             <CardHeader>
               <CardTitle>Project Details</CardTitle>

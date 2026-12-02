@@ -8,7 +8,7 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   ChevronDown, ChevronRight, ChevronUp, Copy, CornerLeftUp, Eye, EyeOff, Layers, Monitor, Redo, Save,
-  Smartphone, Tablet, Trash2, Undo, AlertTriangle, Loader2, LayoutTemplate, PanelLeft, PanelRight, Maximize, Minimize, Sparkles,
+  Smartphone, Tablet, Trash2, Undo, AlertTriangle, Loader2, LayoutTemplate, PanelLeft, PanelRight, Maximize, Minimize, Sparkles, ClipboardCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { renderElementorToHtml, type BrandTokens, type ElementorNode } from '@/lib/preview/render';
@@ -18,6 +18,7 @@ import {
 } from '@/lib/editor/tree';
 import { historyReducer, initHistory, isDirty } from '@/lib/editor/history';
 import { getFieldsFor, nodeLabel } from '@/lib/editor/widget-fields';
+import { designCheck } from '@/lib/editor/design-check';
 import { FORM_TYPES, buildShortcode, formLabel, formSection, parseShortcode, type FormOptions, type FormType } from '@/lib/forms/siteforge-form';
 import { Field, sanitizeRichText } from './fields';
 import { SectionLibrary } from './SectionLibrary';
@@ -43,7 +44,10 @@ export default function ElementorEditor({
   menu,
   onDirtyChange,
   onEditShared,
+  isHome,
 }: {
+  /** Home page (the design check expects a headline and contact details there). */
+  isHome?: boolean;
   projectId?: string;
   initialData: ElementorData;
   onSave: (data: ElementorData) => Promise<void>;
@@ -77,6 +81,8 @@ export default function ElementorEditor({
   const [showLeft, setShowLeft] = useState(true);
   const [showRight, setShowRight] = useState(true);
   const [fullScreen, setFullScreen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const findings = useMemo(() => (checkOpen ? designCheck(tree, { isHome, frame: frame ? [...frame.before, ...frame.after] : undefined }) : []), [checkOpen, tree, isHome, frame]);
   useEffect(() => {
     const on = () => setFullScreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', on);
@@ -388,6 +394,9 @@ export default function ElementorEditor({
             <option value="">+ Add form…</option>
             {FORM_TYPES.map((t) => <option key={t} value={t}>{formLabel(t)}</option>)}
           </select>
+          <Button variant={checkOpen ? 'default' : 'outline'} size="sm" onClick={() => { setCheckOpen((v) => !v); setShowRight(true); setPreviewMode(false); }} data-testid="design-check-button" title="Suggestions to improve this page">
+            <ClipboardCheck className="mr-1 h-4 w-4" /> Design check
+          </Button>
           <Button variant={previewMode ? 'default' : 'outline'} size="sm" onClick={() => setPreviewMode((p) => !p)}>
             {previewMode ? <EyeOff className="mr-1 h-4 w-4" /> : <Eye className="mr-1 h-4 w-4" />}
             {previewMode ? 'Back to editing' : 'Preview'}
@@ -476,6 +485,27 @@ export default function ElementorEditor({
 
         {!previewMode && showRight && (
           <aside className="flex w-80 shrink-0 flex-col border-l bg-white" data-testid="properties">
+            {checkOpen && (
+              <div className="max-h-[45%] overflow-auto border-b bg-amber-50/60 p-3" data-testid="design-check">
+                <div className="mb-2 flex items-center justify-between">
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-amber-800">Design check</h4>
+                  <button type="button" className="text-xs underline" onClick={() => setCheckOpen(false)}>Close</button>
+                </div>
+                {findings.length === 0 ? (
+                  <p className="text-sm text-green-700">Looks good: call to action, contact details and real text are all there.</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {findings.map((f, i) => (
+                      <li key={i} className="text-sm">
+                        <span className={`mr-1 rounded px-1 text-[10px] font-semibold uppercase ${f.level === 'fix' ? 'bg-red-100 text-red-700' : 'bg-slate-200 text-slate-600'}`}>{f.level === 'fix' ? 'Fix' : 'Tip'}</span>
+                        {f.message}
+                        {f.elementId && findNode(tree, f.elementId) && <button type="button" className="ml-1 text-xs text-blue-700 underline" onClick={() => setSelectedId(f.elementId!)}>Show</button>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             {selected ? (
               <PropertyPanel
                 node={selected.node}
