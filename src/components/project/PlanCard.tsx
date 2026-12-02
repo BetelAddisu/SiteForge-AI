@@ -163,7 +163,7 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
         {plan && (
           <div className="space-y-3 rounded-lg border bg-slate-50 p-3 text-sm" data-testid="plan">
             <p><span className="font-medium">Template kit:</span> {plan.kitName}</p>
-            <p className="text-muted-foreground">{plan.reason}{plan.aiUsed ? '' : ' (AI was not available, so the kit was chosen by matching words.)'}</p>
+            <p className="text-muted-foreground">{plan.reason}{plan.aiUsed || plan.mode === 'url' ? '' : ' (AI was not available, so the kit was chosen by matching words.)'}</p>
             {(plan.mode === 'mix' || plan.mode === 'url') && (
               <div>
                 <p className="font-medium">Home page sections</p>

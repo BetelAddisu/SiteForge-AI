@@ -39,13 +39,24 @@ export function describeFeatures(f: Partial<SectionFeatures>): string {
 }
 
 /** The site's parts (without header/footer: those come from the base kit). */
+/** Parts the classifier couldn't name get a likely type from their layout. */
+export function guessRole(role: string, f: SectionFeatures): string {
+  if (role !== 'other') return role;
+  if (f.hasForm) return 'contact';
+  if (f.cards >= 3) return 'services';
+  if (f.imageSide !== 'none') return 'about';
+  if (f.columns >= 3) return 'features';
+  if (f.hasButton) return 'cta';
+  return 'about';
+}
+
 export function analyseSite(html: string): SitePart[] {
   return htmlToSections(html)
     .filter((s) => s.role !== 'header' && s.role !== 'footer')
     .slice(0, 12)
     .map((s) => {
       const features = sectionFeatures(s.node);
-      return { role: s.role, features, describe: describeFeatures(features) };
+      return { role: guessRole(s.role, features), features, describe: describeFeatures(features) };
     });
 }
 
@@ -73,6 +84,7 @@ export async function matchParts(parts: SitePart[], profile: BusinessProfile): P
   const cache = new Map<string, Candidate[]>();
   const kitCount = new Map<string, number>();
   const used = new Set<string>();
+  const usedTitles = new Set<string>();
   const picks: RebuildPick[] = [];
   for (const part of parts) {
     if (!cache.has(part.role)) cache.set(part.role, await candidates(part.role));
@@ -84,13 +96,14 @@ export async function matchParts(parts: SitePart[], profile: BusinessProfile): P
     let best: Candidate | null = null;
     let bestScore = -Infinity;
     for (const c of pool) {
-      if (used.has(c.id)) continue;
+      if (used.has(c.id) || usedTitles.has(c.title.trim().toLowerCase())) continue;
       const labelled = Object.keys(c.features).length > 0;
       const score = (labelled ? featureMatch(part.features, c.features) : -1) + c.confidence * 2 + Math.min(2, scoreKit(c.kitName, profile)) * 0.5 + (kitCount.get(c.kitId) ?? 0) * 1.2 + Math.random() * 0.3;
       if (score > bestScore) { best = c; bestScore = score; }
     }
     if (!best) continue;
     used.add(best.id);
+    usedTitles.add(best.title.trim().toLowerCase());
     kitCount.set(best.kitId, (kitCount.get(best.kitId) ?? 0) + 1);
     picks.push({ id: best.id, role: part.role, title: best.title, kitId: best.kitId, kitName: best.kitName, matchedTo: part.describe });
   }

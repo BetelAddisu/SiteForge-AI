@@ -29,3 +29,14 @@ describe('website analysis', () => {
     expect(JSON.stringify(htmlToSections(page))).toContain('[siteforge_form type=\\"contact\\"]');
   });
 });
+
+import { guessRole } from './rebuild';
+describe('guessRole', () => {
+  it('names unclassified parts from their layout', () => {
+    const f = { tone: 'light', columns: 1, imageSide: 'none', cards: 0, hasImage: false, hasForm: false, hasSlider: false, hasVideo: false, hasButton: false, plugins: [] as string[] } as import('../library/features').SectionFeatures;
+    expect(guessRole('other', { ...f, cards: 3 })).toBe('services');
+    expect(guessRole('other', { ...f, hasForm: true })).toBe('contact');
+    expect(guessRole('other', { ...f, imageSide: 'left' })).toBe('about');
+    expect(guessRole('hero', { ...f })).toBe('hero');
+  });
+});
