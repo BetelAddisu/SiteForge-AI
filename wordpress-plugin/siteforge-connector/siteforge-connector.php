@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SiteForge Connector
  * Description: Lets SiteForge AI publish Elementor pages to this site (and optionally copy their images into the Media Library).
- * Version: 1.2.2
+ * Version: 1.3.0
  * Requires at least: 5.6
  * Requires PHP: 7.4
  * Author: SiteForge AI
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SITEFORGE_CONNECTOR_VERSION', '1.2.2');
+define('SITEFORGE_CONNECTOR_VERSION', '1.3.0');
 
 require_once __DIR__ . '/forms.php';
 
@@ -190,6 +190,18 @@ function siteforge_connector_import_images(array $elements, array &$stats) {
         if (!is_array($value)) {
             return $value;
         }
+        // Images embedded in the page (e.g. the logo uploaded in SiteForge): save once to the Media Library.
+        if (isset($value['url']) && is_string($value['url']) && preg_match('#^data:image/(png|jpeg|webp);base64,#i', $value['url'], $m)) {
+            $saved = siteforge_connector_save_data_image($value['url'], strtolower($m[1]));
+            if ($saved) {
+                $stats['imported']++;
+                $value['url'] = $saved['url'];
+                $value['id']  = $saved['id'];
+            } else {
+                $stats['failed']++;
+            }
+            return $value;
+        }
         if (isset($value['url']) && is_string($value['url']) && preg_match('#^https?://.+\.(jpe?g|png|gif|webp)(\?.*)?$#i', $value['url'])) {
             $url = $value['url'];
             if (strpos($url, home_url()) === 0) {
@@ -298,3 +310,34 @@ add_action('wp_head', function () {
         echo '<style id="siteforge-kit">' . str_replace('<', '\\3c ', $css) . "</style>\n";
     }
 }, 100);
+
+/** Save a base64 PNG/JPEG/WebP (max 1.5 MB) to the Media Library; the same image is reused. */
+function siteforge_connector_save_data_image($data_url, $type) {
+    $raw = base64_decode(substr($data_url, strpos($data_url, ',') + 1), true);
+    if ($raw === false || strlen($raw) > 1500000) {
+        return null;
+    }
+    // Must really be an image of the declared type.
+    $info = @getimagesizefromstring($raw);
+    $mime = $type === 'jpeg' ? 'image/jpeg' : 'image/' . $type;
+    if (!$info || $info['mime'] !== $mime) {
+        return null;
+    }
+    $hash     = md5($raw);
+    $existing = get_posts(['post_type' => 'attachment', 'post_status' => 'inherit', 'meta_key' => '_siteforge_source_hash', 'meta_value' => $hash, 'fields' => 'ids', 'numberposts' => 1]);
+    if ($existing) {
+        return ['id' => (int) $existing[0], 'url' => wp_get_attachment_url($existing[0])];
+    }
+    $ext    = $type === 'jpeg' ? 'jpg' : $type;
+    $upload = wp_upload_bits('siteforge-' . substr($hash, 0, 10) . '.' . $ext, null, $raw);
+    if (!empty($upload['error'])) {
+        return null;
+    }
+    $id = wp_insert_attachment(['post_mime_type' => $mime, 'post_title' => 'SiteForge image', 'post_status' => 'inherit'], $upload['file']);
+    if (is_wp_error($id) || !$id) {
+        return null;
+    }
+    wp_update_attachment_metadata($id, wp_generate_attachment_metadata($id, $upload['file']));
+    update_post_meta($id, '_siteforge_source_hash', $hash);
+    return ['id' => (int) $id, 'url' => wp_get_attachment_url($id)];
+}

@@ -1,5 +1,7 @@
 'use client';
 
+import { LogoPicker } from '@/components/brand/LogoPicker';
+import type { LogoPalette } from '@/lib/brand/logo';
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -80,6 +82,8 @@ interface ProjectFormData {
   /** Off = keep the template's own colours and fonts. */
   useOwnBrand: boolean;
   selectedPaletteId: string;
+  logoUrl?: string;
+  logoPalette?: LogoPalette;
   logoData?: LogoData;
   socialLinks: {
     facebook?: string;
@@ -255,24 +259,21 @@ function BrandStep({ data, update }: { data: ProjectFormData; update: (data: Par
           <FontManager fonts={data.fontConfigs} onChange={(fonts) => update({ fontConfigs: fonts })} />
         </TabsContent>
         <TabsContent value="logo">
-          <div className="space-y-4">
-            <div className="rounded-lg border-2 border-dashed p-8 text-center">
-              <Upload className="mx-auto h-12 w-12 text-muted-foreground" />
-              <h3 className="mt-4 text-lg font-medium">Upload Your Logo</h3>
-              <p className="mt-2 text-sm text-muted-foreground">PNG, JPG, or SVG. Max 5MB.</p>
-              <Button className="mt-4" variant="secondary">Choose File</Button>
-            </div>
-            <div className="rounded-lg bg-muted/50 p-4">
-              <h4 className="font-medium">What happens next?</h4>
-              <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
-                <li>✓ We extract dominant colors from your logo</li>
-                <li>✓ We generate a brand color palette</li>
-                <li>✓ We create a favicon</li>
-                <li>✓ We generate dark/light logo variants</li>
-                <li>✓ We apply your branding throughout the site</li>
-              </ul>
-            </div>
-          </div>
+          <LogoPicker
+            value={data.logoUrl}
+            palette={data.logoPalette}
+            onChange={(logo) => {
+              if (!logo) { update({ logoUrl: undefined, logoPalette: undefined, colorPalettes: data.colorPalettes.filter((p) => p.id !== 'from-logo') }); return; }
+              const now = new Date().toISOString();
+              const c = (id: string, name: string, hex: string, type: 'primary' | 'secondary' | 'accent' | 'neutral') => ({ id, name, hex, type });
+              const fromLogo: ColorPalette = { id: 'from-logo', name: 'From your logo', isDefault: false, createdAt: now, colors: [
+                c('l1', 'Primary', logo.palette.primary, 'primary'), c('l2', 'Secondary', logo.palette.secondary, 'secondary'), c('l3', 'Accent', logo.palette.accent, 'accent'), c('l4', 'Text', logo.palette.text, 'neutral'),
+              ] };
+              // The logo's colours become the selected brand palette (you can still pick another).
+              update({ logoUrl: logo.dataUrl, logoPalette: logo.palette, colorPalettes: [fromLogo, ...data.colorPalettes.filter((p) => p.id !== 'from-logo')], selectedPaletteId: 'from-logo', useOwnBrand: true });
+            }}
+          />
+          <p className="mt-3 text-sm text-muted-foreground">Your logo replaces the template's logo in the header, and its colours are selected as your brand colours (see Colors). You can change either at any time.</p>
         </TabsContent>
       </Tabs>
     </div>
@@ -441,6 +442,7 @@ export default function NewProjectPage() {
           designPreferences: formData.designPreferences,
           brandColors: formData.useOwnBrand ? paletteToBrandColors(formData.colorPalettes.find((p) => p.id === formData.selectedPaletteId)) : null,
           fonts: formData.useOwnBrand ? fontsFromConfigs(formData.fontConfigs) : null,
+          logo: formData.logoUrl,
         }),
       });
 

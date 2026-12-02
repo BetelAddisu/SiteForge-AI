@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { renderElementorToHtml, type BrandTokens, type ElementorNode } from '@/lib/preview/render';
 import { injectBridge } from '@/lib/editor/bridge';
 import {
-  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, insertSection, insertAt, moveNode, moveNodeTo, replaceNode, updateSetting, canContain, type DropPosition, type EditorNode,
+  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, insertSection, insertAt, moveNode, moveNodeTo, replaceNode, textChanges, updateSetting, canContain, type DropPosition, type EditorNode,
 } from '@/lib/editor/tree';
 import { historyReducer, initHistory, isDirty } from '@/lib/editor/history';
 import { getFieldsFor, nodeLabel } from '@/lib/editor/widget-fields';
@@ -732,21 +732,24 @@ function FormFields({ form, onChange }: { form: FormOptions; onChange: (next: Fo
   );
 }
 
-/** "Rewrite with AI": rewrites the selected element's text for the business, optionally following an instruction. */
+/** "Rewrite with AI": shows the new text first; nothing changes until "Use this". */
 function AiRewrite({ projectId, node, onDone }: { projectId: string; node: EditorNode; onDone: (node: EditorNode) => void }) {
   const [instruction, setInstruction] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<{ node: EditorNode; changes: { before: string; after: string }[] } | null>(null);
   const run = async () => {
     setBusy(true);
     setMsg(null);
+    setProposal(null);
     try {
       const r = await fetch(`/api/projects/${projectId}/fill-section`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ section: node, rewrite: true, instruction }) });
-      const j = await r.json();
+      const j = await r.json().catch(() => ({ error: `The server had a problem (${r.status}).` }));
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       if (!j.slots) { setMsg('No text to rewrite here. Select a section or a text element.'); return; }
-      onDone(j.section as EditorNode);
-      setMsg('Rewritten. Undo (Ctrl+Z) brings the old text back.');
+      const changes = textChanges(node, j.section as EditorNode);
+      if (!changes.length) { setMsg('The AI kept the same text. Try an instruction, e.g. "shorter" or "friendlier".'); return; }
+      setProposal({ node: j.section as EditorNode, changes });
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
     } finally {
@@ -757,7 +760,24 @@ function AiRewrite({ projectId, node, onDone }: { projectId: string; node: Edito
     <section className="space-y-2 rounded-md border border-violet-200 bg-violet-50 p-2" data-testid="ai-rewrite">
       <h4 className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-violet-700"><Sparkles className="h-3 w-3" /> Rewrite with AI</h4>
       <input className="w-full rounded-md border border-input bg-white px-2 py-1 text-sm" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Optional: friendlier, shorter, more formal, in Amharic…" onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void run(); }} />
-      <Button type="button" size="sm" className="w-full" onClick={run} disabled={busy}>{busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1 h-4 w-4" />}{busy ? 'Writing…' : 'Rewrite this for my business'}</Button>
+      <Button type="button" size="sm" className="w-full" onClick={run} disabled={busy}>{busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1 h-4 w-4" />}{busy ? 'Writing…' : proposal ? 'Try again' : 'Suggest new text'}</Button>
+      {proposal && (
+        <div className="space-y-2" data-testid="ai-proposal">
+          <p className="text-xs font-medium text-violet-800">Suggested changes ({proposal.changes.length})</p>
+          <ul className="max-h-72 space-y-2 overflow-auto">
+            {proposal.changes.map((c, i) => (
+              <li key={i} className="rounded border bg-white p-2 text-xs">
+                <p className="text-slate-400 line-through">{c.before || '(empty)'}</p>
+                <p className="mt-1 text-sm text-slate-900">{c.after || '(empty)'}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="flex gap-2">
+            <Button type="button" size="sm" className="flex-1" onClick={() => { onDone(proposal.node); setProposal(null); setMsg('Applied. Undo (Ctrl+Z) brings the old text back.'); }} data-testid="ai-accept">Use this</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => { setProposal(null); setMsg(null); }}>Discard</Button>
+          </div>
+        </div>
+      )}
       {msg && <p className="text-xs text-slate-600" role="status">{msg}</p>}
     </section>
   );

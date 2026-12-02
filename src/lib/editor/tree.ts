@@ -247,3 +247,27 @@ export function insertAt(tree: EditorNode[], section: EditorNode, targetId: stri
   const next = placeNode(tree, copy, targetId, position);
   return next ? { tree: next, id: copy.id } : { tree: [...tree, copy], id: copy.id };
 }
+
+/** Text that differs between two versions of an element (for "Rewrite with AI" previews). */
+export function textChanges(before: EditorNode, after: EditorNode): { before: string; after: string }[] {
+  const plain = (v: string) => v.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const out: { before: string; after: string }[] = [];
+  const cmp = (a: unknown, b: unknown, key = '') => {
+    if (typeof a === 'string' && typeof b === 'string') {
+      if (a !== b && !/url|link|id$|_id|css|class|color|image/i.test(key)) {
+        const [x, y] = [plain(a), plain(b)];
+        if (x !== y && (x || y)) out.push({ before: x, after: y });
+      }
+      return;
+    }
+    if (Array.isArray(a) && Array.isArray(b)) { a.forEach((v, i) => cmp(v, b[i], key)); return; }
+    if (a && b && typeof a === 'object' && typeof b === 'object') for (const k of Object.keys(a as object)) cmp((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], k);
+  };
+  const walk = (x: EditorNode, y: EditorNode | undefined) => {
+    if (!y) return;
+    cmp(x.settings, y.settings);
+    (x.elements ?? []).forEach((c, i) => walk(c, y.elements?.[i]));
+  };
+  walk(before, after);
+  return out;
+}

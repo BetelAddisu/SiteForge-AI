@@ -15,3 +15,12 @@ describe('AI rewrite helpers', () => {
     expect(buildPrompt(slots, { businessName: 'Rose' } as never)).not.toContain('Extra instruction');
   });
 });
+
+import { textChanges } from './tree';
+describe('textChanges', () => {
+  it('lists changed texts only (no urls), plain', () => {
+    const a = { id: 'a', elType: 'container', elements: [{ id: 'h', elType: 'widget', settings: { title: '<b>Old</b>', link: { url: 'x' } } }] };
+    const b = { id: 'a', elType: 'container', elements: [{ id: 'h', elType: 'widget', settings: { title: '<b>New</b>', link: { url: 'y' } } }] };
+    expect(textChanges(a as never, b as never)).toEqual([{ before: 'Old', after: 'New' }]);
+  });
+});

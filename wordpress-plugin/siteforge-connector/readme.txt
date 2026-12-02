@@ -2,12 +2,15 @@
 Requires at least: 5.6
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.2.2
+Stable tag: 1.3.0
 License: GPLv2 or later
 
 Lets SiteForge AI publish Elementor pages to this site.
 
 == Changelog ==
+= 1.3.0 =
+* Logos and other images embedded by SiteForge are saved to the Media Library on publish.
+
 = 1.2.2 =
 * Fix: re-sent pages could keep showing the old version (Elementor element cache, LiteSpeed and other page caches are now cleared for that page).
 

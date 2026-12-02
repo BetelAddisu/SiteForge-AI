@@ -1,3 +1,4 @@
+import { validLogo } from '@/lib/brand/logo';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createServerSupabaseClient } from '@/lib/database/server-supabase';
@@ -189,6 +190,7 @@ export async function POST(request: Request) {
         templateSource: templateSource || null,
         stylePreset: stylePreset?.trim() || null,
         brandColors: parsedBrandColors,
+        logo: validLogo(body?.logo) ?? null,
         // Everything the New Project form collects is kept, so generation can use it.
         businessInfo: {
           ...(parsedBusinessInfo && typeof parsedBusinessInfo === 'object' ? parsedBusinessInfo : {}),

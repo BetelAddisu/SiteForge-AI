@@ -17,6 +17,7 @@ import type { SectionRole } from '../library/sections';
 import { collectSlots, applySlots } from './slots';
 import { deterministicFill, applySocialLinks, sweepLorem, type BusinessProfile } from './fill';
 import { aiFill } from './ai-fill';
+import { applyLogo } from '../brand/logo';
 import { applyBrandToKitSettings, type BrandInput } from './kit-style';
 
 export const STALE_GENERATION_MS = 10 * 60 * 1000;
@@ -211,6 +212,8 @@ export async function generateSite(projectId: string, opts: GenerateOptions = {}
     let elements = applySlots(sections.map((s) => s.node), slots, replacements);
     elements = applySocialLinks(elements, profile.socialLinks);
     elements = sweepLorem(elements, profile).tree;
+    // The business's own logo replaces the kit's logo.
+    if (project.logo) elements = applyLogo(elements, project.logo, project.businessName).tree;
     elements = ensureUniqueIds(elements);
 
     const kitSettings = applyBrandToKitSettings(kit.globalStyles as Json | null, brandFromProject(project));
