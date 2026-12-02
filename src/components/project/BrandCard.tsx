@@ -25,7 +25,7 @@ export function BrandCard({ projectId, logo, onDone }: { projectId: string; logo
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
-      setMsg(`Saved.${j.logoApplied ? ' Your logo is now in the header.' : ''}${j.coloursApplied ? ' The site uses your logo colours.' : ''} Check the Preview tab, then send the pages to WordPress again.`);
+      setMsg(`Saved.${j.logoApplied ? ' Your logo is now in the header.' : ''}${j.coloursApplied ? ` The site uses your logo colours${j.pagesRecoloured ? ` (also on ${j.pagesRecoloured} other page(s))` : ''}.` : ''} Check the Preview tab, then send the pages to WordPress again.`);
       setPalette(null);
       await onDone();
     } catch (e) {

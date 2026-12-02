@@ -115,3 +115,49 @@ export function bakeGlobals(node: EditorNode, kitSettings: Record<string, unknow
   };
   return visit(node);
 }
+
+const norm = (c: string) => {
+  const h = c.trim().toLowerCase();
+  if (/^#[0-9a-f]{3}$/.test(h)) return `#${h[1]}${h[1]}${h[2]}${h[2]}${h[3]}${h[3]}`;
+  if (/^#[0-9a-f]{8}$/.test(h)) return h.slice(0, 7); // ignore alpha when matching
+  return h;
+};
+
+/** The kit's own main colours (primary/secondary/accent/text) from its settings. */
+export function kitMainColors(kit: Record<string, unknown> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of (Array.isArray(kit?.system_colors) ? kit!.system_colors : []) as Entry[]) {
+    if (e._id && ['primary', 'secondary', 'accent', 'text'].includes(e._id) && typeof e.color === 'string' && HEX.test(e.color)) out[e._id] = e.color;
+  }
+  return out;
+}
+
+/**
+ * Many kits type their colours straight into sections instead of using the
+ * kit palette, so changing the palette alone leaves those parts unchanged.
+ * Replace literal uses of the kit's main colours with the matching brand colour
+ * (`from` = colours currently on the page, e.g. the kit's, or an earlier brand).
+ */
+export function recolorLiterals(tree: EditorNode[], from: Record<string, string | undefined>, to: BrandInput): { tree: EditorNode[]; replaced: number } {
+  const map = new Map<string, string>();
+  for (const k of ['primary', 'secondary', 'accent', 'text'] as const) {
+    const a = from[k], b = to[k];
+    if (a && b && HEX.test(a) && HEX.test(b) && norm(a) !== norm(b)) if (!map.has(norm(a))) map.set(norm(a), b);
+  }
+  if (!map.size) return { tree, replaced: 0 };
+  let replaced = 0;
+  const fix = (v: unknown): unknown => {
+    if (typeof v === 'string') {
+      if (HEX.test(v.trim())) {
+        const hit = map.get(norm(v));
+        if (hit) { replaced++; return /^#[0-9a-f]{8}$/i.test(v.trim()) ? hit + v.trim().slice(7) : hit; }
+      }
+      return v;
+    }
+    if (Array.isArray(v)) return v.map(fix);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, fix(x)]));
+    return v;
+  };
+  const walk = (nodes: EditorNode[]): EditorNode[] => nodes.map((n) => ({ ...n, ...(n.settings ? { settings: fix(n.settings) as Record<string, unknown> } : {}), ...(n.elements ? { elements: walk(n.elements) } : {}) }));
+  return { tree: walk(tree), replaced };
+}

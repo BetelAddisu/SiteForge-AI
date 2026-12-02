@@ -8,7 +8,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/auth/server';
 import { applyLogo, validLogo } from '@/lib/brand/logo';
-import { applyBrandToKitSettings } from '@/lib/generator/kit-style';
+import { applyBrandToKitSettings, kitMainColors, recolorLiterals } from '@/lib/generator/kit-style';
 import { brandFromProject } from '@/lib/generator/v2';
 import { asSiteParts } from '@/lib/pages/site';
 import type { EditorNode } from '@/lib/editor/tree';
@@ -40,14 +40,31 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const parts = asSiteParts(project.siteParts);
     if (parts?.header.length) data.siteParts = { ...parts, header: applyLogo(parts.header, logo, project.businessName).tree } as unknown as Prisma.InputJsonValue;
   }
+  let pagesRecoloured = 0;
   if (data.brandColors && project.kitId) {
     const kit = await prisma.templateKit.findUnique({ where: { id: project.kitId }, select: { globalStyles: true } });
     if (kit?.globalStyles) {
       const brand = brandFromProject({ brandColors: data.brandColors as Prisma.JsonValue, businessInfo: project.businessInfo });
       data.kitSettings = applyBrandToKitSettings(kit.globalStyles as Record<string, unknown>, brand) as Prisma.InputJsonValue;
+      // Colours typed into sections: swap the colours now on the page (kit's, or an earlier brand) for the new ones.
+      if (brand) {
+        const from = { ...kitMainColors(kit.globalStyles as Record<string, unknown>), ...((project.brandColors as Record<string, string> | null) ?? {}) };
+        const recolor = (els: EditorNode[]) => recolorLiterals(els, from, brand).tree;
+        const home = (data.elementorData as { elements?: EditorNode[] } | undefined) ?? elementor;
+        if (home?.elements?.length) data.elementorData = { ...home, elements: recolor(home.elements) } as unknown as Prisma.InputJsonValue;
+        const parts = asSiteParts(data.siteParts ?? project.siteParts);
+        if (parts) data.siteParts = { header: recolor(parts.header), footer: recolor(parts.footer) } as unknown as Prisma.InputJsonValue;
+        const rows = await prisma.projectPage.findMany({ where: { projectId: id }, select: { id: true, elementorData: true } });
+        for (const r of rows) {
+          const els = (r.elementorData as { elements?: EditorNode[] } | null)?.elements;
+          if (!els?.length) continue;
+          await prisma.projectPage.update({ where: { id: r.id }, data: { elementorData: { ...(r.elementorData as object), elements: recolor(els) } as unknown as Prisma.InputJsonValue } });
+          pagesRecoloured++;
+        }
+      }
     }
   }
   if (!Object.keys(data).length) return NextResponse.json({ error: 'Nothing to change.' }, { status: 400 });
   await prisma.project.update({ where: { id }, data });
-  return NextResponse.json({ success: true, logoApplied: Boolean(logo && elementor?.elements?.length), coloursApplied: Boolean(data.kitSettings) });
+  return NextResponse.json({ success: true, logoApplied: Boolean(logo && elementor?.elements?.length), coloursApplied: Boolean(data.kitSettings), pagesRecoloured });
 }

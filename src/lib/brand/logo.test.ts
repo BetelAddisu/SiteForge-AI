@@ -35,3 +35,14 @@ describe('applyLogo', () => {
     expect(s('https://kit/l.png')).toBe(false);
   });
 });
+
+import { kitMainColors, recolorLiterals } from '../generator/kit-style';
+describe('recolorLiterals', () => {
+  it('swaps typed-in kit colours for the brand colours, keeps others and alpha', () => {
+    const kit = { system_colors: [{ _id: 'primary', color: '#FF5500' }, { _id: 'text', color: '#333' }] };
+    const tree = [{ id: 'a', elType: 'widget', settings: { title_color: '#ff5500', background_color: '#FF550080', border_color: '#123456', nested: { color: '#333333' } } }];
+    const { tree: out, replaced } = recolorLiterals(tree as never, kitMainColors(kit), { primary: '#d81b60', text: '#111111' });
+    expect(replaced).toBe(3);
+    expect(out[0].settings).toEqual({ title_color: '#d81b60', background_color: '#d81b6080', border_color: '#123456', nested: { color: '#111111' } });
+  });
+});

@@ -18,7 +18,7 @@ import { collectSlots, applySlots } from './slots';
 import { deterministicFill, applySocialLinks, sweepLorem, type BusinessProfile } from './fill';
 import { aiFill } from './ai-fill';
 import { applyLogo } from '../brand/logo';
-import { applyBrandToKitSettings, type BrandInput } from './kit-style';
+import { applyBrandToKitSettings, kitMainColors, recolorLiterals, type BrandInput } from './kit-style';
 
 export const STALE_GENERATION_MS = 10 * 60 * 1000;
 
@@ -214,6 +214,9 @@ export async function generateSite(projectId: string, opts: GenerateOptions = {}
     elements = sweepLorem(elements, profile).tree;
     // The business's own logo replaces the kit's logo.
     if (project.logo) elements = applyLogo(elements, project.logo, project.businessName).tree;
+    // Colours typed straight into sections follow the brand too (not only the kit palette).
+    const brandIn = brandFromProject(project);
+    if (brandIn) elements = recolorLiterals(elements, kitMainColors(kit.globalStyles as Record<string, unknown> | null), brandIn).tree;
     elements = ensureUniqueIds(elements);
 
     const kitSettings = applyBrandToKitSettings(kit.globalStyles as Json | null, brandFromProject(project));
@@ -272,5 +275,10 @@ export async function buildKitPage(project: Project, title: string, match: RegEx
   }
   let elements = applySlots(body.map((s) => s.node), slots, replacements);
   elements = applySocialLinks(elements, profile.socialLinks);
+  const brandIn = brandFromProject(project);
+  if (brandIn) {
+    const kit = await prisma.templateKit.findUnique({ where: { id: project.kitId }, select: { globalStyles: true } });
+    elements = recolorLiterals(elements, kitMainColors(kit?.globalStyles as Record<string, unknown> | null), brandIn).tree;
+  }
   return ensureUniqueIds(sweepLorem(elements, profile).tree);
 }

@@ -97,10 +97,10 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap gap-4 text-sm" role="radiogroup" aria-label="How to build">
-          <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'single'} onChange={() => setMode('single')} /> One template kit</label>
-          <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'mix'} onChange={() => setMode('mix')} /> Mix the best sections from several kits</label>
+          <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'single'} onChange={() => { setMode('single'); setPlan(null); }} /> One template kit</label>
+          <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'mix'} onChange={() => { setMode('mix'); setPlan(null); }} /> Mix the best sections from several kits</label>
           <label className="flex items-center gap-2">Template kit
-            <select className="max-w-[18rem] rounded-md border px-2 py-1 text-sm" value={kitChoice} onChange={(e) => setKitChoice(e.target.value)} data-testid="plan-kit">
+            <select className="max-w-[18rem] rounded-md border px-2 py-1 text-sm" value={kitChoice} onChange={(e) => { setKitChoice(e.target.value); setPlan(null); }} data-testid="plan-kit">
               <option value="">AI recommendation</option>
               {kits.map((k) => <option key={k.id} value={k.id}>{k.name}{k.industry ? ` (${k.industry})` : ''}</option>)}
             </select>
@@ -108,6 +108,7 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
           <Button size="sm" variant="outline" onClick={makePlan} disabled={busy !== null} data-testid="make-plan">{plan ? 'Make another plan' : 'Make a plan'}</Button>
         </div>
 
+        {!plan && !busy && <p className="text-sm text-muted-foreground">Choose how to build and which kit, then click <strong>Make a plan</strong>. Changing a choice clears the plan so the new choice is always used.</p>}
         {plan && (
           <div className="space-y-3 rounded-lg border bg-slate-50 p-3 text-sm" data-testid="plan">
             <p><span className="font-medium">Template kit:</span> {plan.kitName}</p>
