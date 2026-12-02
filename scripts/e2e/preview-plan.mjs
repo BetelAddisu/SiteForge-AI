@@ -22,10 +22,10 @@ try {
   await page.goto(base.toString()); await page.goto(`${origin}/login`); await page.waitForLoadState('networkidle').catch(() => {}); await page.waitForTimeout(500);
   await page.fill('#email', creds.email); await page.fill('#password', creds.password);
   await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login')), page.click('button[type=submit]')]);
-  projectId = await page.evaluate(async () => {
-    const r = await fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ businessName: 'E2E plan test (auto-deleted)', ...(process.env.CREATIVE ? { industry: 'Creative', description: 'A premium digital media hub specialising in video production and social media content for YouTube and TikTok.', mainService: 'Video production', services: ['Social media content', 'Editing'] } : { industry: 'Hair salon', description: 'A friendly hair salon in Addis Ababa offering cuts, colour and bridal styling.', mainService: 'Haircuts', services: ['Colour', 'Bridal styling'] }), contact: { email: 'hello@salon.example', phone: '+251 911 000 000' } }) });
+  projectId = await page.evaluate(async (creative) => {
+    const r = await fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ businessName: 'E2E plan test (auto-deleted)', ...(creative ? { industry: 'Creative', description: 'A premium digital media hub specialising in video production and social media content for YouTube and TikTok.', mainService: 'Video production', services: ['Social media content', 'Editing'] } : { industry: 'Hair salon', description: 'A friendly hair salon in Addis Ababa offering cuts, colour and bridal styling.', mainService: 'Haircuts', services: ['Colour', 'Bridal styling'] }), contact: { email: 'hello@salon.example', phone: '+251 911 000 000' } }) });
     return (await r.json()).project.id;
-  });
+  }, Boolean(process.env.CREATIVE));
   await page.goto(`${origin}/projects/${projectId}`);
   // SINGLE=1: one kit; KIT_MATCH=text: choose that kit in the list (else AI recommendation)
   await page.locator('[data-testid=plan-card] input[type=radio]').nth(process.env.SINGLE ? 0 : 1).check();
