@@ -53,7 +53,7 @@ export function PageBar({ projectId, current, pages, hasSharedParts, onSwitch, o
   };
 
   return (
-    <div className="space-y-2 rounded-lg border bg-white p-2" data-testid="page-bar">
+    <div className="space-y-1" data-testid="page-bar">
       <div className="flex flex-wrap items-center gap-1">
         <span className="mr-1 text-xs font-medium uppercase tracking-wide text-slate-400">Pages</span>
         {pages.map((p) => (

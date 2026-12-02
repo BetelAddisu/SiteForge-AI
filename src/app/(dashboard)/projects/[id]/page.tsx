@@ -143,6 +143,16 @@ export default function ProjectDetailPage() {
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
+  // Which pages to send (Publish tab): unfinished pages can stay unsent, finished ones aren't re-sent.
+  const [sendPages, setSendPages] = useState<{ slug: string; title: string; lastSent: string | null; editedSinceSent: boolean }[]>([]);
+  const [selectedSend, setSelectedSend] = useState<Set<string>>(new Set());
+  const loadSendPages = async () => {
+    const j = await fetch(`/api/projects/${projectId}/pages`).then((r) => r.json()).catch(() => null);
+    if (!j?.pages) return;
+    setSendPages(j.pages);
+    setSelectedSend(new Set(j.pages.filter((p: { editedSinceSent: boolean }) => p.editedSinceSent).map((p: { slug: string }) => p.slug)));
+  };
+  useEffect(() => { void loadSendPages(); }, [projectId]);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [publishSuccess, setPublishSuccess] = useState<string | null>(null);
 
@@ -343,8 +353,8 @@ export default function ProjectDetailPage() {
     
     try {
       // One request per page (each may copy images; this keeps every request short).
-      const list = await fetch(`/api/projects/${project.id}/pages`).then((r) => r.json()).catch(() => ({ pages: [{ slug: '', title: 'Home' }] }));
-      const pages: { slug: string; title: string }[] = list.pages?.length ? list.pages : [{ slug: '', title: 'Home' }];
+      const pages = sendPages.length ? sendPages.filter((p) => selectedSend.has(p.slug)) : [{ slug: '', title: 'Home' }];
+      if (!pages.length) throw new Error('Tick at least one page to send.');
       let images = 0;
       let failedImages = 0;
       let home: { link: string; editLink: string } | null = null;
@@ -364,7 +374,7 @@ export default function ProjectDetailPage() {
         if (pg.slug === '' && data.page?.link) home = { link: data.page.link, editLink: data.page.editLink };
       }
       let menuNote = '';
-      if (pages.length > 1) {
+      if (sendPages.length > 1) {
         const m = await fetch(`/api/projects/${project.id}/publish-menu`, { method: 'POST' });
         const mj = await m.json().catch(() => ({}));
         menuNote = m.ok ? ` Menu updated with ${mj.menu?.count ?? pages.length} pages.` : ` Menu not updated: ${mj.error || m.status}.`;
@@ -374,6 +384,7 @@ export default function ProjectDetailPage() {
         (images || failedImages ? ` Images copied to your Media Library: ${images}${failedImages ? ` (${failedImages} could not be copied)` : ''}.` : '') + menuNote
       );
       if (home) setPublishLinks(home);
+      void loadSendPages();
       await loadProject();
     } catch (err) {
       console.error('Publish error:', err);
@@ -710,6 +721,33 @@ export default function ProjectDetailPage() {
                         : 'Your website preview is ready. Publish it to your WordPress site.'}
                     </p>
                   </div>
+                  {sendPages.length > 1 && (
+                    <div className="rounded-lg border p-3" data-testid="send-pages">
+                      <div className="mb-2 flex items-center justify-between">
+                        <p className="text-sm font-medium">Pages to send</p>
+                        <div className="flex gap-2 text-xs">
+                          <button type="button" className="underline" onClick={() => setSelectedSend(new Set(sendPages.map((p) => p.slug)))}>All</button>
+                          <button type="button" className="underline" onClick={() => setSelectedSend(new Set(sendPages.filter((p) => p.editedSinceSent).map((p) => p.slug)))}>Only changed</button>
+                          <button type="button" className="underline" onClick={() => setSelectedSend(new Set())}>None</button>
+                        </div>
+                      </div>
+                      <ul className="space-y-1">
+                        {sendPages.map((p) => (
+                          <li key={p.slug || 'home'}>
+                            <label className="flex items-center gap-2 text-sm">
+                              <input type="checkbox" checked={selectedSend.has(p.slug)} onChange={(e) => setSelectedSend((prev) => { const n = new Set(prev); if (e.target.checked) n.add(p.slug); else n.delete(p.slug); return n; })} />
+                              <span className="font-medium">{p.title}</span>
+                              <span className="text-xs text-muted-foreground">
+                                {p.lastSent ? `sent ${new Date(p.lastSent).toLocaleString()}` : 'never sent'}
+                                {p.lastSent && p.editedSinceSent ? ' · edited since' : ''}
+                              </span>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-2 text-xs text-muted-foreground">Ticked by default: pages that are new or edited since you last sent them. The site menu always lists every page already on WordPress.</p>
+                    </div>
+                  )}
                   <div className="flex gap-2">
                     <Button onClick={() => handlePublish('draft')} disabled={publishing}>
                       {publishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}

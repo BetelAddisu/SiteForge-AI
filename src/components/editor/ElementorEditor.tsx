@@ -8,7 +8,7 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   ChevronDown, ChevronRight, ChevronUp, Copy, CornerLeftUp, Eye, EyeOff, Layers, Monitor, Redo, Save,
-  Smartphone, Tablet, Trash2, Undo, AlertTriangle, Loader2, LayoutTemplate,
+  Smartphone, Tablet, Trash2, Undo, AlertTriangle, Loader2, LayoutTemplate, PanelLeft, PanelRight,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { renderElementorToHtml, type BrandTokens, type ElementorNode } from '@/lib/preview/render';
@@ -73,11 +73,15 @@ export default function ElementorEditor({
   const [device, setDevice] = useState<Device>('desktop');
   const [previewMode, setPreviewMode] = useState(false);
   const [leftPanel, setLeftPanel] = useState<'layers' | 'library'>('layers');
+  // Hide the side panels to give the page more room.
+  const [showLeft, setShowLeft] = useState(true);
+  const [showRight, setShowRight] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
 
   const selected = useMemo(() => (selectedId ? findNode(tree, selectedId) : null), [tree, selectedId]);
+  useEffect(() => { if (selectedId) setShowRight(true); }, [selectedId]);
   const selectedPathKey = selected?.ancestors.map((a) => a.id).join('/') ?? '';
   const selectedPath = useMemo(() => (selectedPathKey ? selectedPathKey.split('/') : []), [selectedPathKey]);
   // Selection vanished (deleted / undone): clear it.
@@ -315,10 +319,13 @@ export default function ElementorEditor({
 
   // ---- layout ----------------------------------------------------------------
   return (
-    <div className="flex h-[calc(100vh-180px)] min-h-[560px] flex-col overflow-hidden rounded-lg border bg-slate-100" data-testid="editor">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-slate-100" data-testid="editor">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-white px-3 py-2">
         <div className="flex items-center gap-1">
+          <Button variant={showLeft ? 'secondary' : 'ghost'} size="sm" onClick={() => setShowLeft((v) => !v)} title="Show/hide layers" aria-label="Toggle layers panel" aria-pressed={showLeft}><PanelLeft className="h-4 w-4" /></Button>
+          <Button variant={showRight ? 'secondary' : 'ghost'} size="sm" onClick={() => setShowRight((v) => !v)} title="Show/hide settings" aria-label="Toggle settings panel" aria-pressed={showRight}><PanelRight className="h-4 w-4" /></Button>
+          <div className="mx-2 h-6 w-px bg-slate-200" />
           <Button variant="ghost" size="sm" onClick={() => dispatch({ type: 'undo' })} disabled={!history.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">
             <Undo className="h-4 w-4" />
           </Button>
@@ -338,7 +345,7 @@ export default function ElementorEditor({
           <Button
             variant={leftPanel === 'library' && !previewMode ? 'default' : 'outline'}
             size="sm"
-            onClick={() => { setPreviewMode(false); setLeftPanel((p) => (p === 'library' ? 'layers' : 'library')); }}
+            onClick={() => { setPreviewMode(false); setShowLeft(true); setLeftPanel((p) => (p === 'library' ? 'layers' : 'library')); }}
             data-testid="add-section"
           >
             <LayoutTemplate className="mr-1 h-4 w-4" /> Add section
@@ -375,7 +382,7 @@ export default function ElementorEditor({
 
       <div className="flex flex-1 overflow-hidden">
         {!previewMode && leftPanel === 'library' && (
-          <aside className="flex w-72 shrink-0 flex-col border-r bg-white">
+          <aside className="flex w-80 shrink-0 flex-col border-r bg-white">
             <SectionLibrary
               projectId={projectId}
               onInsert={(content) => doInsertSection(content)}
@@ -384,8 +391,8 @@ export default function ElementorEditor({
             />
           </aside>
         )}
-        {!previewMode && leftPanel === 'layers' && (
-          <aside className="flex w-64 shrink-0 flex-col border-r bg-white">
+        {!previewMode && showLeft && leftPanel === 'layers' && (
+          <aside className="flex w-60 shrink-0 flex-col border-r bg-white">
             <div className="flex items-center gap-2 border-b bg-slate-50 px-3 py-2 text-sm font-medium">
               <Layers className="h-4 w-4" /> Layers
             </div>
@@ -420,7 +427,7 @@ export default function ElementorEditor({
           )}
         </div>
 
-        {!previewMode && (
+        {!previewMode && showRight && (
           <aside className="flex w-80 shrink-0 flex-col border-l bg-white" data-testid="properties">
             {selected ? (
               <PropertyPanel

@@ -35,7 +35,23 @@ export async function GET(_r: Request, { params }: { params: Promise<{ id: strin
   const { id } = await params;
   const r = await owned(id);
   if (r.error) return r.error;
-  return NextResponse.json({ pages: await listPages(id), suggestions: PAGE_SUGGESTIONS.map((s) => s.title) });
+  const [pages, rows, deployments] = await Promise.all([
+    listPages(id),
+    prisma.projectPage.findMany({ where: { projectId: id }, select: { slug: true, updatedAt: true } }),
+    prisma.deployment.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' }, select: { logs: true, createdAt: true } }),
+  ]);
+  // Publish tab: when each page was last sent, and whether it changed since.
+  const lastSent = new Map<string, Date>();
+  for (const d of deployments) { const slug = (d.logs as { slug?: string } | null)?.slug ?? HOME; if (!lastSent.has(slug)) lastSent.set(slug, d.createdAt); }
+  const edited = new Map<string, Date>([[HOME, r.project.updatedAt], ...rows.map((x) => [x.slug, x.updatedAt] as [string, Date])]);
+  return NextResponse.json({
+    pages: pages.map((p) => {
+      const sent = lastSent.get(p.slug);
+      const changed = edited.get(p.slug);
+      return { ...p, lastSent: sent?.toISOString() ?? null, editedSinceSent: !sent || Boolean(changed && changed.getTime() > sent.getTime() + 5000) };
+    }),
+    suggestions: PAGE_SUGGESTIONS.map((s) => s.title),
+  });
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {

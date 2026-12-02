@@ -128,41 +128,27 @@ export default function EditorPage() {
   }
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" asChild>
-            <Link href={`/projects/${projectId}`}>
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-          </Button>
-          <div>
-            <h1 className="text-2xl font-bold">Visual Editor</h1>
-            <p className="text-sm text-slate-500">
-              Editing: {projectData.project.businessName}
-            </p>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" asChild>
-            <Link href={`/projects/${projectId}`}>
-              Back to Project
-            </Link>
-          </Button>
+    // Full window: the editor gets all the room (no app sidebar/header around it).
+    <div className="fixed inset-0 z-50 flex flex-col bg-white" data-testid="editor-screen">
+      <div className="flex flex-wrap items-center gap-2 border-b px-2 py-1">
+        <Button variant="ghost" size="sm" asChild title="Back to the project">
+          <Link href={`/projects/${projectId}`}><ArrowLeft className="mr-1 h-4 w-4" />Back</Link>
+        </Button>
+        <span className="max-w-[16rem] truncate text-sm font-semibold" title={projectData.project.businessName}>{projectData.project.businessName}</span>
+        <div className="min-w-0 flex-1">
+          <PageBar
+            projectId={projectId}
+            current={projectData.page}
+            pages={projectData.pages}
+            hasSharedParts={projectData.hasSharedParts}
+            onSwitch={switchPage}
+            onChanged={(next) => { dirtyRef.current = false; if (next !== undefined && next !== slug) setSlug(next); else loadProject(); }}
+          />
         </div>
       </div>
 
-      <PageBar
-        projectId={projectId}
-        current={projectData.page}
-        pages={projectData.pages}
-        hasSharedParts={projectData.hasSharedParts}
-        onSwitch={switchPage}
-        onChanged={(next) => { dirtyRef.current = false; if (next !== undefined && next !== slug) setSlug(next); else loadProject(); }}
-      />
-
       {/* Editor (remounted per page so undo history belongs to one page) */}
+      <div className="min-h-0 flex-1">
       <ElementorEditor
         key={projectData.page.slug}
         projectId={projectId}
@@ -174,6 +160,7 @@ export default function EditorPage() {
         onEditShared={(part) => switchPage(part === 'header' ? '__header' : '__footer')}
         onSave={handleSave}
       />
+      </div>
     </div>
   );
 }

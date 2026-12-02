@@ -2,12 +2,15 @@
 Requires at least: 5.6
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 License: GPLv2 or later
 
 Lets SiteForge AI publish Elementor pages to this site.
 
 == Changelog ==
+= 1.2.2 =
+* Fix: re-sent pages could keep showing the old version (Elementor element cache, LiteSpeed and other page caches are now cleared for that page).
+
 = 1.2.1 =
 * Fix: forms sent to the wrong address (said "Sorry, something went wrong").
 * Pages keep the template kit's colours, fonts and theme styles instead of taking the site's own kit look.

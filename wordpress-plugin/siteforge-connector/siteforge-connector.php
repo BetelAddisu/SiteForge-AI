@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SiteForge Connector
  * Description: Lets SiteForge AI publish Elementor pages to this site (and optionally copy their images into the Media Library).
- * Version: 1.2.1
+ * Version: 1.2.2
  * Requires at least: 5.6
  * Requires PHP: 7.4
  * Author: SiteForge AI
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SITEFORGE_CONNECTOR_VERSION', '1.2.1');
+define('SITEFORGE_CONNECTOR_VERSION', '1.2.2');
 
 require_once __DIR__ . '/forms.php';
 
@@ -145,6 +145,17 @@ function siteforge_connector_save_page(WP_REST_Request $request) {
     update_post_meta($page_id, '_wp_page_template', !empty($params['fullPage']) ? 'elementor_canvas' : 'elementor_header_footer');
     // Elementor expects slashed JSON in this meta.
     update_post_meta($page_id, '_elementor_data', wp_slash(wp_json_encode($elements)));
+
+    // Drop every cached copy of this page so the update shows at once:
+    // Elementor's element cache and page assets, WordPress's object cache, page-cache plugins.
+    delete_post_meta($page_id, '_elementor_element_cache');
+    delete_post_meta($page_id, '_elementor_page_assets');
+    delete_post_meta($page_id, '_elementor_css');
+    clean_post_cache($page_id);
+    do_action('litespeed_purge_post', $page_id);            // LiteSpeed Cache
+    if (function_exists('rocket_clean_post')) { rocket_clean_post($page_id); }          // WP Rocket
+    if (function_exists('w3tc_flush_post')) { w3tc_flush_post($page_id); }              // W3 Total Cache
+    if (function_exists('wp_cache_post_change')) { wp_cache_post_change($page_id); }    // WP Super Cache
 
     // Regenerate only this page's Elementor CSS (not the whole site's).
     if (class_exists('\Elementor\Core\Files\CSS\Post')) {
