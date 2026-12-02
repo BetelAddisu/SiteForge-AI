@@ -1,5 +1,6 @@
 'use client';
 
+import { SectionLabels } from '@/components/admin/section-labels';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/context';
@@ -129,6 +130,7 @@ export default function AdminPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <InviteUser />
         <LibraryImport />
+        <SectionLabels />
       </div>
 
       {/* Stats Grid */}

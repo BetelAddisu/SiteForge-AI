@@ -144,6 +144,7 @@ model TemplateKit {
   // Content metadata
   templateCount Int      @default(0)  // Number of templates in this kit
   categories    String[] // Categories covered: ["hero", "about", "services", "footer", ...]
+  requiredPlugins String[] @default([]) // From the kit's manifest (required_plugins) + widgets found in its sections
   
   // Global styles (extracted in Phase 3A)
   globalStyles  Json?    // { colors: {...}, typography: {...}, spacing: {...}, buttons: {...} }

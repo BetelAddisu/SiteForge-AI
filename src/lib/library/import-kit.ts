@@ -31,6 +31,8 @@ export interface ParsedKit {
   colors: { primary?: string; secondary?: string; accent?: string; text?: string };
   fonts: { heading?: string; body?: string };
   pages: ParsedPage[];
+  /** Plugins the kit says it needs (manifest required_plugins), e.g. "ElementsKit Lite". */
+  requiredPlugins: string[];
   warnings: string[];
 }
 
@@ -133,7 +135,7 @@ export async function parseKitZip(zip: JSZip, zipName: string): Promise<ParsedKi
   const warnings: string[] = [];
   const manifestFile = findFile(zip, 'manifest.json') ?? findFile(zip, 'kit-manifest.json');
   if (!manifestFile) throw new Error(`No manifest in ${zipName}`);
-  const manifest = JSON.parse(await manifestFile.async('string')) as { title?: string; name?: string; templates?: ManifestEntry[]; converted_from?: string };
+  const manifest = JSON.parse(await manifestFile.async('string')) as { title?: string; name?: string; templates?: ManifestEntry[]; converted_from?: string; required_plugins?: { name?: string }[] };
   let entries = Array.isArray(manifest.templates) ? manifest.templates : [];
   // Kits converted from a theme's demo content (scan-templates.ps1) can hold hundreds of
   // variants/saved blocks: keep each title once, headers/footers first, at most 40.
@@ -231,6 +233,7 @@ export async function parseKitZip(zip: JSZip, zipName: string): Promise<ParsedKi
     globalSettings,
     ...summarizeGlobals(globalSettings),
     pages,
+    requiredPlugins: (Array.isArray(manifest.required_plugins) ? manifest.required_plugins : []).map((p) => String(p?.name ?? '').trim()).filter((n) => n && !/^elementor$/i.test(n)),
     warnings,
   };
 }

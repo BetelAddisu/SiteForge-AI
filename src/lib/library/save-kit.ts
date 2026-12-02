@@ -3,6 +3,7 @@
  * page (metadata only) and one TemplateSection per section (the Elementor
  * JSON lives here, once). Re-importing a kit replaces its sections.
  */
+import { kitColorMap, sectionFeatures } from './features';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import type { ParsedKit } from './import-kit';
@@ -31,6 +32,8 @@ export async function saveKit(kit: ParsedKit, zipName: string): Promise<SaveResu
     globalStyles: kit.globalSettings ? json(kit.globalSettings) : undefined,
     templateCount: kit.pages.length,
     categories: Object.keys(roles),
+    // The kit's own list + plugins found in its sections' widgets.
+    requiredPlugins: [...new Set([...(kit.requiredPlugins ?? []), ...kit.pages.flatMap((p) => p.sections.flatMap((s) => sectionFeatures(s.node).plugins))])].sort(),
     storageProvider: 'r2',
     storageKey: zipName,
     importStatus: 'COMPLETE' as const,
@@ -39,6 +42,7 @@ export async function saveKit(kit: ParsedKit, zipName: string): Promise<SaveResu
   const saved = await prisma.templateKit.upsert({ where: { slug: kit.slug }, create: kitData, update: kitData });
 
   let sectionCount = 0;
+  const kitColors = kitColorMap(kit.globalSettings);
   for (const page of kit.pages) {
     const templateData = {
       name: page.name,
@@ -75,7 +79,7 @@ export async function saveKit(kit: ParsedKit, zipName: string): Promise<SaveResu
           title: s.title,
           order: s.order,
           content: json(s.node),
-          metadata: json({ confidence: s.confidence, reasons: s.reasons, summary: s.summary, widgetCount: s.widgetCount, pageKind: page.kind }),
+          metadata: json({ confidence: s.confidence, reasons: s.reasons, summary: s.summary, widgetCount: s.widgetCount, pageKind: page.kind, features: sectionFeatures(s.node, kitColors) }),
         })),
       });
     }
