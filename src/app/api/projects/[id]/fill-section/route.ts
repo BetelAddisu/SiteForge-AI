@@ -12,7 +12,7 @@ import { prisma } from '@/lib/prisma';
 import type { EditorNode } from '@/lib/editor/tree';
 import { SECTION_ROLES, type SectionRole } from '@/lib/library/sections';
 import { collectSlots, applySlots } from '@/lib/generator/slots';
-import { deterministicFill, applySocialLinks } from '@/lib/generator/fill';
+import { deterministicFill, applySocialLinks, sweepLorem } from '@/lib/generator/fill';
 import { aiFill } from '@/lib/generator/ai-fill';
 import { profileFromProject } from '@/lib/generator/v2';
 
@@ -46,6 +46,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     ai = { used: r.used, error: r.error };
     if (rewrite && !r.used) return NextResponse.json({ error: r.error || 'AI could not rewrite this section right now.' }, { status: 502 });
   }
-  const [filled] = applySocialLinks(applySlots([section], slots, replacements), profile.socialLinks);
+  const [filled] = sweepLorem(applySocialLinks(applySlots([section], slots, replacements), profile.socialLinks), profile).tree;
   return NextResponse.json({ section: filled, slots: slots.length, ai });
 }

@@ -183,3 +183,34 @@ export function applySocialLinks(tree: EditorNode[], social: BusinessProfile['so
     });
   return walk(tree);
 }
+
+/**
+ * Last sweep: any "lorem ipsum" left anywhere in the settings (widget fields the
+ * slot finder doesn't know, repeater items…) becomes a short true sentence
+ * about the business. Keys that are not text (urls, ids, css) are left alone.
+ */
+export function sweepLorem(tree: EditorNode[], p: BusinessProfile): { tree: EditorNode[]; replaced: number } {
+  const services = allServices(p);
+  const lines = [
+    ...services.map((s) => `${s} by ${p.businessName}.`),
+    p.description ? p.description.split(/(?<=[.!?])\s/)[0].slice(0, 160) : '',
+    `Quality service from ${p.businessName}.`,
+  ].filter(Boolean);
+  let i = 0;
+  let replaced = 0;
+  const LOREM = /lorem ipsum|dolor sit am|consectetur adipisc|sed do eiusmod|ame consect/i;
+  const fix = (v: unknown, key = ''): unknown => {
+    if (typeof v === 'string') {
+      if (!LOREM.test(v) || /url|link|id$|css|class|_id/i.test(key)) return v;
+      replaced++;
+      const line = lines[i++ % lines.length];
+      return /<p[\s>]/i.test(v) ? `<p>${line.replace(/</g, '&lt;')}</p>` : line;
+    }
+    if (Array.isArray(v)) return v.map((x) => fix(x, key));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, fix(x, k)]));
+    return v;
+  };
+  const walk = (nodes: EditorNode[]): EditorNode[] => nodes.map((n) => ({ ...n, ...(n.settings ? { settings: fix(n.settings) as Record<string, unknown> } : {}), ...(n.elements ? { elements: walk(n.elements) } : {}) }));
+  const out = walk(tree);
+  return { tree: out, replaced };
+}

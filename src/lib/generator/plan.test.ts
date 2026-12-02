@@ -20,3 +20,14 @@ describe('plan helpers', () => {
     expect(PlanInput.safeParse({ mode: 'mix', kitId: 'k1', sections: Array.from({ length: 20 }, (_, i) => ({ id: `s${i}`, role: 'x' })) }).success).toBe(false);
   });
 });
+
+import { sweepLorem } from './fill';
+describe('sweepLorem', () => {
+  it('replaces leftover lorem ipsum in any field, keeps urls', () => {
+    const tree = [{ id: 'a', elType: 'widget', settings: { ekit_desc: 'Lorem ipsum dolor sit amet', items: [{ text: '<p>Lorem ipsum dolor</p>' }], link: { url: 'https://x.test/lorem-ipsum' } } }];
+    const { tree: out, replaced } = sweepLorem(tree as never, { businessName: 'Rose', mainService: 'Bouquets' } as never);
+    expect(replaced).toBe(2);
+    expect(JSON.stringify(out)).not.toMatch(/Lorem ipsum dolor/);
+    expect((out[0].settings as { link: { url: string } }).link.url).toBe('https://x.test/lorem-ipsum');
+  });
+});

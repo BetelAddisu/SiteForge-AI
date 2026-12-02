@@ -51,7 +51,7 @@ export function defaultPages(profile: BusinessProfile): string[] {
 const KitChoice = z.object({ kit: z.string(), reason: z.string(), pages: z.array(z.string()).max(6).optional() });
 
 /** Rank kits by word match; ties shuffled so repeated plans can differ. */
-async function candidateKits(profile: BusinessProfile, limit = 8) {
+async function candidateKits(profile: BusinessProfile, limit = 40) {
   const kits = await prisma.templateKit.findMany({ where: { importStatus: 'COMPLETE', templates: { some: { category: 'home' } } }, select: { id: true, name: true } });
   return kits
     .map((k) => ({ ...k, score: scoreKit(k.name, profile) + Math.random() * 0.5 }))
@@ -80,12 +80,13 @@ async function mixSections(profile: BusinessProfile, baseKitName: string): Promi
     });
     const scored = rows
       .map((r) => {
-        const m = (r.metadata ?? {}) as { confidence?: number; widgetCount?: number };
-        return { id: r.id, title: r.title ?? role, kitName: r.template.kit?.name ?? '', confidence: Number(m.confidence ?? 0.5), widgets: Number(m.widgetCount ?? 0) };
+        const m = (r.metadata ?? {}) as { confidence?: number; widgetCount?: number; summary?: string };
+        return { id: r.id, title: r.title ?? role, kitName: r.template.kit?.name ?? '', confidence: Number(m.confidence ?? 0.5), widgets: Number(m.widgetCount ?? 0), summary: `${r.title ?? ''} ${m.summary ?? ''}` };
       })
       // skip near-empty or huge sections, and uncertain guesses
       .filter((r) => r.confidence >= 0.5 && r.widgets >= 2 && r.widgets <= 60)
-      .map((r) => ({ ...r, kitScore: scoreKit(r.kitName, profile), sameKit: r.kitName === baseKitName }));
+      // relevance: business words in the kit name and in the section's own text
+      .map((r) => ({ ...r, kitScore: scoreKit(r.kitName, profile) + Math.min(3, scoreKit(r.summary, profile)), sameKit: r.kitName === baseKitName }));
     const best = pickBest(scored);
     if (best) out.push({ id: best.id, role, title: best.title, kitName: best.kitName });
   }
@@ -105,7 +106,7 @@ export async function makePlan(project: Project, mode: PlanMode): Promise<SitePl
   const ai = await generateJson(KitChoice, `You help choose a website template kit for a small business.
 Business: ${profile.businessName}${profile.industry ? `, industry: ${profile.industry}` : ''}${profile.mainService ? `, main service: ${profile.mainService}` : ''}.
 ${profile.description ? `Description: ${profile.description.slice(0, 400)}` : ''}
-Kits (choose exactly one name from this list): ${kits.map((k) => k.name).join(' | ')}
+Kits (choose exactly one name from this list; prefer a kit made for this kind of business, else a general business/agency kit whose style suits it — never a kit for an unrelated industry): ${kits.map((k) => k.name).join(' | ')}
 Also suggest 2–5 extra pages this business needs (short names like About, Services, Menu, Booking, Gallery, Contact).
 Answer as JSON: {"kit": "<exact kit name>", "reason": "<one short sentence for the business owner>", "pages": ["..."]}`, { timeoutMs: 20_000 }).catch(() => null);
   if (ai?.success && ai.data) {

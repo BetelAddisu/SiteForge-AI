@@ -15,7 +15,7 @@ import type { EditorNode } from '../editor/tree';
 import { ensureUniqueIds } from '../editor/tree';
 import type { SectionRole } from '../library/sections';
 import { collectSlots, applySlots } from './slots';
-import { deterministicFill, applySocialLinks, type BusinessProfile } from './fill';
+import { deterministicFill, applySocialLinks, sweepLorem, type BusinessProfile } from './fill';
 import { aiFill } from './ai-fill';
 import { applyBrandToKitSettings, type BrandInput } from './kit-style';
 
@@ -68,12 +68,31 @@ export function brandFromProject(project: Pick<Project, 'brandColors' | 'busines
   return Object.values(brand).some(Boolean) ? brand : null;
 }
 
-const WORDS = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+const STOP = new Set(['and', 'the', 'for', 'with', 'our', 'you', 'your', 'are', 'from', 'that', 'this', 'kit', 'kits', 'elementor', 'template', 'templates', 'pro', 'wordpress', 'theme', 'website', 'offering', 'offer', 'services', 'service', 'company', 'business']);
+const WORDS = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w));
 
 /** Score kits against the business: industry/description words found in the kit name. */
+/** Related words, so "hair salon" also finds beauty/spa kits, "bakery" finds food/cafe kits, etc. */
+const RELATED: Record<string, string[]> = {
+  salon: ['beauty', 'spa', 'hair', 'cosmetic', 'cosmetics', 'barber', 'makeup', 'nail'], hair: ['beauty', 'salon', 'barber', 'spa'], barber: ['salon', 'hair', 'beauty'],
+  spa: ['beauty', 'wellness', 'massage', 'salon'], beauty: ['salon', 'spa', 'cosmetic', 'cosmetics', 'makeup'], nail: ['beauty', 'salon', 'spa'],
+  restaurant: ['food', 'cafe', 'coffee', 'bar', 'bistro', 'catering', 'menu'], cafe: ['coffee', 'food', 'restaurant', 'bakery'], coffee: ['cafe', 'food', 'restaurant'],
+  bakery: ['cake', 'pastry', 'food', 'cafe', 'coffee'], catering: ['food', 'restaurant', 'event'], food: ['restaurant', 'cafe', 'catering'],
+  clinic: ['medical', 'health', 'doctor', 'dental', 'hospital'], dental: ['dentist', 'clinic', 'medical', 'health'], doctor: ['medical', 'clinic', 'health'],
+  gym: ['fitness', 'sport', 'yoga', 'training'], fitness: ['gym', 'sport', 'yoga', 'training'], yoga: ['fitness', 'wellness', 'meditation'],
+  lawyer: ['law', 'legal', 'attorney', 'firm'], law: ['legal', 'lawyer', 'attorney'], consulting: ['consultant', 'business', 'agency', 'finance'],
+  photography: ['photographer', 'photo', 'studio', 'portfolio'], photographer: ['photography', 'photo', 'portfolio'],
+  hotel: ['travel', 'resort', 'booking', 'hostel'], travel: ['tour', 'agency', 'hotel'], tour: ['travel', 'agency'],
+  school: ['education', 'college', 'course', 'academy', 'kindergarten'], tutor: ['education', 'course', 'school'],
+  media: ['agency', 'marketing', 'creative', 'video', 'social'], youtube: ['media', 'video', 'social', 'creative', 'marketing'], marketing: ['agency', 'digital', 'social', 'seo'],
+  construction: ['building', 'architecture', 'renovation', 'contractor'], cleaning: ['cleaner', 'maid', 'service'], florist: ['flower', 'flowers', 'wedding', 'garden'],
+  wedding: ['event', 'planner', 'florist'], event: ['wedding', 'planner', 'conference'], fashion: ['clothing', 'boutique', 'store', 'shop'], shop: ['store', 'ecommerce'],
+};
+
 export function scoreKit(kitName: string, profile: BusinessProfile): number {
   const name = new Set(WORDS(kitName));
-  const wanted = [...WORDS(profile.industry ?? ''), ...WORDS(profile.mainService ?? ''), ...WORDS(profile.description ?? '').slice(0, 30)];
+  const base = [...WORDS(profile.industry ?? ''), ...WORDS(profile.mainService ?? ''), ...WORDS(profile.description ?? '').slice(0, 30)];
+  const wanted = [...base, ...base.flatMap((w) => RELATED[w] ?? RELATED[w.replace(/s$/, '')] ?? [])];
   let score = 0;
   for (const w of wanted) if (name.has(w) || [...name].some((n) => n.startsWith(w) || w.startsWith(n))) score += 1;
   return score;
@@ -191,6 +210,7 @@ export async function generateSite(projectId: string, opts: GenerateOptions = {}
     await setStep('BUILD_PAGE');
     let elements = applySlots(sections.map((s) => s.node), slots, replacements);
     elements = applySocialLinks(elements, profile.socialLinks);
+    elements = sweepLorem(elements, profile).tree;
     elements = ensureUniqueIds(elements);
 
     const kitSettings = applyBrandToKitSettings(kit.globalStyles as Json | null, brandFromProject(project));
@@ -249,5 +269,5 @@ export async function buildKitPage(project: Project, title: string, match: RegEx
   }
   let elements = applySlots(body.map((s) => s.node), slots, replacements);
   elements = applySocialLinks(elements, profile.socialLinks);
-  return ensureUniqueIds(elements);
+  return ensureUniqueIds(sweepLorem(elements, profile).tree);
 }
