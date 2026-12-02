@@ -16,7 +16,7 @@ Approved by Betel on 1 Dec 2026 (phases + feature ideas). Each phase: short PRD 
 | 9. Working features (dynamic a–d) — built, live WordPress test pending | Forms that really work on the published site: contact (stores + emails), booking/appointment requests, newsletter sign-up; submissions kept in WordPress's database by the Connector plugin and emailed to the owner; list of submissions in SiteForge | A test message sent on the WordPress page arrives by email and shows in the list |
 | 10. Multi-page sites — built, live WordPress test pending | Several pages per project (Home, About, Services, Contact, Booking…); shared header/footer; menu built from the pages; publish all pages | A 4-page site generates, edits, and publishes with a working menu |
 | 11. Library at scale | Section data out of the database into R2 (fits ~700+ kits in the free tiers); clean up old-format rows; import health report | 500 more kits import without hitting free limits |
-| 12. Drag and drop | Drag sections/widgets on the canvas and in the layers list; drag from the section library onto the page | Reorder by drag in a browser test |
+| 12. Drag and drop ✅ (not merged) | Drag sections/widgets on the canvas and in the layers list; drag from the section library onto the page | Reorder by drag in a browser test |
 | 13. Generation v3 + AI assistant | Visible plan before generating (which kit/sections and why); one kit or combined kits with harmonised style; AI suggestions ("this page has no call to action", "try this hero"), AI section edits | Plan shown, choice respected, suggestions applied |
 | Later | Version history with restore; drag-and-drop; AI section edits ("make friendlier", "translate to Amharic"); one-click restyle from a logo; more widgets | — |
 
