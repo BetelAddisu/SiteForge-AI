@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth/context';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { InviteUser } from '@/components/admin/invite-user';
+import { LibraryImport } from '@/components/admin/library-import';
 import { 
   Users, 
   FolderOpen, 
@@ -125,7 +126,10 @@ export default function AdminPage() {
         </p>
       </div>
 
-      <InviteUser />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <InviteUser />
+        <LibraryImport />
+      </div>
 
       {/* Stats Grid */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">

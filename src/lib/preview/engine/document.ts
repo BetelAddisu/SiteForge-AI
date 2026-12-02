@@ -12,6 +12,7 @@
  * Elementor's `print_element_css()`.
  */
 
+import { MOTION_SCRIPT, motionCss, usedAnimations } from './motion';
 import { Stylesheet, deviceMedia } from './stylesheet';
 import { renderNode, type ElementorNode, type RenderContext } from './elements';
 import {
@@ -42,6 +43,17 @@ export interface RenderDocumentOptions {
    * When absent, `template` widgets render their unsupported placeholder.
    */
   resolveTemplate?: (templateId: string) => ElementorNode[] | null;
+  /** The site's pages for navigation menus. */
+  menu?: { label: string; href: string; active?: boolean }[];
+}
+
+/**
+ * Neutralise "<" inside the generated stylesheet so no value (kit settings,
+ * copied-site fonts, widget settings) can close the <style> element and inject
+ * markup. "\3c " is the CSS escape for "<", harmless in real CSS.
+ */
+export function guardCss(css: string): string {
+  return css.replace(/</g, '\\3c ');
 }
 
 export function renderDocument(elements: ElementorNode[], options: RenderDocumentOptions): string {
@@ -80,6 +92,7 @@ export function renderDocument(elements: ElementorNode[], options: RenderDocumen
     devices: ['desktop', 'tablet', 'mobile'],
     depth: 0,
     resolveTemplate: options?.resolveTemplate,
+    menu: options?.menu,
     templateStack: [],
   };
 
@@ -110,7 +123,7 @@ export function renderDocument(elements: ElementorNode[], options: RenderDocumen
 ${googleFontsLink}
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js" defer></script>
-<style>
+<style>${guardCss(`
   *, *::before, *::after { box-sizing: border-box; }
   body { margin: 0; padding: 0; font-family: ${bodyFont}, 'Roboto', sans-serif; line-height: 1.5; color: ${resolved.colors.text || '#333333'}; background: ${resolved.pageBackground || '#fff'}; }
   a { box-shadow: none; text-decoration: none; }
@@ -125,10 +138,13 @@ ${googleFontsLink}
   ${staticCss}
 
   ${generatedCss}
-</style>
+
+  ${motionCss(usedAnimations(elements))}
+`)}</style>
 </head>
 <body>
 ${body}
+<script>${MOTION_SCRIPT}</script>
 <script>
 (function() {
   // Counter count-up animation
@@ -252,6 +268,19 @@ ${body}
     }
     if (next) next.addEventListener('click', function() { step('next'); });
     if (prev) prev.addEventListener('click', function() { step('prev'); });
+    // Autoplay (Elementor's default): advance, wrap to the start, pause on hover / while editing.
+    var root = track.closest('[data-autoplay]');
+    var delay = root ? parseInt(root.getAttribute('data-autoplay')) || 5000 : 0;
+    if (delay) {
+      var hover = false;
+      track.addEventListener('mouseenter', function() { hover = true; });
+      track.addEventListener('mouseleave', function() { hover = false; });
+      setInterval(function() {
+        if (hover || document.documentElement.classList.contains('sf-editing')) return;
+        if (track.scrollLeft >= track.scrollWidth - track.clientWidth - 2) track.scrollTo({ left: 0, behavior: 'smooth' });
+        else step('next');
+      }, Math.max(delay, 1500));
+    }
   });
 
   // Tabs switching
@@ -375,6 +404,9 @@ function buildStaticCss(
   .elementor-widget-container { transition: background 0.3s, border 0.3s, border-radius 0.3s, box-shadow 0.3s; }
 
   .elementor-heading-title { padding: 0; margin: 0; line-height: 1.2; font-family: ${headingFont}, 'Roboto', sans-serif; }
+  /* Hello theme heading defaults (what an unstyled Elementor heading gets on a real site). Low specificity: kit/widget styles win. */
+  :where(h1) { font-size: 2.5rem; } :where(h2) { font-size: 2rem; } :where(h3) { font-size: 1.75rem; }
+  :where(h4) { font-size: 1.5rem; } :where(h5) { font-size: 1.25rem; } :where(h6) { font-size: 1rem; }
   .elementor-text-editor { font-family: ${bodyFont}, 'Roboto', sans-serif; line-height: 1.6; }
   .elementor-text-editor p:first-child { margin-top: 0; }
   .elementor-text-editor p:last-child { margin-bottom: 0; }
@@ -530,7 +562,9 @@ function buildStaticCss(
   .elementor-metform .elementor-form { display: flex; flex-direction: column; gap: 12px; }
   .elementor-metform input, .elementor-metform textarea { padding: 12px; border: 1px solid #d3d3d3; border-radius: 3px; }
 
-  .sf-unsupported { padding: 12px 16px; margin: 4px 0; border: 1px dashed #cbd5e1; color: #94a3b8; font-size: 13px; font-family: monospace; background: #f8fafc; border-radius: 3px; }
+  /* Widgets the renderer can't draw yet are hidden on the page; the editor shows them as a small label so they can still be selected or removed. */
+  .sf-unsupported { display: none; }
+  html.sf-editing .sf-unsupported { display: block; padding: 6px 10px; margin: 4px 0; border: 1px dashed #cbd5e1; color: #94a3b8; font-size: 12px; font-family: monospace; background: #f8fafc; border-radius: 3px; }
   .ekit_lottie { width: 100%; min-height: 80px; }
 
   /* --- ElementsKit widgets --- */
@@ -709,10 +743,11 @@ function buildStaticCss(
     .elementor-column { width: 100% !important; }
   }
 
-  .e-con { display: flex; flex-direction: var(--flex-direction, row); flex-wrap: var(--flex-wrap, wrap); position: relative; min-width: 0; min-height: 0; justify-content: var(--justify-content, flex-start); align-items: var(--align-items, flex-start); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }
-  .e-con-boxed { width: 100%; }
-  .e-con-boxed > .e-con-inner { max-width: 1140px; width: 100%; margin: 0 auto; flex-wrap: var(--flex-wrap, wrap); justify-content: var(--justify-content, flex-start); align-items: var(--align-items, flex-start); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }
-  .e-con-full { width: 100%; }
+  /* Elementor defaults: column direction, no wrapping, children share a row by shrinking. */
+  .e-con { --width: 100%; --flex-direction: column; --flex-wrap: nowrap; --justify-content: flex-start; --align-items: stretch; --align-content: flex-start; --gap: 20px; --row-gap: var(--gap); --column-gap: var(--gap); --content-width: 1140px; display: flex; flex-direction: var(--flex-direction, column); flex-wrap: var(--flex-wrap, nowrap); position: relative; min-width: 0; min-height: 0; width: var(--width, 100%); max-width: 100%; flex-shrink: 1; justify-content: var(--justify-content, flex-start); align-items: var(--align-items, stretch); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }
+  /* Boxed: the outer box is a plain full-width wrapper; the inner box carries the layout. */
+  .e-con.e-con-boxed { flex-direction: column; flex-wrap: nowrap; justify-content: normal; align-items: normal; align-content: normal; gap: 0; }
+  .e-con-boxed > .e-con-inner { display: flex; flex-direction: var(--flex-direction, column); flex-wrap: var(--flex-wrap, nowrap); max-width: var(--content-width, 1140px); width: 100%; margin: 0 auto; justify-content: var(--justify-content, flex-start); align-items: var(--align-items, stretch); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }
   .e-con-row { flex-direction: row; }
   .e-con-column { flex-direction: column; }
   @media (max-width: 767px) { .e-con { --flex-wrap: var(--flex-wrap-mobile, wrap); } }
@@ -724,4 +759,33 @@ function buildStaticCss(
   /* --- Responsive overrides (from *_tablet / *_mobile / *_widescreen settings) --- */
   ${collectResponsiveCss(elements as unknown as ResponsiveNode[])}
 `;
+}
+
+/**
+ * The kit's site-wide styles for publishing to WordPress: global colour/font
+ * variables, theme styles (body, headings, links, buttons) and the Google Fonts
+ * URL. Scoped to `scope` (the plugin adds `siteforge-page` to the page's body),
+ * so they beat the WordPress site's own Elementor kit on that page only.
+ */
+export function kitSiteCss(
+  globalKitPageSettings: Record<string, unknown> | undefined,
+  extractKit: RenderDocumentOptions['extractKit'],
+  scope = 'body.siteforge-page'
+): { css: string; fontsUrl: string } {
+  const kitStyles = extractKit([], globalKitPageSettings);
+  const resolved = resolveKitStyles(kitStyles);
+  const fonts = new Set<string>();
+  Object.values(resolved.typography).forEach((t) => { if (t.fontFamily && /^[A-Za-z0-9 ]+$/.test(t.fontFamily)) fonts.add(t.fontFamily); });
+  if (resolved.defaultFonts.heading && /^[A-Za-z0-9 ]+$/.test(resolved.defaultFonts.heading)) fonts.add(resolved.defaultFonts.heading);
+  if (resolved.defaultFonts.body && /^[A-Za-z0-9 ]+$/.test(resolved.defaultFonts.body)) fonts.add(resolved.defaultFonts.body);
+  const fontsUrl = fonts.size ? `https://fonts.googleapis.com/css2?${[...fonts].map((f) => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:wght@400;500;600;700`).join('&')}&display=swap` : '';
+  const ss = new Stylesheet();
+  buildKitThemeCss(globalKitPageSettings || {}, resolved.colors, ss, scope);
+  const vars = buildKitCssVars(resolved, kitStyles.defaultGenericFonts || 'Sans-serif');
+  const body = [
+    resolved.defaultFonts.body && `font-family: ${resolved.defaultFonts.body}, sans-serif;`,
+    resolved.colors.text && `color: ${resolved.colors.text};`,
+    resolved.pageBackground && `background: ${resolved.pageBackground};`,
+  ].filter(Boolean).join(' ');
+  return { css: guardCss(`${scope} { ${vars} ${body} }\n${ss.toString()}`), fontsUrl };
 }

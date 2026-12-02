@@ -7,7 +7,7 @@
  * column widths, section backgrounds/overlays, and shape dividers.
  */
 
-import { renderDocument } from './engine/document';
+import { renderDocument, kitSiteCss } from './engine/document';
 
 export interface ElementorNode {
   id: string;
@@ -158,10 +158,14 @@ export function extractKitStyles(
         const id = typo._id as string;
         if (id) {
           const existing = kitStyles.systemTypography.find(st => st._id === id);
-          if (existing) {
-            existing.typography_font_family = typo.typography_font_family as string || existing.typography_font_family;
-            existing.typography_font_weight = typo.typography_font_weight as string || existing.typography_font_weight;
+          // Copy every typography_* setting (size, line height, spacing, transform…),
+          // not just family/weight — otherwise kit headings lose their sizes.
+          const copy: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(typo)) {
+            if (k.startsWith('typography_') && v !== '' && v !== null && v !== undefined) copy[k] = v;
           }
+          if (existing) Object.assign(existing, copy);
+          else kitStyles.systemTypography.push({ _id: id, title: (typo.title as string) || id, ...copy } as ElementorKitStyles['systemTypography'][number]);
         }
       });
     }
@@ -357,6 +361,7 @@ export function renderElementorToHtml(
     brandTokens?: BrandTokens;
     globalKitPageSettings?: Record<string, unknown>;
     resolveTemplate?: (templateId: string) => ElementorNode[] | null;
+    menu?: { label: string; href: string; active?: boolean }[];
   }
 ): string {
   return renderDocument(elements, {
@@ -365,5 +370,11 @@ export function renderElementorToHtml(
     globalKitPageSettings: options?.globalKitPageSettings,
     extractKit: extractKitStyles,
     resolveTemplate: options?.resolveTemplate,
+    menu: options?.menu,
   });
+}
+
+/** Kit-wide styles (colours, fonts, theme styles) to send along when publishing to WordPress. */
+export function kitStylesForPublish(globalKitPageSettings: Record<string, unknown> | undefined): { css: string; fontsUrl: string } {
+  return kitSiteCss(globalKitPageSettings, extractKitStyles);
 }

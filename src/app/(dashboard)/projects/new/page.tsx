@@ -1,5 +1,7 @@
 'use client';
 
+import { LogoPicker } from '@/components/brand/LogoPicker';
+import type { LogoPalette } from '@/lib/brand/logo';
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -77,6 +79,11 @@ interface ProjectFormData {
   stylePreset: string;
   colorPalettes: ColorPalette[];
   fontConfigs: FontConfig[];
+  /** Off = keep the template's own colours and fonts. */
+  useOwnBrand: boolean;
+  selectedPaletteId: string;
+  logoUrl?: string;
+  logoPalette?: LogoPalette;
   logoData?: LogoData;
   socialLinks: {
     facebook?: string;
@@ -220,37 +227,53 @@ function ContactStep({ data, update }: { data: ProjectFormData; update: (data: P
 function BrandStep({ data, update }: { data: ProjectFormData; update: (data: Partial<ProjectFormData>) => void }) {
   return (
     <div className="space-y-6">
-      <Tabs defaultValue="colors" className="space-y-4">
+      <label className="mb-4 flex items-start gap-3 rounded-lg border p-3 text-sm" data-testid="use-own-brand">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4"
+            checked={data.useOwnBrand}
+            onChange={(e) => update({ useOwnBrand: e.target.checked })}
+          />
+          <span>
+            <span className="font-medium">Use my own colours and fonts</span>
+            <span className="block text-muted-foreground">
+              Off: the template&apos;s designer colours and fonts are kept. On: the selected palette and the heading/body fonts below are applied to the whole site.
+            </span>
+          </span>
+        </label>
+        <Tabs defaultValue="colors" className="space-y-4">
         <TabsList>
           <TabsTrigger value="colors">Colors</TabsTrigger>
           <TabsTrigger value="fonts">Typography</TabsTrigger>
           <TabsTrigger value="logo">Logo</TabsTrigger>
         </TabsList>
         <TabsContent value="colors">
-          <ColorManager palettes={data.colorPalettes} onChange={(palettes) => update({ colorPalettes: palettes })} />
+          <ColorManager
+            palettes={data.colorPalettes}
+            onChange={(palettes) => update({ colorPalettes: palettes })}
+            selectedId={data.selectedPaletteId}
+            onSelect={(id) => update({ selectedPaletteId: id, useOwnBrand: true })}
+          />
         </TabsContent>
         <TabsContent value="fonts">
           <FontManager fonts={data.fontConfigs} onChange={(fonts) => update({ fontConfigs: fonts })} />
         </TabsContent>
         <TabsContent value="logo">
-          <div className="space-y-4">
-            <div className="rounded-lg border-2 border-dashed p-8 text-center">
-              <Upload className="mx-auto h-12 w-12 text-muted-foreground" />
-              <h3 className="mt-4 text-lg font-medium">Upload Your Logo</h3>
-              <p className="mt-2 text-sm text-muted-foreground">PNG, JPG, or SVG. Max 5MB.</p>
-              <Button className="mt-4" variant="secondary">Choose File</Button>
-            </div>
-            <div className="rounded-lg bg-muted/50 p-4">
-              <h4 className="font-medium">What happens next?</h4>
-              <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
-                <li>✓ We extract dominant colors from your logo</li>
-                <li>✓ We generate a brand color palette</li>
-                <li>✓ We create a favicon</li>
-                <li>✓ We generate dark/light logo variants</li>
-                <li>✓ We apply your branding throughout the site</li>
-              </ul>
-            </div>
-          </div>
+          <LogoPicker
+            value={data.logoUrl}
+            palette={data.logoPalette}
+            onChange={(logo) => {
+              if (!logo) { update({ logoUrl: undefined, logoPalette: undefined, colorPalettes: data.colorPalettes.filter((p) => p.id !== 'from-logo') }); return; }
+              const now = new Date().toISOString();
+              const c = (id: string, name: string, hex: string, type: 'primary' | 'secondary' | 'accent' | 'neutral') => ({ id, name, hex, type });
+              const fromLogo: ColorPalette = { id: 'from-logo', name: 'From your logo', isDefault: false, createdAt: now, colors: [
+                c('l1', 'Primary', logo.palette.primary, 'primary'), c('l2', 'Secondary', logo.palette.secondary, 'secondary'), c('l3', 'Accent', logo.palette.accent, 'accent'), c('l4', 'Text', logo.palette.text, 'neutral'),
+              ] };
+              // The logo's colours become the selected brand palette (you can still pick another).
+              update({ logoUrl: logo.dataUrl, logoPalette: logo.palette, colorPalettes: [fromLogo, ...data.colorPalettes.filter((p) => p.id !== 'from-logo')], selectedPaletteId: 'from-logo', useOwnBrand: true });
+            }}
+          />
+          <p className="mt-3 text-sm text-muted-foreground">Your logo replaces the template's logo in the header, and its colours are selected as your brand colours (see Colors). You can change either at any time.</p>
         </TabsContent>
       </Tabs>
     </div>
@@ -291,6 +314,23 @@ function ContentStep({ data, update }: { data: ProjectFormData; update: (data: P
 // Main Component
 // ============================================================================
 
+/** Selected palette → { primary, secondary, accent, text } for the generator. */
+function paletteToBrandColors(p: ColorPalette | undefined): Record<string, string> | null {
+  if (!p) return null;
+  const by = (type: string) => p.colors.find((c) => c.type === type)?.hex;
+  const text = p.colors.find((c) => /text/i.test(c.name))?.hex;
+  const out: Record<string, string> = {};
+  const set = (k: string, v?: string) => { if (v) out[k] = v; };
+  set('primary', by('primary')); set('secondary', by('secondary')); set('accent', by('accent')); set('text', text);
+  return Object.keys(out).length ? out : null;
+}
+
+function fontsFromConfigs(fonts: FontConfig[]): { heading?: string; body?: string } | null {
+  const heading = fonts.find((f) => f.heading)?.family;
+  const body = fonts.find((f) => f.body)?.family;
+  return heading || body ? { heading, body } : null;
+}
+
 export default function NewProjectPage() {
   const router = useRouter();
   const [currentStep, setCurrentStep] = useState(1);
@@ -305,6 +345,7 @@ export default function NewProjectPage() {
     services: [], mainService: '',
     email: '', phone: '', address: '', city: '', state: '', zipCode: '',
     stylePreset: 'modern', colorPalettes: DEFAULT_PALETTES, fontConfigs: [],
+    useOwnBrand: false, selectedPaletteId: DEFAULT_PALETTES[0]?.id ?? '',
     socialLinks: {},
     contentPreferences: DEFAULT_CONTENT_PREFERENCES,
     websiteFeatures: DEFAULT_WEBSITE_FEATURES,
@@ -395,6 +436,13 @@ export default function NewProjectPage() {
             zipCode: formData.zipCode,
           },
           socialLinks: formData.socialLinks,
+          website: formData.website || undefined,
+          contentPreferences: formData.contentPreferences,
+          websiteFeatures: formData.websiteFeatures,
+          designPreferences: formData.designPreferences,
+          brandColors: formData.useOwnBrand ? paletteToBrandColors(formData.colorPalettes.find((p) => p.id === formData.selectedPaletteId)) : null,
+          fonts: formData.useOwnBrand ? fontsFromConfigs(formData.fontConfigs) : null,
+          logo: formData.logoUrl,
         }),
       });
 

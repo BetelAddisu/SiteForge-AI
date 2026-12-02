@@ -1365,7 +1365,10 @@ describe('renderWidget coverage', () => {
     }] as any;
     const html = renderElementorToHtml(tree);
 
-    expect(html).toContain('.e-con { display: flex; flex-direction: var(--flex-direction, row); flex-wrap: var(--flex-wrap, wrap); position: relative; min-width: 0; min-height: 0; justify-content: var(--justify-content, flex-start); align-items: var(--align-items, flex-start); align-content: var(--align-content, flex-start); gap: var(--row-gap, var(--gap, 20px)) var(--column-gap, var(--gap, 20px)); }');
+    // Elementor defaults: 20px gap, column direction, no wrap; widgets keep their natural width.
+    const rule = html.match(/\.e-con \{[^}]*\}/)![0];
+    for (const decl of ['--gap: 20px', '--flex-direction: column', '--flex-wrap: nowrap', 'display: flex']) expect(rule).toContain(decl);
+    expect(html).toContain('--flex-direction:row');
     expect(html).toContain('.e-con > .elementor-widget { width: auto; }');
   });
 
@@ -2281,5 +2284,45 @@ describe('advanced positioning controls', () => {
 
     expect(html).toContain('elementor-absolute');
     expect(html).toContain('.elementor-element-con-abs{left: 40px;top: 60px;}');
+  });
+});
+
+
+describe('container layout (Elementor flexbox)', () => {
+  const twoColumns = [{
+    id: 'outer', elType: 'container', settings: { flex_direction: 'row' }, elements: [
+      { id: 'left', elType: 'container', settings: { content_width: 'full', width: { unit: '%', size: 45 } }, elements: [] },
+      { id: 'right', elType: 'container', settings: { content_width: 'full', width: { unit: '%', size: 55 }, width_mobile: { unit: '%', size: 100 } }, elements: [] },
+    ],
+  }] as any;
+
+  it('writes container widths so side-by-side columns keep their proportions', () => {
+    const html = renderElementorToHtml(twoColumns);
+    expect(html).toMatch(/data-id="left"[^>]*--width:45%/);
+    expect(html).toMatch(/data-id="right"[^>]*--width:55%/);
+    expect(html).toMatch(/@media \(max-width: \d+px\) \{ \.elementor-element-right \{[^}]*--width:100% !important/);
+  });
+
+  it('lays out a boxed container through its inner wrapper', () => {
+    const html = renderElementorToHtml(twoColumns);
+    expect(html).toMatch(/\.e-con-boxed > \.e-con-inner \{ display: flex; flex-direction: var\(--flex-direction, column\)/);
+    expect(html).toMatch(/data-id="outer"[^>]*--flex-direction:row/);
+  });
+
+  it('defaults containers without a direction to column and resets inherited variables', () => {
+    const html = renderElementorToHtml([{ id: 'plain', elType: 'container', settings: {}, elements: [] }] as any);
+    expect(html).toMatch(/data-id="plain"[^>]*--flex-direction:column/);
+    expect(html).toMatch(/\.e-con \{ --width: 100%;/);
+  });
+});
+
+describe('stylesheet injection guard', () => {
+  it('cannot break out of the <style> element through a kit font name', () => {
+    const html = renderElementorToHtml([{ id: 'w', elType: 'widget', widgetType: 'heading', settings: { title: 'Hi' } }] as any, {
+      globalKitPageSettings: { body_typography_typography: 'custom', body_typography_font_family: 'Evil</style><script>alert(1)</script>', system_typography: [{ _id: 'primary', typography_font_family: 'X</style><img src=x onerror=alert(1)>' }] },
+    });
+    const styleBlock = html.slice(html.indexOf('<style>'), html.indexOf('</style>') + 8);
+    expect(styleBlock).not.toMatch(/<script|<img/i);
+    expect(html).not.toContain('<script>alert(1)</script>');
   });
 });

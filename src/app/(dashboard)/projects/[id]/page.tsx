@@ -3,6 +3,9 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { MessagesPanel } from '@/components/project/MessagesPanel';
+import { PlanCard } from '@/components/project/PlanCard';
+import { BrandCard } from '@/components/project/BrandCard';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -81,6 +84,44 @@ const emptyContentForm: ContentFormState = {
   services: [],
 };
 
+function CopyLayoutCard({ projectId, onDone }: { projectId: string; onDone: () => void | Promise<void> }) {
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const run = async () => {
+    if (!window.confirm('Copying a layout replaces the current page of this project. Continue?')) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/import-url`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Copy failed');
+      setMessage({ ok: true, text: `Copied ${data.sections?.length ?? 0} sections (${(data.sections ?? []).join(', ')}) and the site's colours/fonts. Your text was written for your business; images are placeholders to replace.` });
+      await onDone();
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : 'Copy failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card data-testid="copy-layout">
+      <CardHeader>
+        <CardTitle>Copy the layout of a website</CardTitle>
+        <CardDescription>Paste a page you like. SiteForge copies its structure, colours and fonts; the text is written for your business and images become placeholders. Your current page is replaced.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex gap-2">
+          <Input placeholder="https://example.com" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Website address" />
+          <Button onClick={run} disabled={busy || !url.trim()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Copy layout'}</Button>
+        </div>
+        {message && <p role="status" className={`text-sm ${message.ok ? 'text-green-700' : 'text-red-600'}`}>{message.text}</p>}
+        <p className="text-xs text-muted-foreground">Only copy layouts you are allowed to reuse. Text and images are never copied.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function ProjectDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -104,6 +145,16 @@ export default function ProjectDetailPage() {
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
+  // Which pages to send (Publish tab): unfinished pages can stay unsent, finished ones aren't re-sent.
+  const [sendPages, setSendPages] = useState<{ slug: string; title: string; lastSent: string | null; editedSinceSent: boolean }[]>([]);
+  const [selectedSend, setSelectedSend] = useState<Set<string>>(new Set());
+  const loadSendPages = async () => {
+    const j = await fetch(`/api/projects/${projectId}/pages`).then((r) => r.json()).catch(() => null);
+    if (!j?.pages) return;
+    setSendPages(j.pages);
+    setSelectedSend(new Set(j.pages.filter((p: { editedSinceSent: boolean }) => p.editedSinceSent).map((p: { slug: string }) => p.slug)));
+  };
+  useEffect(() => { void loadSendPages(); }, [projectId]);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [publishSuccess, setPublishSuccess] = useState<string | null>(null);
 
@@ -293,26 +344,49 @@ export default function ProjectDetailPage() {
     }
   };
 
-  const handlePublish = async () => {
+  const [publishLinks, setPublishLinks] = useState<{ link: string; editLink: string } | null>(null);
+  const handlePublish = async (mode: 'draft' | 'publish' = 'draft') => {
     if (!project) return;
     
     setPublishing(true);
     setPublishError(null);
     setPublishSuccess(null);
+    setPublishLinks(null);
     
     try {
-      const response = await fetch(`/api/projects/${project.id}/publish`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-      });
-
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to publish');
+      // One request per page (each may copy images; this keeps every request short).
+      const pages = sendPages.length ? sendPages.filter((p) => selectedSend.has(p.slug)) : [{ slug: '', title: 'Home' }];
+      if (!pages.length) throw new Error('Tick at least one page to send.');
+      let images = 0;
+      let failedImages = 0;
+      let home: { link: string; editLink: string } | null = null;
+      let lastStatus = '';
+      for (const [i, pg] of pages.entries()) {
+        if (pages.length > 1) setPublishSuccess(`Sending page ${i + 1} of ${pages.length}: ${pg.title}…`);
+        const response = await fetch(`/api/projects/${project.id}/publish`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: mode, importImages: true, page: pg.slug }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(`${pages.length > 1 ? `${pg.title}: ` : ''}${data.error || 'Failed to publish'}`);
+        images += data.page?.images?.imported ?? 0;
+        failedImages += data.page?.images?.failed ?? 0;
+        lastStatus = data.page?.status ?? lastStatus;
+        if (pg.slug === '' && data.page?.link) home = { link: data.page.link, editLink: data.page.editLink };
       }
-      
-      setPublishSuccess('Your website has been published to WordPress!');
+      let menuNote = '';
+      if (sendPages.length > 1) {
+        const m = await fetch(`/api/projects/${project.id}/publish-menu`, { method: 'POST' });
+        const mj = await m.json().catch(() => ({}));
+        menuNote = m.ok ? ` Menu updated with ${mj.menu?.count ?? pages.length} pages.` : ` Menu not updated: ${mj.error || m.status}.`;
+      }
+      setPublishSuccess(
+        `${lastStatus === 'publish' ? 'Published' : 'Saved as drafts'} on WordPress${pages.length > 1 ? ` (${pages.length} pages)` : ''}.` +
+        (images || failedImages ? ` Images copied to your Media Library: ${images}${failedImages ? ` (${failedImages} could not be copied)` : ''}.` : '') + menuNote
+      );
+      if (home) setPublishLinks(home);
+      void loadSendPages();
       await loadProject();
     } catch (err) {
       console.error('Publish error:', err);
@@ -458,9 +532,12 @@ export default function ProjectDetailPage() {
           <TabsTrigger value="content">Content</TabsTrigger>
           <TabsTrigger value="preview">Preview</TabsTrigger>
           <TabsTrigger value="publish">Publish</TabsTrigger>
+          <TabsTrigger value="messages">Messages</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview">
+        <TabsContent value="overview" className="space-y-4">
+          <PlanCard projectId={projectId} hasSite={Boolean(project.elementorData)} onDone={loadProject} />
+          <BrandCard projectId={projectId} logo={(project as { logo?: string | null }).logo ?? null} onDone={loadProject} />
           <Card>
             <CardHeader>
               <CardTitle>Project Details</CardTitle>
@@ -525,118 +602,29 @@ export default function ProjectDetailPage() {
         </TabsContent>
 
         <TabsContent value="content">
-          <Card>
-            <CardHeader>
-              <CardTitle>Website Content</CardTitle>
-              <CardDescription>
-                Edit the AI-generated copy for your site. Saving applies your edits to the website immediately.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!project.generatedContent ? (
-                <div className="flex flex-col items-center justify-center py-12 text-center">
-                  <FileText className="h-12 w-12 text-muted-foreground mb-4" />
-                  <h3 className="text-lg font-medium">Content Not Generated Yet</h3>
-                  <p className="text-muted-foreground mt-2 max-w-md">
-                    Click "Generate Website" to create AI-powered content for your website based on your business details.
-                  </p>
-                  <Button className="mt-4" onClick={handleGenerate} disabled={generating}>
-                    <Sparkles className="mr-2 h-4 w-4" />
-                    Generate Content
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Edit your text</CardTitle>
+                <CardDescription>All text, images and sections are edited in the Visual Editor: click anything on the page to change it.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {project.elementorData ? (
+                  <Button asChild>
+                    <Link href={`/projects/${project.id}/editor`}>Open the Visual Editor</Link>
                   </Button>
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  <div className="space-y-4 rounded-lg border p-4">
-                    <h4 className="font-medium">Hero Section</h4>
-                    <div className="space-y-2">
-                      <Label>Heading</Label>
-                      <Input
-                        value={contentForm.heroHeading}
-                        onChange={(e) => setContentForm({ ...contentForm, heroHeading: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Subheading</Label>
-                      <Input
-                        value={contentForm.heroSubheading}
-                        onChange={(e) => setContentForm({ ...contentForm, heroSubheading: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Call-to-action text</Label>
-                      <Input
-                        value={contentForm.heroCta}
-                        onChange={(e) => setContentForm({ ...contentForm, heroCta: e.target.value })}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-4 rounded-lg border p-4">
-                    <h4 className="font-medium">About Section</h4>
-                    <div className="space-y-2">
-                      <Label>Heading</Label>
-                      <Input
-                        value={contentForm.aboutHeading}
-                        onChange={(e) => setContentForm({ ...contentForm, aboutHeading: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Paragraphs (separate paragraphs with a blank line)</Label>
-                      <Textarea
-                        rows={6}
-                        value={contentForm.aboutParagraphs}
-                        onChange={(e) => setContentForm({ ...contentForm, aboutParagraphs: e.target.value })}
-                      />
-                    </div>
-                  </div>
-
-                  {contentForm.services.length > 0 && (
-                    <div className="space-y-4 rounded-lg border p-4">
-                      <h4 className="font-medium">Services</h4>
-                      {contentForm.services.map((service, i) => (
-                        <div key={i} className="space-y-2 rounded-md bg-muted/40 p-3">
-                          <Label>Service {i + 1} title</Label>
-                          <Input
-                            value={service.title}
-                            onChange={(e) => {
-                              const next = [...contentForm.services];
-                              next[i] = { ...next[i], title: e.target.value };
-                              setContentForm({ ...contentForm, services: next });
-                            }}
-                          />
-                          <Label>Description</Label>
-                          <Textarea
-                            rows={2}
-                            value={service.description}
-                            onChange={(e) => {
-                              const next = [...contentForm.services];
-                              next[i] = { ...next[i], description: e.target.value };
-                              setContentForm({ ...contentForm, services: next });
-                            }}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-3">
-                    <Button onClick={handleSaveContent} disabled={savingContent}>
-                      {savingContent ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                      Save & Apply to Website
-                    </Button>
-                    {contentSaveMessage && (
-                      <p className={`text-sm ${contentSaveMessage.includes('Failed') || contentSaveMessage.includes('could not') ? 'text-red-600' : 'text-green-700'}`}>
-                        {contentSaveMessage}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                ) : (
+                  <Button onClick={handleGenerate} disabled={generating}>
+                    <Sparkles className="mr-2 h-4 w-4" />
+                    Generate the website first
+                  </Button>
+                )}
+                <p className="text-xs text-muted-foreground">To start over with fresh text, use Generate Website again (your current page is replaced).</p>
+              </CardContent>
+            </Card>
+            <CopyLayoutCard projectId={project.id} onDone={loadProject} />
+          </div>
         </TabsContent>
-
         <TabsContent value="preview">
           <Card>
             <CardHeader>
@@ -657,7 +645,8 @@ export default function ProjectDetailPage() {
                       src={`/api/projects/${projectId}/render`}
                       title="Website Preview"
                       className="w-full h-full border-0"
-                      sandbox="allow-same-origin"
+                      // Scripts on (animations, carousels, menus between pages); no same-origin, so the page can't reach the app.
+                      sandbox="allow-scripts allow-forms"
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">
@@ -695,6 +684,10 @@ export default function ProjectDetailPage() {
           </Card>
         </TabsContent>
 
+        <TabsContent value="messages">
+          <MessagesPanel projectId={projectId} />
+        </TabsContent>
+
         <TabsContent value="publish">
           <Card>
             <CardHeader>
@@ -706,6 +699,13 @@ export default function ProjectDetailPage() {
                 <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                   {publishError}
                 </div>
+              )}
+              {publishLinks && (
+                <p className="text-sm">
+                  <a className="text-primary underline" href={publishLinks.link} target="_blank" rel="noreferrer">Open the page</a>
+                  {' · '}
+                  <a className="text-primary underline" href={publishLinks.editLink} target="_blank" rel="noreferrer">Edit in Elementor</a>
+                </p>
               )}
               {publishSuccess && (
                 <div className="rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-700">
@@ -725,10 +725,43 @@ export default function ProjectDetailPage() {
                         : 'Your website preview is ready. Publish it to your WordPress site.'}
                     </p>
                   </div>
+                  {sendPages.length > 1 && (
+                    <div className="rounded-lg border p-3" data-testid="send-pages">
+                      <div className="mb-2 flex items-center justify-between">
+                        <p className="text-sm font-medium">Pages to send</p>
+                        <div className="flex gap-2 text-xs">
+                          <button type="button" className="underline" onClick={() => setSelectedSend(new Set(sendPages.map((p) => p.slug)))}>All</button>
+                          <button type="button" className="underline" onClick={() => setSelectedSend(new Set(sendPages.filter((p) => p.editedSinceSent).map((p) => p.slug)))}>Only changed</button>
+                          <button type="button" className="underline" onClick={() => setSelectedSend(new Set())}>None</button>
+                        </div>
+                      </div>
+                      <ul className="space-y-1">
+                        {sendPages.map((p) => (
+                          <li key={p.slug || 'home'}>
+                            <label className="flex items-center gap-2 text-sm">
+                              <input type="checkbox" checked={selectedSend.has(p.slug)} onChange={(e) => setSelectedSend((prev) => { const n = new Set(prev); if (e.target.checked) n.add(p.slug); else n.delete(p.slug); return n; })} />
+                              <span className="font-medium">{p.title}</span>
+                              <span className="text-xs text-muted-foreground">
+                                {p.lastSent ? `sent ${new Date(p.lastSent).toLocaleString()}` : 'never sent'}
+                                {p.lastSent && p.editedSinceSent ? ' · edited since' : ''}
+                              </span>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-2 text-xs text-muted-foreground">Ticked by default: pages that are new or edited since you last sent them. The site menu always lists every page already on WordPress.</p>
+                    </div>
+                  )}
                   <div className="flex gap-2">
-                    <Button onClick={handlePublish} disabled={publishing}>
+                    <Button onClick={() => handlePublish('draft')} disabled={publishing}>
                       {publishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-                      {project.status === 'PUBLISHED' ? 'Re-publish to WordPress' : 'Publish to WordPress'}
+                      Send to WordPress as draft
+                    </Button>
+                    <Button variant="secondary" onClick={() => handlePublish('publish')} disabled={publishing}>
+                      {project.status === 'PUBLISHED' ? 'Update live page' : 'Publish live'}
+                    </Button>
+                    <Button variant="outline" asChild>
+                      <a href={`/api/projects/${project.id}/render?download=1`} download>Download HTML</a>
                     </Button>
                     <Button variant="outline" asChild>
                       <Link href="/settings">

@@ -183,3 +183,91 @@ export function ensureUniqueIds(tree: EditorNode[]): EditorNode[] {
     });
   return fix(tree);
 }
+
+/**
+ * Insert a section at the top level of the page: right after the top-level
+ * block that contains `afterId` (or at the end when not given/found).
+ * Returns the new tree and the inserted node's id.
+ */
+export function insertSection(tree: EditorNode[], section: EditorNode, afterId?: string | null): { tree: EditorNode[]; id: string } {
+  const copy = cloneWithNewIds(section, collectIds(tree));
+  let index = tree.length;
+  if (afterId) {
+    const loc = findNode(tree, afterId);
+    if (loc) {
+      const topId = loc.ancestors[0]?.id ?? loc.node.id;
+      const top = tree.findIndex((n) => n.id === topId);
+      if (top !== -1) index = top + 1;
+    }
+  }
+  return { tree: [...tree.slice(0, index), copy, ...tree.slice(index)], id: copy.id };
+}
+
+/** Replace the element with the same id (e.g. after an AI rewrite). */
+export function replaceNode(tree: EditorNode[], node: EditorNode): EditorNode[] {
+  return tree.map((n) => (n.id === node.id ? node : n.elements?.length ? { ...n, elements: replaceNode(n.elements, node) } : n));
+}
+
+export type DropPosition = 'before' | 'after' | 'inside';
+
+/** Can `node` hold children (a drop "inside")? Widgets can't. */
+export const canContain = (node: EditorNode) => node.elType === 'container' || node.elType === 'section' || node.elType === 'column';
+
+/** Put `node` next to / inside `targetId`. Unknown target → returns the tree unchanged. */
+function placeNode(tree: EditorNode[], node: EditorNode, targetId: string, position: DropPosition): EditorNode[] | null {
+  const loc = findNode(tree, targetId);
+  if (!loc) return null;
+  if (position === 'inside') {
+    if (!canContain(loc.node)) return null;
+    return replaceNode(tree, { ...loc.node, elements: [...(loc.node.elements ?? []), node] });
+  }
+  const at = position === 'before' ? loc.index : loc.index + 1;
+  const siblings = [...loc.siblings.slice(0, at), node, ...loc.siblings.slice(at)];
+  if (!loc.parent) return siblings;
+  return replaceNode(tree, { ...loc.parent, elements: siblings });
+}
+
+/**
+ * Drag and drop: move element `id` before/after/inside `targetId`.
+ * Refuses (returns the same tree) to drop an element onto itself or into its own children.
+ */
+export function moveNodeTo(tree: EditorNode[], id: string, targetId: string, position: DropPosition): EditorNode[] {
+  if (id === targetId) return tree;
+  const loc = findNode(tree, id);
+  const target = findNode(tree, targetId);
+  if (!loc || !target) return tree;
+  if (target.ancestors.some((a) => a.id === id)) return tree; // into its own children
+  const without = deleteNode(tree, id);
+  return placeNode(without, loc.node, targetId, position) ?? tree;
+}
+
+/** Drop a new section (e.g. from the library) at a target; fresh ids. */
+export function insertAt(tree: EditorNode[], section: EditorNode, targetId: string, position: DropPosition): { tree: EditorNode[]; id: string } {
+  const copy = cloneWithNewIds(section, collectIds(tree));
+  const next = placeNode(tree, copy, targetId, position);
+  return next ? { tree: next, id: copy.id } : { tree: [...tree, copy], id: copy.id };
+}
+
+/** Text that differs between two versions of an element (for "Rewrite with AI" previews). */
+export function textChanges(before: EditorNode, after: EditorNode): { before: string; after: string }[] {
+  const plain = (v: string) => v.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const out: { before: string; after: string }[] = [];
+  const cmp = (a: unknown, b: unknown, key = '') => {
+    if (typeof a === 'string' && typeof b === 'string') {
+      if (a !== b && !/url|link|id$|_id|css|class|color|image/i.test(key)) {
+        const [x, y] = [plain(a), plain(b)];
+        if (x !== y && (x || y)) out.push({ before: x, after: y });
+      }
+      return;
+    }
+    if (Array.isArray(a) && Array.isArray(b)) { a.forEach((v, i) => cmp(v, b[i], key)); return; }
+    if (a && b && typeof a === 'object' && typeof b === 'object') for (const k of Object.keys(a as object)) cmp((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], k);
+  };
+  const walk = (x: EditorNode, y: EditorNode | undefined) => {
+    if (!y) return;
+    cmp(x.settings, y.settings);
+    (x.elements ?? []).forEach((c, i) => walk(c, y.elements?.[i]));
+  };
+  walk(before, after);
+  return out;
+}

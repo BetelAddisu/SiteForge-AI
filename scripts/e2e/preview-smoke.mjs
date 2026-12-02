@@ -53,6 +53,9 @@ try {
   check('protected page redirects to login', page.url().includes('/login?next=%2Fprojects'), page.url().replace(origin, ''));
 
   // 4. Log in with the test account.
+  // Wait until React has hydrated the form, or typed values get wiped.
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.waitForTimeout(500);
   await page.fill('#email', creds.email);
   await page.fill('#password', creds.password);
   await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 30000 }), page.click('button[type=submit]')]);

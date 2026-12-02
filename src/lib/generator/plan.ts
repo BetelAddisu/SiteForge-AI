@@ -1,0 +1,147 @@
+/**
+ * Generation v3: a visible plan before generating.
+ *
+ * - "single": one kit, chosen for the business (AI picks among the best
+ *   word matches and says why; falls back to the word score).
+ * - "mix": the base kit gives header, footer, colours and fonts; the page
+ *   body takes the best section of each type from any kit. Mixed sections
+ *   keep their colour/font references, so they take the base kit's palette
+ *   and fonts → one consistent look (hard-coded colours inside a section stay).
+ * - pages: extra pages to create with AI text (About, Services, Contact, Booking…).
+ */
+import { z } from 'zod';
+import type { Project } from '@prisma/client';
+import { prisma } from '../prisma';
+import { generateJson } from '../ai/router';
+import { profileFromProject, scoreKit } from './v2';
+import type { BusinessProfile } from './fill';
+
+export type PlanMode = 'single' | 'mix';
+
+export interface PlanSection {
+  id: string;
+  role: string;
+  title: string;
+  kitName: string;
+}
+
+export interface SitePlan {
+  mode: PlanMode;
+  kitId: string;
+  kitName: string;
+  reason: string;
+  /** Mix only: the body of the home page, in order. */
+  sections: PlanSection[];
+  /** Extra pages to create after the home page. */
+  pages: string[];
+  aiUsed: boolean;
+}
+
+/** Section types of a mixed home page, in reading order. */
+export const MIX_ROLES = ['hero', 'about', 'services', 'features', 'stats', 'testimonials', 'cta', 'contact'] as const;
+
+const BOOKING_BUSINESS = /salon|spa|clinic|dental|dentist|doctor|restaurant|caf[eé]|hotel|barber|beauty|fitness|gym|yoga|consult|photograph|tour|massage|therap|coach|tutor|law|lawyer|repair/i;
+
+export function defaultPages(profile: BusinessProfile): string[] {
+  const pages = ['About', 'Services', 'Contact'];
+  if (BOOKING_BUSINESS.test(`${profile.industry ?? ''} ${profile.description ?? ''} ${profile.mainService ?? ''}`)) pages.push('Booking');
+  return pages;
+}
+
+const KitChoice = z.object({ kit: z.string(), reason: z.string(), pages: z.array(z.string()).max(6).optional() });
+
+/** Rank kits by word match; ties shuffled so repeated plans can differ. */
+async function candidateKits(profile: BusinessProfile, limit = 40) {
+  const kits = await prisma.templateKit.findMany({ where: { importStatus: 'COMPLETE', templates: { some: { category: 'home' } } }, select: { id: true, name: true, industry: true } });
+  return kits
+    // the kit's category (industry) counts too, when the kit has one
+    .map((k) => ({ ...k, score: scoreKit(`${k.name} ${k.industry ?? ''}`, profile) + Math.random() * 0.5 }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+}
+
+/** Pick the best scoring section of each role across all kits (metadata only, no section content). */
+export function pickBest<T extends { kitName: string; confidence: number; kitScore: number; sameKit: boolean }>(rows: T[]): T | null {
+  let best: T | null = null;
+  let bestScore = -Infinity;
+  for (const r of rows) {
+    const s = r.kitScore * 2 + r.confidence * 3 + (r.sameKit ? 1 : 0) + Math.random();
+    if (s > bestScore) { best = r; bestScore = s; }
+  }
+  return best;
+}
+
+async function mixSections(profile: BusinessProfile, baseKitName: string): Promise<PlanSection[]> {
+  const out: PlanSection[] = [];
+  for (const role of MIX_ROLES) {
+    const rows = await prisma.templateSection.findMany({
+      where: { type: role, template: { kit: { importStatus: 'COMPLETE' }, category: { notIn: ['header', 'footer', 'error', 'coming-soon', 'global-styles'] } } },
+      select: { id: true, title: true, metadata: true, template: { select: { kit: { select: { name: true } } } } },
+      take: 400,
+    });
+    const scored = rows
+      .map((r) => {
+        const m = (r.metadata ?? {}) as { confidence?: number; widgetCount?: number; summary?: string };
+        return { id: r.id, title: r.title ?? role, kitName: r.template.kit?.name ?? '', confidence: Number(m.confidence ?? 0.5), widgets: Number(m.widgetCount ?? 0), summary: `${r.title ?? ''} ${m.summary ?? ''}` };
+      })
+      // skip near-empty or huge sections, and uncertain guesses
+      .filter((r) => r.confidence >= 0.5 && r.widgets >= 2 && r.widgets <= 60)
+      // relevance: business words in the kit name and in the section's own text
+      .map((r) => ({ ...r, kitScore: scoreKit(r.kitName, profile) + Math.min(3, scoreKit(r.summary, profile)), sameKit: r.kitName === baseKitName }));
+    const best = pickBest(scored);
+    if (best) out.push({ id: best.id, role, title: best.title, kitName: best.kitName });
+  }
+  return out;
+}
+
+export async function makePlan(project: Project, mode: PlanMode, chosenKitId?: string): Promise<SitePlan | null> {
+  const profile = profileFromProject(project);
+  const kits = await candidateKits(profile);
+  if (!kits.length) return null;
+
+  let kit = kits[0];
+  let reason = kit.score >= 1 ? `Its name matches your business (${profile.industry || profile.mainService || 'your details'}).` : 'A well-structured kit from the library (no kit name matched your business closely).';
+  let pages = defaultPages(profile);
+  let aiUsed = false;
+
+  // The user picked a kit: use it; AI only suggests pages.
+  const chosen = chosenKitId ? await prisma.templateKit.findFirst({ where: { id: chosenKitId, importStatus: 'COMPLETE' }, select: { id: true, name: true, industry: true } }) : null;
+  if (chosen) {
+    const sections = mode === 'mix' ? await mixSections(profile, chosen.name) : [];
+    return { mode, kitId: chosen.id, kitName: chosen.name, reason: mode === 'mix' ? `You chose this kit. Header, footer, colours and fonts come from it; the page sections are the best matches from ${new Set(sections.map((s) => s.kitName)).size} kits.` : 'You chose this kit.', sections, pages, aiUsed: false };
+  }
+
+  const ai = await generateJson(KitChoice, `You help choose a website template kit for a small business.
+Business: ${profile.businessName}${profile.industry ? `, industry: ${profile.industry}` : ''}${profile.mainService ? `, main service: ${profile.mainService}` : ''}.
+${profile.description ? `Description: ${profile.description.slice(0, 400)}` : ''}
+Kits (choose exactly one name from this list; prefer a kit made for this kind of business, else a general business/agency kit whose style suits it — never a kit for an unrelated industry): ${kits.map((k) => k.name).join(' | ')}
+Also suggest 2–5 extra pages this business needs (short names like About, Services, Menu, Booking, Gallery, Contact).
+Answer as JSON: {"kit": "<exact kit name>", "reason": "<one short sentence for the business owner>", "pages": ["..."]}`, { timeoutMs: 20_000 }).catch(() => null);
+  if (ai?.success && ai.data) {
+    const hit = kits.find((k) => k.name.toLowerCase() === ai.data!.kit.toLowerCase().trim());
+    if (hit) {
+      kit = hit;
+      reason = ai.data.reason.slice(0, 240);
+      aiUsed = true;
+    }
+    const aiPages = (ai.data.pages ?? []).map((p) => p.trim().slice(0, 30)).filter((p) => p && !/^home$/i.test(p));
+    if (aiPages.length) pages = [...new Set(aiPages)].slice(0, 5);
+  }
+
+  const sections = mode === 'mix' ? await mixSections(profile, kit.name) : [];
+  if (mode === 'mix') reason = `${reason} Header, footer, colours and fonts come from this kit; the page sections are the best matches from ${new Set(sections.map((s) => s.kitName)).size} kits.`;
+  return { mode, kitId: kit.id, kitName: kit.name, reason, sections, pages, aiUsed };
+}
+
+/** Validate a plan coming back from the browser before generating from it. */
+export const PlanInput = z.object({
+  mode: z.enum(['single', 'mix']),
+  kitId: z.string().min(1).max(64),
+  sections: z.array(z.object({ id: z.string().min(1).max(64), role: z.string().max(30) })).max(12).default([]),
+});
+
+/** All kits that can build a site, for the "choose a kit" list. */
+export async function listPlanKits() {
+  const kits = await prisma.templateKit.findMany({ where: { importStatus: 'COMPLETE', templates: { some: { category: 'home' } } }, select: { id: true, name: true, industry: true }, orderBy: { name: 'asc' } });
+  return kits.map((k) => ({ id: k.id, name: k.name.replace(/\s*[-–|]?\s*Elementor( Pro)? Template Kit\s*$/i, '').replace(/\s*Template Kit\s*$/i, ''), industry: k.industry }));
+}

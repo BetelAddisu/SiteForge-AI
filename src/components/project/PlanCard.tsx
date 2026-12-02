@@ -1,0 +1,151 @@
+'use client';
+
+/**
+ * "Plan my website": see the plan (kit and why, mixed sections, pages) before
+ * generating, then generate the home page and every chosen page with AI text.
+ */
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Loader2, Sparkles } from 'lucide-react';
+
+interface Plan {
+  mode: 'single' | 'mix';
+  kitId: string;
+  kitName: string;
+  reason: string;
+  sections: { id: string; role: string; title: string; kitName: string }[];
+  pages: string[];
+  aiUsed: boolean;
+}
+
+/** Read a response as JSON; a timeout/crash page from the host becomes a clear message. */
+async function readJson(r: Response): Promise<Record<string, unknown> & { error?: string }> {
+  const text = await r.text();
+  try { return JSON.parse(text); } catch {
+    if (/timeout|timed out|FUNCTION_INVOCATION/i.test(text) || r.status === 504) return { error: 'The server took too long. Try again; if it keeps happening, untick some pages or choose "One template kit".' };
+    return { error: `The server had a problem (${r.status}). Try again in a minute.` };
+  }
+}
+
+const ROLE: Record<string, string> = { hero: 'Hero', about: 'About', services: 'Services', features: 'Features', stats: 'Numbers', testimonials: 'Testimonials', cta: 'Call to action', contact: 'Contact' };
+
+export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; hasSite: boolean; onDone: () => void | Promise<void> }) {
+  const [mode, setMode] = useState<'single' | 'mix'>('single');
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [existingPages, setExistingPages] = useState(0);
+  const [pages, setPages] = useState<Set<string>>(new Set());
+  const [extraPage, setExtraPage] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [kits, setKits] = useState<{ id: string; name: string; industry: string | null }[]>([]);
+  const [kitChoice, setKitChoice] = useState('');
+  useEffect(() => {
+    fetch(`/api/projects/${projectId}/plan`).then((r) => r.json()).then((j) => setKits(j.kits ?? [])).catch(() => {});
+  }, [projectId]);
+
+  const makePlan = async () => {
+    setBusy('Making a plan…');
+    setError(null);
+    setDone(false);
+    try {
+      const r = await fetch(`/api/projects/${projectId}/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode, kitId: kitChoice || undefined }) });
+      const j = await readJson(r);
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      const p = j.plan as Plan;
+      setPlan(p);
+      setExistingPages(Number(j.existingPages ?? 0));
+      setPages(new Set(p.pages));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const generate = async () => {
+    if (!plan) return;
+    if ((hasSite || existingPages > 0) && !window.confirm(`This replaces your current home page${existingPages ? ` and your ${existingPages} other page(s)` : ''} with the new plan. Continue?`)) return;
+    setError(null);
+    try {
+      setBusy('Building the home page and writing its text…');
+      const r = await fetch(`/api/projects/${projectId}/generate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: { mode: plan.mode, kitId: plan.kitId, sections: plan.sections.map((s) => ({ id: s.id, role: s.role })) }, replacePages: true }) });
+      const j = await readJson(r);
+      if (!r.ok || !j.success) throw new Error(j.error || `Error ${r.status}`);
+      const list = [...pages];
+      for (const [i, title] of list.entries()) {
+        setBusy(`Page ${i + 1} of ${list.length}: ${title}…`);
+        const pr = await fetch(`/api/projects/${projectId}/pages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, start: 'kit' }) });
+        if (!pr.ok) { const pj = await readJson(pr); throw new Error(`Home page is done, but the page "${title}" failed: ${pj.error || pr.status}. You can add it later in the editor.`); }
+      }
+      setDone(true);
+      await onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Card data-testid="plan-card">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5" /> Plan my website</CardTitle>
+        <CardDescription>See which template and sections will be used, and which pages will be made, before anything is generated. AI writes the text for every page.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap gap-4 text-sm" role="radiogroup" aria-label="How to build">
+          <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'single'} onChange={() => { setMode('single'); setPlan(null); }} /> One template kit</label>
+          <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'mix'} onChange={() => { setMode('mix'); setPlan(null); }} /> Mix the best sections from several kits</label>
+          <label className="flex items-center gap-2">Template kit
+            <select className="max-w-[18rem] rounded-md border px-2 py-1 text-sm" value={kitChoice} onChange={(e) => { setKitChoice(e.target.value); setPlan(null); }} data-testid="plan-kit">
+              <option value="">AI recommendation</option>
+              {kits.map((k) => <option key={k.id} value={k.id}>{k.name}{k.industry ? ` (${k.industry})` : ''}</option>)}
+            </select>
+          </label>
+          <Button size="sm" variant="outline" onClick={makePlan} disabled={busy !== null} data-testid="make-plan">{plan ? 'Make another plan' : 'Make a plan'}</Button>
+        </div>
+
+        {!plan && !busy && <p className="text-sm text-muted-foreground">Choose how to build and which kit, then click <strong>Make a plan</strong>. Changing a choice clears the plan so the new choice is always used.</p>}
+        {plan && (
+          <div className="space-y-3 rounded-lg border bg-slate-50 p-3 text-sm" data-testid="plan">
+            <p><span className="font-medium">Template kit:</span> {plan.kitName}</p>
+            <p className="text-muted-foreground">{plan.reason}{plan.aiUsed ? '' : ' (AI was not available, so the kit was chosen by matching words.)'}</p>
+            {plan.mode === 'mix' && (
+              <div>
+                <p className="font-medium">Home page sections</p>
+                <ol className="ml-5 list-decimal">
+                  {plan.sections.map((s) => <li key={s.id}>{ROLE[s.role] ?? s.role}: <span className="text-muted-foreground">{s.title} · from {s.kitName}</span></li>)}
+                </ol>
+                <p className="mt-1 text-xs text-muted-foreground">All sections use the colours and fonts of {plan.kitName} (and your brand colours if you set them), so the page looks like one design.</p>
+              </div>
+            )}
+            <div>
+              <p className="font-medium">Pages</p>
+              <p className="text-xs text-muted-foreground">Home, plus:</p>
+              <div className="mt-1 flex flex-wrap gap-3">
+                {[...new Set([...plan.pages, ...pages])].map((p) => (
+                  <label key={p} className="flex items-center gap-1"><input type="checkbox" checked={pages.has(p)} onChange={(e) => setPages((prev) => { const n = new Set(prev); if (e.target.checked) n.add(p); else n.delete(p); return n; })} /> {p}</label>
+                ))}
+                <span className="flex items-center gap-1">
+                  <input className="w-28 rounded border px-1 py-0.5" value={extraPage} onChange={(e) => setExtraPage(e.target.value)} placeholder="Add a page" onKeyDown={(e) => { if (e.key === 'Enter' && extraPage.trim()) { setPages((prev) => new Set(prev).add(extraPage.trim().slice(0, 30))); setExtraPage(''); } }} />
+                </span>
+              </div>
+            </div>
+            <Button onClick={generate} disabled={busy !== null} data-testid="generate-plan"><Sparkles className="mr-2 h-4 w-4" /> Generate this website</Button>
+          </div>
+        )}
+
+        {busy && <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="h-4 w-4 animate-spin" /> {busy}</p>}
+        {error && <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        {done && (
+          <p className="text-sm text-green-700" data-testid="plan-done">
+            Done. <Link className="underline" href={`/projects/${projectId}/editor`}>Open the editor</Link> to check every page, or use the Design check there.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

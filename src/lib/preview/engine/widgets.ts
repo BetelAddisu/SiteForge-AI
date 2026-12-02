@@ -8,6 +8,7 @@
  * mirroring Elementor's `print_widget_css()`.
  */
 
+import { parseShortcode, renderFormPreview } from '../../forms/siteforge-form';
 import type { ElementorNode } from './elements';
 import type { RenderContext } from './elements';
 import type { ResolvedStyles, GlobalTypography, KitContext } from './kit';
@@ -467,8 +468,16 @@ function buildHoverContainerStyle(settings: Record<string, unknown>): string {
   return parts.join(';');
 }
 
+
+/** Menu items: the project's real pages when known (multi-page sites), else the kit's placeholder labels. */
+type NavItem = { label: string; href: string; active?: boolean };
+function navItems(settings: Record<string, unknown>, fallback: string[]): NavItem[] {
+  const menu = settings.__sfMenu as NavItem[] | undefined;
+  return Array.isArray(menu) && menu.length ? menu : fallback.map((label) => ({ label, href: '#' }));
+}
+
 export function renderWidgetContent(node: ElementorNode, ctx: RenderContext): string {
-  const settings = node.settings || {};
+  const settings: Record<string, unknown> = ctx.menu ? { ...(node.settings || {}), __sfMenu: ctx.menu } : node.settings || {};
   const resolvedStyles = resolvedStylesFromKit(ctx.kit);
   switch (node.widgetType) {
     case 'heading': return renderHeading(settings, resolvedStyles);
@@ -599,6 +608,11 @@ export function renderWidgetContent(node: ElementorNode, ctx: RenderContext): st
       if (node.widgetType && node.widgetType.startsWith('mf-')) {
         return renderMetFormField(node.widgetType, settings, resolvedStyles);
       }
+      // Any other plugin's navigation menu (tf-nav-menu, hfe-nav-menu, …):
+      // a simple menu is far closer to the design than a placeholder.
+      if (node.widgetType && /(^|[-_])(nav|menu)([-_]|$)|navmenu|navigation/i.test(node.widgetType)) {
+        return renderProNavMenu(settings, resolvedStyles);
+      }
       const titleKey = Object.keys(settings).find(k => k === 'title_text' || k === 'title' || k === 'heading');
       const descKey = Object.keys(settings).find(k => k === 'description_text' || k === 'description' || k === 'editor');
       if (titleKey || descKey) {
@@ -666,8 +680,9 @@ function renderButton(settings: Record<string, unknown>, resolvedStyles: Resolve
   const link = ((settings.link as { url?: string })?.url) || '#';
   const align = (settings.align as string) || 'left';
   const size = (settings.size as string) || 'md';
+  // No colour of its own → leave it to the kit's theme button style (no inline blue).
   const bgColor = resolveSetting(settings, 'background_color', resolvedStyles)
-    || resolveColor(settings.background_color, resolvedStyles, '#3B82F6');
+    || (settings.background_color ? resolveColor(settings.background_color, resolvedStyles, '') : '');
   const hoverBg = settings.background_hover_color as string || '';
   const hoverColor = settings.hover_color as string || '';
   const btnClasses = ['elementor-button', `elementor-size-${size}`];
@@ -692,7 +707,7 @@ function renderButton(settings: Record<string, unknown>, resolvedStyles: Resolve
   }
   const hoverAttr = hoverBg || hoverColor ? ` data-sf-normal-bg="${bgColor}" data-sf-hover-bg="${hoverBg}" data-sf-normal-color="inherit" data-sf-hover-color="${hoverColor}" onmouseover="var el=this;if(el.dataset.sfHoverBg)el.style.background=el.dataset.sfHoverBg;if(el.dataset.sfHoverColor)el.style.color=el.dataset.sfHoverColor;" onmouseout="var el=this;if(el.dataset.sfHoverBg)el.style.background=el.dataset.sfNormalBg;if(el.dataset.sfHoverColor)el.style.color=el.dataset.sfNormalColor;"` : '';
   return `<div class="elementor-button-wrapper" style="text-align:${align}">
-    <a href="${esc(link)}" class="${btnClasses.join(' ')}" style="background-color:${bgColor};${typoStyle}${btnStyle}"${hoverAttr}>
+    <a href="${esc(link)}" class="${btnClasses.join(' ')}" style="${bgColor ? `background-color:${bgColor};` : ''}${typoStyle}${btnStyle}"${hoverAttr}>
       <span class="elementor-button-content-wrapper">
         ${settings.icon ? `<span class="elementor-button-icon elementor-align-icon-left"><i class="${settings.icon}"></i></span>` : ''}
         <span class="elementor-button-text">${esc(text)}</span>
@@ -905,7 +920,7 @@ function renderImageCarousel(settings: Record<string, unknown>): string {
   ).join('');
   const n = carouselImages.length;
   return `<div class="elementor-swiper">
-    <div class="elementor-image-carousel-wrapper elementor-main-swiper swiper" role="region" aria-roledescription="carousel" aria-label="${esc((settings.slides_name as string) || 'Carousel')}" dir="ltr" data-total="${n}">
+    <div class="elementor-image-carousel-wrapper elementor-main-swiper swiper" role="region" aria-roledescription="carousel" aria-label="${esc((settings.slides_name as string) || 'Carousel')}" dir="ltr" data-total="${n}"${settings.autoplay !== 'no' ? ` data-autoplay="${Number((settings.autoplay_speed as number) || 5000)}"` : ''}>
       <div class="swiper-wrapper">${items}</div>
       ${n > 1 ? `<div class="swiper-pagination">${bullets}</div>
       <div class="elementor-swiper-button elementor-swiper-button-prev" role="button" tabindex="0" aria-label="Previous"><i class="eicon-chevron-left" aria-hidden="true"></i></div>
@@ -1001,9 +1016,8 @@ function renderEKitNavMenu(settings: Record<string, unknown>, resolvedStyles: Re
   const barHeight = ((settings.elementskit_menubar_height as { size?: number })?.size) ?? 70;
   // The template stores a WP menu reference by name; render the kit's page
   // structure as a sensible placeholder nav.
-  const menuItems = ['Home', 'Services', 'Portfolios', 'About', 'Pricing', 'Contact'];
-  const links = menuItems.map(label =>
-    `<a href="#" class="ekit-nav-menu-item" style="color:${textColor};text-decoration:none;font-weight:500;font-size:15px;padding:0 16px;transition:color 0.2s;" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${textColor}'">${esc(label)}</a>`
+  const links = navItems(settings, ['Home', 'Services', 'Portfolios', 'About', 'Pricing', 'Contact']).map(({ label, href }) =>
+    `<a href="${esc(href)}" class="ekit-nav-menu-item" style="color:${textColor};text-decoration:none;font-weight:500;font-size:15px;padding:0 16px;transition:color 0.2s;" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${textColor}'">${esc(label)}</a>`
   ).join('');
   const logoHtml = logoUrl
     ? `<img src="${esc(logoUrl)}" alt="${esc(logo?.alt || 'logo')}" style="height:36px;width:auto;${imgFallbackAttr()}" />`
@@ -1713,9 +1727,8 @@ function renderNavigationMenu(settings: Record<string, unknown>, resolvedStyles:
   const align = (settings.navmenu_align as string) || 'left';
   const color = resolveSetting(settings, 'color_menu_item', resolvedStyles) || 'inherit';
   const justify = align === 'justify';
-  const links = ['Home', 'About', 'Services', 'Contact'];
-  const items = links.map(l =>
-    `<a href="#" style="text-decoration:none;color:${color};font-weight:500;">${l}</a>`).join('');
+  const items = navItems(settings, ['Home', 'About', 'Services', 'Contact']).map(({ label, href }) =>
+    `<a href="${esc(href)}" style="text-decoration:none;color:${color};font-weight:500;">${esc(label)}</a>`).join('');
   return `<div class="jeg-elementor-kit jkit-nav-menu" style="text-align:${justify ? 'center' : esc(align)};">
     <nav class="navigation-menu" aria-label="Menu" style="display:inline-flex;flex-wrap:wrap;gap:24px;">${items}</nav>
   </div>`;
@@ -1859,7 +1872,7 @@ function renderPosts(settings: Record<string, unknown>): string {
   const cols = (settings.columns as number) ?? 3;
   const dummyPosts = Array.from({ length: Math.min(number, 6) }, (_, i) => ({
     title: `${title || 'Post'} ${i + 1}`,
-    excerpt: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit.',
+    excerpt: 'A short summary of this article will appear here.',
   }));
   const items = dummyPosts.map(post =>
     `<div class="elementor-post" style="border:1px solid #eee;border-radius:8px;overflow:hidden;">
@@ -2013,6 +2026,8 @@ function renderSlides(settings: Record<string, unknown>, resolvedStyles: Resolve
 }
 
 function renderShortcode(settings: Record<string, unknown>): string {
+  const form = parseShortcode(settings.shortcode);
+  if (form) return `<div class="elementor-shortcode">${renderFormPreview(form)}</div>`;
   return `<div class="elementor-shortcode">${esc(settings.shortcode as string || '')}</div>`;
 }
 
@@ -2195,9 +2210,8 @@ function renderProNavMenu(settings: Record<string, unknown>, resolvedStyles: Res
   const hoverColor = resolveSetting(settings, 'pointer_color_menu_item_hover', resolvedStyles) || color;
   const typo = buildPrefixedTypoStyle(settings, 'menu_typography', resolvedStyles);
   const justify = align === 'justify';
-  const links = ['Home', 'About', 'Services', 'Contact'];
-  const items = links.map(l =>
-    `<a href="#" style="text-decoration:none;color:${color};font-weight:500;${typo}padding:0 14px;" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${color}'">${esc(l)}</a>`).join('');
+  const items = navItems(settings, ['Home', 'About', 'Services', 'Contact']).map(({ label, href }) =>
+    `<a href="${esc(href)}" style="text-decoration:none;color:${color};font-weight:500;${typo}padding:0 14px;" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${color}'">${esc(label)}</a>`).join('');
   return `<div class="elementor-nav-menu" style="text-align:${justify ? 'center' : esc(align)};">
     <nav class="elementor-nav-menu--main" aria-label="Menu" style="display:inline-flex;flex-wrap:wrap;">${items}</nav>
   </div>`;
@@ -2266,7 +2280,7 @@ function renderThemePostContent(settings: Record<string, unknown>, resolvedStyle
   const typo = buildPrefixedTypoStyle(settings, 'typography', resolvedStyles);
   const style = `text-align:${align};${color ? `color:${color};` : ''}${typo}`;
   return `<div class="elementor-widget-container theme-post-content" style="${style}">
-    <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
+    <p>The content of this page appears here once it is published.</p>
     <p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>
   </div>`;
 }
@@ -2331,7 +2345,7 @@ function renderPostInfo(settings: Record<string, unknown>, resolvedStyles: Resol
     const iconVal = icon?.value || (it.icon as string) || '';
     const prefix = (it.text_prefix as string) || '';
     // Representative values per type so the row looks real.
-    const value = type === 'author' ? 'John Doe'
+    const value = type === 'author' ? 'Author'
       : type === 'date' ? 'January 5, 2025'
       : type === 'time' ? '8:00 am'
       : type === 'comments' ? '3 Comments'
@@ -2945,9 +2959,9 @@ function renderJkitPostBlock(settings: Record<string, unknown>, resolvedStyles: 
       <div style="padding:16px;">
         <span style="color:${categoryColor};font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;">Category</span>
         <h3 style="margin:8px 0;color:${titleColor};font-size:1.05rem;${titleTypo}">${esc(title)}</h3>
-        <p style="margin:0 0 12px;color:${excerptColor};font-size:0.9rem;line-height:1.5;">Lorem ipsum dolor sit amet, consectetur adipiscing elit.${esc(excerptMore)}</p>
+        <p style="margin:0 0 12px;color:${excerptColor};font-size:0.9rem;line-height:1.5;">A short summary of this article will appear here.${esc(excerptMore)}</p>
         <div style="display:flex;justify-content:space-between;align-items:center;color:${metaColor};font-size:0.8rem;">
-          <span>John Doe &middot; Jan 12</span>
+          <span>Author &middot; Date</span>
           <a href="#" style="display:inline-block;background:${readmoreBg};color:#fff;padding:6px 14px;border-radius:4px;text-decoration:none;font-size:0.8rem;">${esc(readMore)}</a>
         </div>
       </div>
@@ -2967,9 +2981,8 @@ function renderJkitNavMenu(settings: Record<string, unknown>, resolvedStyles: Re
   const spacing = dimStr(settings.st_menu_item_spacing_responsive);
   const wrapperHeight = ((settings.st_menu_wrapper_height_responsive as { size?: number })?.size);
   const typo = buildPrefixedTypoStyle(settings, 'st_menu_item_typography_content_typography', resolvedStyles);
-  const links = ['Home', 'About', 'Services', 'Blog', 'Contact'];
-  const items = links.map((l, i) =>
-    `<a href="#" style="text-decoration:none;color:${i === 0 ? activeColor : color};font-weight:500;${typo}${spacing ? `padding:${spacing};` : 'padding:0 14px;'}" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${i === 0 ? activeColor : color}'">${esc(l)}</a>`).join('');
+  const items = navItems(settings, ['Home', 'About', 'Services', 'Blog', 'Contact']).map(({ label: l, href, active }, i, all) =>
+    `<a href="${esc(href)}" style="text-decoration:none;color:${(all.some((x) => x.active) ? active : i === 0) ? activeColor : color};font-weight:500;${typo}${spacing ? `padding:${spacing};` : 'padding:0 14px;'}" onmouseover="this.style.color='${hoverColor}'" onmouseout="this.style.color='${(all.some((x) => x.active) ? active : i === 0) ? activeColor : color}'">${esc(l)}</a>`).join('');
   return `<div class="jeg-elementor-kit jkit-nav-menu" style="text-align:${esc(align)};${wrapperHeight ? `height:${wrapperHeight}px;display:flex;align-items:center;` : ''}">
     <nav class="jkit-menu" aria-label="Menu" style="display:inline-flex;flex-wrap:wrap;">${items}</nav>
   </div>`;

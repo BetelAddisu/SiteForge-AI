@@ -16,6 +16,7 @@
  *             elementor-widget-{name}
  */
 
+import { motionFor } from './motion';
 import { Stylesheet } from './stylesheet';
 import { KitContext, type ResolvedStyles } from './kit';
 import { applyCssControls, type CssControl, type Device } from './controls';
@@ -54,6 +55,8 @@ export interface RenderContext {
    * render their unsupported placeholder.
    */
   resolveTemplate?: (templateId: string) => ElementorNode[] | null;
+  /** The site's pages, for navigation menu widgets (multi-page sites). */
+  menu?: { label: string; href: string; active?: boolean }[];
   /**
    * IDs of templates currently being rendered (recursion guard). Shared by
    * reference across the whole render so an A -> B -> A cycle is detected and
@@ -452,8 +455,10 @@ function baseClasses(node: ElementorNode): string[] {
 
 function baseAttributes(node: ElementorNode, extraClasses: string[]): Record<string, string> {
   const settings = node.settings || {};
+  const motion = motionFor(node);
   const attrs: Record<string, string> = {
-    class: [...baseClasses(node), ...extraClasses].join(' '),
+    class: [...baseClasses(node), ...extraClasses, ...motion.classes].join(' '),
+    ...motion.attrs,
   };
   if (settings._element_id) attrs.id = str(settings._element_id);
   return attrs;
@@ -621,13 +626,28 @@ function flexGapCssVars(gap: unknown): string {
   return `--gap:${r || '0'} ${c || '0'};--row-gap:${r || '0'};--column-gap:${c || '0'};`;
 }
 
+/** `{size, unit}` → CSS length, or null when empty. */
+export function sizeToCss(v: unknown): string | null {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v === 'object') {
+    const o = v as { size?: unknown; unit?: unknown };
+    if (o.size === undefined || o.size === null || o.size === '') return null;
+    const n = parseFloat(String(o.size));
+    if (Number.isNaN(n)) return null;
+    return `${n}${(o.unit as string) || 'px'}`;
+  }
+  const n = parseFloat(String(v));
+  return Number.isNaN(n) ? null : `${n}px`;
+}
+
 export function renderContainer(node: ElementorNode, ctx: RenderContext, inColumn = false): string {
   const settings = node.settings || {};
   const resolvedStyles = resolvedStylesFromKit(ctx.kit);
   const isChild = node.isInner === true || ctx.depth > 0 || inColumn;
 
   const isBoxed = (settings.content_width as string) !== 'full';
-  const flexDir = (settings.flex_direction as string) || '';
+  // Elementor's container direction defaults to column (items stack) when unset.
+  const flexDir = (settings.flex_direction as string) || 'column';
   const classes = ['e-con', isChild ? 'e-child' : 'e-parent', isBoxed ? 'e-con-boxed' : 'e-con-full'];
   if (flexDir) classes.push(`e-con-${flexDir}`);
   if (settings.content_position) classes.push(`e-con-${settings.content_position}`);
@@ -654,6 +674,11 @@ export function renderContainer(node: ElementorNode, ctx: RenderContext, inColum
   if (flexAlignContent) flexVars.push(`--align-content:${flexAlignContent}`);
   const gapVars = flexGapCssVars(settings.flex_gap);
   if (gapVars) flexVars.push(gapVars);
+  // Container width (e.g. 45% / 55% side-by-side columns) and boxed content width.
+  const widthCss = sizeToCss(settings.width);
+  if (widthCss) flexVars.push(`--width:${widthCss}`);
+  const boxedCss = sizeToCss(settings.boxed_width);
+  if (boxedCss) flexVars.push(`--content-width:${boxedCss}`);
 
   applyCssControls(POSITIONING_CSS_CONTROLS, settings, `.elementor-element-${node.id}`, ctx.ss, ctx.devices);
 

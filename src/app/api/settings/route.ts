@@ -1,3 +1,4 @@
+import { listProviders } from '@/lib/ai/router';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createServerSupabaseClient } from '@/lib/database/server-supabase';
@@ -34,6 +35,7 @@ export async function GET() {
         },
         apiKeys: {
           gemini: !!process.env.GEMINI_API_KEY,
+          aiProviders: aiProviderSummary(),
           unsplash: !!process.env.UNSPLASH_ACCESS_KEY,
         },
       });
@@ -51,6 +53,7 @@ export async function GET() {
       },
       apiKeys: {
         gemini: !!process.env.GEMINI_API_KEY,
+          aiProviders: aiProviderSummary(),
         unsplash: !!process.env.UNSPLASH_ACCESS_KEY,
       },
     });
@@ -58,4 +61,8 @@ export async function GET() {
     console.error('Error fetching settings:', error);
     return NextResponse.json({ error: 'Failed to fetch settings' }, { status: 500 });
   }
+}
+
+function aiProviderSummary() {
+  return listProviders().map(({ id, label, configured, missing }) => ({ id, label, configured, missing }));
 }

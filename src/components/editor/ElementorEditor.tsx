@@ -8,17 +8,20 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   ChevronDown, ChevronRight, ChevronUp, Copy, CornerLeftUp, Eye, EyeOff, Layers, Monitor, Redo, Save,
-  Smartphone, Tablet, Trash2, Undo, AlertTriangle, Loader2,
+  Smartphone, Tablet, Trash2, Undo, AlertTriangle, Loader2, LayoutTemplate, PanelLeft, PanelRight, Maximize, Minimize, Sparkles, ClipboardCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { renderElementorToHtml, type BrandTokens, type ElementorNode } from '@/lib/preview/render';
 import { injectBridge } from '@/lib/editor/bridge';
 import {
-  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, moveNode, updateSetting, type EditorNode,
+  deleteNode, duplicateNode, ensureUniqueIds, findNode, getSettingPath, insertSection, insertAt, moveNode, moveNodeTo, replaceNode, textChanges, updateSetting, canContain, type DropPosition, type EditorNode,
 } from '@/lib/editor/tree';
 import { historyReducer, initHistory, isDirty } from '@/lib/editor/history';
 import { getFieldsFor, nodeLabel } from '@/lib/editor/widget-fields';
+import { designCheck } from '@/lib/editor/design-check';
+import { FORM_TYPES, buildShortcode, formLabel, formSection, parseShortcode, type FormOptions, type FormType } from '@/lib/forms/siteforge-form';
 import { Field, sanitizeRichText } from './fields';
+import { SectionLibrary } from './SectionLibrary';
 import { livePatchFor } from '@/lib/editor/live-patch';
 
 export type ElementorElement = EditorNode;
@@ -33,27 +36,68 @@ type Device = 'desktop' | 'tablet' | 'mobile';
 const DEVICE_WIDTH: Record<Device, number> = { desktop: 1280, tablet: 768, mobile: 390 };
 
 export default function ElementorEditor({
+  projectId,
   initialData,
   onSave,
   renderOptions,
+  frame,
+  menu,
+  onDirtyChange,
+  onEditShared,
+  isHome,
 }: {
+  /** Home page (the design check expects a headline and contact details there). */
+  isHome?: boolean;
   projectId?: string;
   initialData: ElementorData;
   onSave: (data: ElementorData) => Promise<void>;
   renderOptions?: { title?: string; brandTokens?: BrandTokens; globalKitPageSettings?: Record<string, unknown> };
+  /** Multi-page sites: the shared header/footer, shown around the page but edited separately. */
+  frame?: { before: EditorNode[]; after: EditorNode[] };
+  /** The site's pages, for navigation menus on the canvas. */
+  menu?: { label: string; href: string; active?: boolean }[];
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Called when someone clicks the shared header/footer on the canvas. */
+  onEditShared?: (part: 'header' | 'footer') => void;
 }) {
   const [history, dispatch] = useReducer(historyReducer, initialData.elements ?? [], (els: EditorNode[]) => initHistory(ensureUniqueIds(els)));
   const tree = history.present;
   const dirty = isDirty(history);
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  const [sharedHint, setSharedHint] = useState<'header' | 'footer' | null>(null);
+  const frameIds = useMemo(() => {
+    const ids = { header: new Set<string>(), footer: new Set<string>() };
+    const walk = (ns: EditorNode[], set: Set<string>) => ns.forEach((n) => { set.add(n.id); if (n.elements) walk(n.elements, set); });
+    walk(frame?.before ?? [], ids.header);
+    walk(frame?.after ?? [], ids.footer);
+    return ids;
+  }, [frame]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [device, setDevice] = useState<Device>('desktop');
   const [previewMode, setPreviewMode] = useState(false);
+  const [leftPanel, setLeftPanel] = useState<'layers' | 'library'>('layers');
+  // Hide the side panels to give the page more room.
+  const [showLeft, setShowLeft] = useState(true);
+  const [showRight, setShowRight] = useState(true);
+  const [fullScreen, setFullScreen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const findings = useMemo(() => (checkOpen ? designCheck(tree, { isHome, frame: frame ? [...frame.before, ...frame.after] : undefined }) : []), [checkOpen, tree, isHome, frame]);
+  useEffect(() => {
+    const on = () => setFullScreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  const toggleFullScreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen?.().catch(() => {});
+  };
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
 
   const selected = useMemo(() => (selectedId ? findNode(tree, selectedId) : null), [tree, selectedId]);
+  useEffect(() => { if (selectedId) setShowRight(true); }, [selectedId]);
   const selectedPathKey = selected?.ancestors.map((a) => a.id).join('/') ?? '';
   const selectedPath = useMemo(() => (selectedPathKey ? selectedPathKey.split('/') : []), [selectedPathKey]);
   // Selection vanished (deleted / undone): clear it.
@@ -93,6 +137,26 @@ export default function ElementorEditor({
     change(next);
     setSelectedId(newId);
   }, [selected, tree, change]);
+
+  const doInsertSection = useCallback(
+    (content: EditorNode, target?: { id: string; position: DropPosition } | null) => {
+      const { tree: next, id } = target ? insertAt(tree, content, target.id, target.position) : insertSection(tree, content, selectedId);
+      change(next);
+      setSelectedId(id);
+    },
+    [tree, selectedId, change]
+  );
+
+  // Drag and drop: canvas/layers moves, library sections dropped onto the canvas.
+  const doMoveTo = useCallback((id: string, targetId: string, position: DropPosition) => {
+    const next = moveNodeTo(tree, id, targetId, position);
+    if (next !== tree) { change(next); setSelectedId(id); }
+  }, [tree, change]);
+  const dropRef = useRef(doMoveTo);
+  dropRef.current = doMoveTo;
+  const [libDrag, setLibDrag] = useState<((target: { id: string; position: DropPosition } | null) => void) | null>(null);
+  const hitRef = useRef<{ id: string; position: DropPosition } | null>(null);
+  const hitThrottle = useRef(0);
 
   const doMove = useCallback(
     (dir: 'up' | 'down') => {
@@ -188,7 +252,8 @@ export default function ElementorEditor({
   useEffect(() => {
     const run = () => {
       try {
-        const html = renderElementorToHtml(tree as ElementorNode[], renderOptions);
+        const all = frame ? [...frame.before, ...tree, ...frame.after] : tree;
+        const html = renderElementorToHtml(all as ElementorNode[], { ...renderOptions, menu });
         const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
         pendingNonce.current = nonce;
         retries.current = 0;
@@ -208,7 +273,7 @@ export default function ElementorEditor({
     quickEdit.current = false;
     const t = setTimeout(run, delay);
     return () => clearTimeout(t);
-  }, [tree, renderOptions]);
+  }, [tree, renderOptions, frame, menu]);
 
   // Chrome occasionally ignores a srcdoc set while the iframe is still doing
   // its first (blank) load, leaving the canvas empty. The iframe is only
@@ -235,6 +300,8 @@ export default function ElementorEditor({
   }, []);
   postToCanvasRef.current = postToCanvas;
 
+  const frameIdsRef = useRef(frameIds);
+  frameIdsRef.current = frameIds;
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
   const previewRef = useRef(previewMode);
@@ -258,7 +325,16 @@ export default function ElementorEditor({
       } else if (d.type === 'sf-key' && typeof d.key === 'string') {
         shortcutRef.current(d.key, Boolean(d.mod), Boolean(d.shift));
       } else if (d?.type === 'sf-select') {
-        setSelectedId(typeof d.id === 'string' ? d.id : null);
+        const id = typeof d.id === 'string' ? d.id : null;
+        const shared = id && frameIdsRef.current.header.has(id) ? 'header' : id && frameIdsRef.current.footer.has(id) ? 'footer' : null;
+        setSharedHint(shared);
+        setSelectedId(shared ? null : id);
+      } else if (d?.type === 'sf-drop') {
+        const m = e.data as { id?: string; targetId?: string; position?: DropPosition };
+        if (m.id && m.targetId && m.position) dropRef.current(m.id, m.targetId, m.position);
+      } else if (d?.type === 'sf-hit-result') {
+        const m = e.data as { targetId?: string | null; position?: DropPosition | null };
+        hitRef.current = m.targetId && m.position ? { id: m.targetId, position: m.position } : null;
       } else if (d?.type === 'sf-scrolled' && typeof d.y === 'number') {
         scrollY.current = d.y;
       }
@@ -276,10 +352,14 @@ export default function ElementorEditor({
 
   // ---- layout ----------------------------------------------------------------
   return (
-    <div className="flex h-[calc(100vh-180px)] min-h-[560px] flex-col overflow-hidden rounded-lg border bg-slate-100" data-testid="editor">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-slate-100" data-testid="editor">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-white px-3 py-2">
         <div className="flex items-center gap-1">
+          <Button variant={showLeft ? 'secondary' : 'ghost'} size="sm" onClick={() => setShowLeft((v) => !v)} title="Show/hide layers" aria-label="Toggle layers panel" aria-pressed={showLeft}><PanelLeft className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="sm" onClick={toggleFullScreen} title={fullScreen ? 'Exit full screen (Esc)' : 'Full screen'} aria-label="Toggle full screen">{fullScreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}</Button>
+          <Button variant={showRight ? 'secondary' : 'ghost'} size="sm" onClick={() => setShowRight((v) => !v)} title="Show/hide settings" aria-label="Toggle settings panel" aria-pressed={showRight}><PanelRight className="h-4 w-4" /></Button>
+          <div className="mx-2 h-6 w-px bg-slate-200" />
           <Button variant="ghost" size="sm" onClick={() => dispatch({ type: 'undo' })} disabled={!history.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">
             <Undo className="h-4 w-4" />
           </Button>
@@ -296,6 +376,27 @@ export default function ElementorEditor({
             );
           })}
           <div className="mx-2 h-6 w-px bg-slate-200" />
+          <Button
+            variant={leftPanel === 'library' && !previewMode ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => { setPreviewMode(false); setShowLeft(true); setLeftPanel((p) => (p === 'library' ? 'layers' : 'library')); }}
+            data-testid="add-section"
+          >
+            <LayoutTemplate className="mr-1 h-4 w-4" /> Add section
+          </Button>
+          <select
+            className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+            value=""
+            aria-label="Add a working form"
+            data-testid="add-form"
+            onChange={(e) => { const t = e.target.value as FormType; if (t) { setPreviewMode(false); doInsertSection(formSection(t) as EditorNode); } }}
+          >
+            <option value="">+ Add form…</option>
+            {FORM_TYPES.map((t) => <option key={t} value={t}>{formLabel(t)}</option>)}
+          </select>
+          <Button variant={checkOpen ? 'default' : 'outline'} size="sm" onClick={() => { setCheckOpen((v) => !v); setShowRight(true); setPreviewMode(false); }} data-testid="design-check-button" title="Suggestions to improve this page">
+            <ClipboardCheck className="mr-1 h-4 w-4" /> Design check
+          </Button>
           <Button variant={previewMode ? 'default' : 'outline'} size="sm" onClick={() => setPreviewMode((p) => !p)}>
             {previewMode ? <EyeOff className="mr-1 h-4 w-4" /> : <Eye className="mr-1 h-4 w-4" />}
             {previewMode ? 'Back to editing' : 'Preview'}
@@ -317,13 +418,25 @@ export default function ElementorEditor({
       </div>
 
       <div className="flex flex-1 overflow-hidden">
-        {!previewMode && (
-          <aside className="flex w-64 shrink-0 flex-col border-r bg-white">
+        {!previewMode && leftPanel === 'library' && (
+          <aside className="flex w-80 shrink-0 flex-col border-r bg-white">
+            <SectionLibrary
+              projectId={projectId}
+              onInsert={(content, _meta, target) => doInsertSection(content, target)}
+              onDragRow={(fn) => setLibDrag(() => fn)}
+              onClose={() => setLeftPanel('layers')}
+              insertHint={selected ? 'Inserts below the selected block.' : 'Inserts at the end of the page. Select a block first to insert below it.'}
+            />
+          </aside>
+        )}
+        {!previewMode && showLeft && leftPanel === 'layers' && (
+          <aside className="flex w-60 shrink-0 flex-col border-r bg-white">
             <div className="flex items-center gap-2 border-b bg-slate-50 px-3 py-2 text-sm font-medium">
               <Layers className="h-4 w-4" /> Layers
             </div>
             <div className="flex-1 overflow-auto p-1" data-testid="layers">
-              <LayerTree nodes={tree} selectedId={selectedId} onSelect={setSelectedId} selectedPath={selectedPath} />
+              <LayerTree nodes={tree} selectedId={selectedId} onSelect={setSelectedId} selectedPath={selectedPath} onDropMove={doMoveTo} />
+              <p className="px-2 py-2 text-[11px] text-slate-400">Tip: drag rows here, or drag elements on the page, to move them.</p>
             </div>
           </aside>
         )}
@@ -334,6 +447,23 @@ export default function ElementorEditor({
             <div className="absolute left-4 right-4 top-4 z-10 flex items-center gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-800">
               <AlertTriangle className="h-4 w-4" /> Part of this page could not be drawn: {renderError}
             </div>
+          )}
+          {libDrag && (
+            <div
+              className="absolute inset-0 z-20 rounded border-2 border-dashed border-blue-400 bg-blue-50/10"
+              data-testid="canvas-drop"
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+                const now = Date.now();
+                if (now - hitThrottle.current < 60) return;
+                hitThrottle.current = now;
+                const r = iframeRef.current?.getBoundingClientRect();
+                if (r) postToCanvas({ type: 'sf-hit', x: e.clientX - r.left, y: e.clientY - r.top });
+              }}
+              onDragLeave={() => { postToCanvas({ type: 'sf-hit-clear' }); hitRef.current = null; }}
+              onDrop={(e) => { e.preventDefault(); postToCanvas({ type: 'sf-hit-clear' }); const run = libDrag; setLibDrag(null); run(hitRef.current); hitRef.current = null; }}
+            />
           )}
           {tree.length === 0 ? (
             <div className="self-center text-sm text-slate-500">This page has no content yet. Generate the site first.</div>
@@ -353,8 +483,29 @@ export default function ElementorEditor({
           )}
         </div>
 
-        {!previewMode && (
+        {!previewMode && showRight && (
           <aside className="flex w-80 shrink-0 flex-col border-l bg-white" data-testid="properties">
+            {checkOpen && (
+              <div className="max-h-[45%] overflow-auto border-b bg-amber-50/60 p-3" data-testid="design-check">
+                <div className="mb-2 flex items-center justify-between">
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-amber-800">Design check</h4>
+                  <button type="button" className="text-xs underline" onClick={() => setCheckOpen(false)}>Close</button>
+                </div>
+                {findings.length === 0 ? (
+                  <p className="text-sm text-green-700">Looks good: call to action, contact details and real text are all there.</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {findings.map((f, i) => (
+                      <li key={i} className="text-sm">
+                        <span className={`mr-1 rounded px-1 text-[10px] font-semibold uppercase ${f.level === 'fix' ? 'bg-red-100 text-red-700' : 'bg-slate-200 text-slate-600'}`}>{f.level === 'fix' ? 'Fix' : 'Tip'}</span>
+                        {f.message}
+                        {f.elementId && findNode(tree, f.elementId) && <button type="button" className="ml-1 text-xs text-blue-700 underline" onClick={() => setSelectedId(f.elementId!)}>Show</button>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             {selected ? (
               <PropertyPanel
                 node={selected.node}
@@ -366,9 +517,17 @@ export default function ElementorEditor({
                 onDuplicate={doDuplicate}
                 onMove={doMove}
                 onSelectParent={(id) => setSelectedId(id)}
+                projectId={projectId}
+                onReplace={(n) => change(replaceNode(tree, n))}
               />
             ) : (
               <div className="p-6 text-center text-sm text-slate-500">
+                {sharedHint ? (
+                  <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-left text-amber-800" data-testid="shared-hint">
+                    This is the {sharedHint}, shared by all pages.{' '}
+                    {onEditShared && <button type="button" className="underline" onClick={() => onEditShared(sharedHint)}>Edit the {sharedHint}</button>}
+                  </div>
+                ) : null}
                 Click anything on the page (or in Layers) to edit it.
                 <p className="mt-3 text-xs text-slate-400">Shortcuts: Ctrl+Z undo · Ctrl+Shift+Z redo · Ctrl+S save · Delete removes · Esc selects parent</p>
               </div>
@@ -381,8 +540,10 @@ export default function ElementorEditor({
 }
 
 function PropertyPanel({
-  node, canUp, canDown, parentId, onField, onDelete, onDuplicate, onMove, onSelectParent,
+  node, canUp, canDown, parentId, onField, onDelete, onDuplicate, onMove, onSelectParent, projectId, onReplace,
 }: {
+  projectId?: string;
+  onReplace: (node: EditorNode) => void;
   node: EditorNode;
   canUp: boolean;
   canDown: boolean;
@@ -398,7 +559,8 @@ function PropertyPanel({
   const repeaterCount = useMemo(() => getFieldsFor(node).repeater?.items.length ?? 0, [node]);
    
   const { fields, repeater } = useMemo(() => getFieldsFor(node), [node.id, node.widgetType, repeaterCount]);
-  const content = fields.filter((f) => f.group === 'content');
+  const form = node.widgetType === 'shortcode' ? parseShortcode(node.settings?.shortcode) : null;
+  const content = fields.filter((f) => f.group === 'content' && !(form && f.path === 'shortcode'));
   const style = fields.filter((f) => f.group === 'style');
   const render = (f: (typeof fields)[number]) => (
     <Field
@@ -427,6 +589,8 @@ function PropertyPanel({
         </div>
       </div>
       <div className="flex-1 space-y-5 overflow-auto p-3">
+        {projectId && <AiRewrite key={node.id} projectId={projectId} node={node} onDone={onReplace} />}
+        {form && <FormFields key={node.id} form={form} onChange={(next) => onField('shortcode', buildShortcode(next))} />}
         {content.length > 0 && <section className="space-y-3"><h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Content</h4>{content.map(render)}</section>}
         {repeater && (
           <section className="space-y-3">
@@ -453,8 +617,9 @@ function PropertyPanel({
 }
 
 function LayerTree({
-  nodes, selectedId, selectedPath, onSelect, depth = 0,
+  nodes, selectedId, selectedPath, onSelect, depth = 0, onDropMove,
 }: {
+  onDropMove: (id: string, targetId: string, position: DropPosition) => void;
   nodes: EditorNode[];
   selectedId: string | null;
   selectedPath: string[];
@@ -464,15 +629,16 @@ function LayerTree({
   return (
     <ul className="space-y-px" role={depth === 0 ? 'tree' : 'group'}>
       {nodes.map((n) => (
-        <LayerItem key={n.id} node={n} selectedId={selectedId} selectedPath={selectedPath} onSelect={onSelect} depth={depth} />
+        <LayerItem key={n.id} node={n} selectedId={selectedId} selectedPath={selectedPath} onSelect={onSelect} depth={depth} onDropMove={onDropMove} />
       ))}
     </ul>
   );
 }
 
 const LayerItem = React.memo(function LayerItem({
-  node, selectedId, selectedPath, onSelect, depth,
+  node, selectedId, selectedPath, onSelect, depth, onDropMove,
 }: {
+  onDropMove: (id: string, targetId: string, position: DropPosition) => void;
   node: EditorNode;
   selectedId: string | null;
   selectedPath: string[];
@@ -487,13 +653,29 @@ const LayerItem = React.memo(function LayerItem({
   }, [onPath]);
   const isSelected = node.id === selectedId;
   const rowRef = useRef<HTMLButtonElement>(null);
+  const [dropPos, setDropPos] = useState<DropPosition | null>(null);
+  const posFor = (e: React.DragEvent<HTMLElement>): DropPosition => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const rel = (e.clientY - r.top) / Math.max(1, r.height);
+    if (canContain(node) && rel > 0.25 && rel < 0.75) return 'inside';
+    return rel < 0.5 ? 'before' : 'after';
+  };
   useEffect(() => {
     if (isSelected) rowRef.current?.scrollIntoView({ block: 'nearest' });
   }, [isSelected]);
 
   return (
     <li role="treeitem" aria-selected={isSelected} aria-expanded={hasChildren ? open : undefined}>
-      <div className="flex items-center" style={{ paddingLeft: depth * 12 }}>
+      <div
+        className={`flex items-center ${dropPos === 'before' ? 'border-t-2 border-blue-600' : dropPos === 'after' ? 'border-b-2 border-blue-600' : dropPos === 'inside' ? 'rounded bg-blue-100' : 'border-y-2 border-transparent'}`}
+        style={{ paddingLeft: depth * 12 }}
+        draggable
+        data-layer-id={node.id}
+        onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData('application/x-sf-layer', node.id); e.dataTransfer.effectAllowed = 'move'; }}
+        onDragOver={(e) => { if (!e.dataTransfer.types.includes('application/x-sf-layer')) return; e.preventDefault(); e.stopPropagation(); setDropPos(posFor(e)); }}
+        onDragLeave={() => setDropPos(null)}
+        onDrop={(e) => { e.preventDefault(); e.stopPropagation(); const id = e.dataTransfer.getData('application/x-sf-layer'); const pos = posFor(e); setDropPos(null); if (id && id !== node.id) onDropMove(id, node.id, pos); }}
+      >
         {hasChildren ? (
           <button type="button" className="flex h-6 w-5 items-center justify-center text-slate-400 hover:text-slate-700" onClick={() => setOpen((o) => !o)} aria-label={open ? 'Collapse' : 'Expand'}>
             {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
@@ -512,8 +694,91 @@ const LayerItem = React.memo(function LayerItem({
         </button>
       </div>
       {hasChildren && open && (
-        <LayerTree nodes={node.elements!} selectedId={selectedId} selectedPath={selectedPath} onSelect={onSelect} depth={depth + 1} />
+        <LayerTree nodes={node.elements!} selectedId={selectedId} selectedPath={selectedPath} onSelect={onSelect} depth={depth + 1} onDropMove={onDropMove} />
       )}
     </li>
   );
 });
+
+/** Settings of a working SiteForge form (stored in the Shortcode widget). */
+function FormFields({ form, onChange }: { form: FormOptions; onChange: (next: FormOptions) => void }) {
+  const [draft, setDraft] = useState(form);
+  const set = (patch: Partial<FormOptions>) => { const next = { ...draft, ...patch }; setDraft(next); onChange(next); };
+  const input = 'w-full rounded-md border border-input bg-background px-2 py-1 text-sm';
+  return (
+    <section className="space-y-3" data-testid="form-fields">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Form</h4>
+      <p className="text-xs text-slate-500">Works on your published WordPress page: messages are saved there and emailed to the business email. Here it is a preview.</p>
+      <label className="block text-sm">Kind of form
+        <select className={input} value={draft.type} onChange={(e) => set({ type: e.target.value as FormType })}>
+          {FORM_TYPES.map((t) => <option key={t} value={t}>{formLabel(t)}</option>)}
+        </select>
+      </label>
+      <label className="block text-sm">Title (optional)
+        <input className={input} value={draft.title ?? ''} onChange={(e) => set({ title: e.target.value })} />
+      </label>
+      <label className="block text-sm">Button text
+        <input className={input} value={draft.button ?? ''} placeholder="Default" onChange={(e) => set({ button: e.target.value })} />
+      </label>
+      <label className="block text-sm">Thank-you message
+        <input className={input} value={draft.success ?? ''} placeholder="Default" onChange={(e) => set({ success: e.target.value })} />
+      </label>
+      {draft.type === 'booking' && (
+        <label className="block text-sm">Services to choose from (one per line)
+          <textarea className={input} rows={3} value={(draft.services ?? []).join('\n')} onChange={(e) => set({ services: e.target.value.split('\n') })} />
+        </label>
+      )}
+    </section>
+  );
+}
+
+/** "Rewrite with AI": shows the new text first; nothing changes until "Use this". */
+function AiRewrite({ projectId, node, onDone }: { projectId: string; node: EditorNode; onDone: (node: EditorNode) => void }) {
+  const [instruction, setInstruction] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<{ node: EditorNode; changes: { before: string; after: string }[] } | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setMsg(null);
+    setProposal(null);
+    try {
+      const r = await fetch(`/api/projects/${projectId}/fill-section`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ section: node, rewrite: true, instruction }) });
+      const j = await r.json().catch(() => ({ error: `The server had a problem (${r.status}).` }));
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      if (!j.slots) { setMsg('No text to rewrite here. Select a section or a text element.'); return; }
+      const changes = textChanges(node, j.section as EditorNode);
+      if (!changes.length) { setMsg('The AI kept the same text. Try an instruction, e.g. "shorter" or "friendlier".'); return; }
+      setProposal({ node: j.section as EditorNode, changes });
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="space-y-2 rounded-md border border-violet-200 bg-violet-50 p-2" data-testid="ai-rewrite">
+      <h4 className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-violet-700"><Sparkles className="h-3 w-3" /> Rewrite with AI</h4>
+      <input className="w-full rounded-md border border-input bg-white px-2 py-1 text-sm" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Optional: friendlier, shorter, more formal, in Amharic…" onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void run(); }} />
+      <Button type="button" size="sm" className="w-full" onClick={run} disabled={busy}>{busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1 h-4 w-4" />}{busy ? 'Writing…' : proposal ? 'Try again' : 'Suggest new text'}</Button>
+      {proposal && (
+        <div className="space-y-2" data-testid="ai-proposal">
+          <p className="text-xs font-medium text-violet-800">Suggested changes ({proposal.changes.length})</p>
+          <ul className="max-h-72 space-y-2 overflow-auto">
+            {proposal.changes.map((c, i) => (
+              <li key={i} className="rounded border bg-white p-2 text-xs">
+                <p className="text-slate-400 line-through">{c.before || '(empty)'}</p>
+                <p className="mt-1 text-sm text-slate-900">{c.after || '(empty)'}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="flex gap-2">
+            <Button type="button" size="sm" className="flex-1" onClick={() => { onDone(proposal.node); setProposal(null); setMsg('Applied. Undo (Ctrl+Z) brings the old text back.'); }} data-testid="ai-accept">Use this</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => { setProposal(null); setMsg(null); }}>Discard</Button>
+          </div>
+        </div>
+      )}
+      {msg && <p className="text-xs text-slate-600" role="status">{msg}</p>}
+    </section>
+  );
+}

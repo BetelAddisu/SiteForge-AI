@@ -1,3 +1,4 @@
+import { validLogo } from '@/lib/brand/logo';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createServerSupabaseClient } from '@/lib/database/server-supabase';
@@ -79,7 +80,10 @@ export async function PATCH(
       previewImage,
       generatedContent,
       elementorData,
+      logo,
     } = body;
+    const logoValue = validLogo(logo);
+    if (logo !== undefined && logoValue === undefined) return NextResponse.json({ error: 'The logo must be a PNG, JPG or WebP image under 500 KB.' }, { status: 400 });
 
     const existing = await prisma.project.findFirst({
       where: { id, userId: appUser.id },
@@ -89,6 +93,7 @@ export async function PATCH(
     const project = await prisma.project.update({
       where: { id },
       data: {
+        ...(logoValue !== undefined && { logo: logoValue }),
         ...(businessName !== undefined && { businessName }),
         ...(industry !== undefined && { industry }),
         ...(description !== undefined && { description }),

@@ -235,3 +235,20 @@ describe('review fixes', () => {
     expect(s.past.length).toBeLessThanOrEqual(HISTORY_LIMIT);
   });
 });
+
+import { insertSection } from './tree';
+describe('insertSection', () => {
+  const section: EditorNode = { id: 'h1', elType: 'container', elements: [{ id: 't1', elType: 'widget', widgetType: 'heading', settings: { title: 'New' } }] };
+  it('inserts after the top-level block containing the selection, with fresh ids', () => {
+    const { tree: next, id } = insertSection(tree(), section, 'b1'); // b1 is inside c1
+    expect(next.map((n) => n.id).slice(0, 1)).toEqual(['c1']);
+    expect(next[1].id).toBe(id);
+    expect(id).not.toBe('h1');
+    expect(next[1].elements![0].id).not.toBe('t1');
+    expect(next).toHaveLength(3);
+  });
+  it('appends when nothing is selected', () => {
+    const { tree: next, id } = insertSection(tree(), section, null);
+    expect(next[next.length - 1].id).toBe(id);
+  });
+});

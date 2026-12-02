@@ -36,6 +36,7 @@ export async function captureScreenshot(html: string, options: ScreenshotOptions
   const b = await getBrowser();
   const p = await getPage(b, options);
   
+  await p.emulateMedia({ reducedMotion: 'reduce' }); // entrance animations: show everything at once
   await p.setContent(html, { waitUntil: 'networkidle', timeout: 30000 });
   const buffer = await p.screenshot({ fullPage: options.fullPage ?? false });
   
