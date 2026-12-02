@@ -29,7 +29,9 @@ param(
   # -Convert: leave template kits out (copy those with sort-templates.ps1 -Only new-kits.txt)
   [switch]$NoKits,
   # -Convert: also convert "partial" themes (25-60% theme-only widgets)
-  [switch]$IncludePartial
+  [switch]$IncludePartial,
+  # Most pages kept per converted theme (headers/footers first, same titles once)
+  [int]$MaxPages = 40
 )
 
 $ErrorActionPreference = 'Stop'
@@ -196,19 +198,23 @@ foreach ($f in $files) {
   $pages = New-Object System.Collections.Generic.List[object]
   foreach ($x in $acc.Xml) { foreach ($p in (Get-XmlPages $x.Text)) { $pages.Add($p) } }
   foreach ($j in $acc.Json) { $pages.Add((Get-JsonPage $j)) }
+  # Same title once; skip Elementor's own leftovers; headers/footers first; at most -MaxPages.
+  $seenT = @{}
+  $pages = @($pages | Where-Object { $_.Title -notmatch '^(elementor[- ]#?\d+|default kit|auto draft)$' } | Where-Object { $t = $_.Title.Trim().ToLower(); if ($seenT[$t]) { $false } else { $seenT[$t] = $true; $true } } |
+    Sort-Object @{ Expression = { if ($_.Type -in @('header', 'footer')) { 0 } elseif ($_.Type -eq 'page') { 1 } else { 2 } } } | Select-Object -First $MaxPages)
   $counts = @{}
   foreach ($p in $pages) { if ($p.Content) { Count-Widgets $p.Content $counts } else { Count-Widgets $p.Raw $counts } }
   $total = ($counts.Values | Measure-Object -Sum).Sum
   $themeOnly = 0; $themeNames = @{}
   foreach ($w in $counts.Keys) { if (Test-ThemeWidget $w) { $themeOnly += $counts[$w]; $themeNames[$w] = $counts[$w] } }
   $share = if ($total) { [math]::Round(100 * $themeOnly / $total) } else { 0 }
-  $row.ElementorPages = $pages.Count; $row.HtmlPages = $acc.Html
+  $row.ElementorPages = @($pages).Count; $row.HtmlPages = $acc.Html
   $row.Name = if ($acc.Theme) { $acc.Theme } else { Get-CleanName $f.Name }
   $row.ThemeWidgetShare = if ($total) { "$share%" } else { '' }
   $row.ThemeWidgets = (($themeNames.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5 | ForEach-Object { $_.Key }) -join ', ')
   $pk = Get-PackageKey $f.Name
 
-  if ($pages.Count -gt 0) {
+  if (@($pages).Count -gt 0) {
     if ($known[(Get-Key $row.Name)] -or $known[$pk]) { $row.Decision = 'skip'; $row.Reason = 'A kit with this name is already in SiteForge.'; $row.Recycle = 'no' }
     elseif ($share -le 25) { $row.Decision = 'convert'; $row.Reason = "$($pages.Count) Elementor pages; works with Elementor and common add-ons." }
     elseif ($share -le 60) { $row.Decision = 'convert (partial)'; $row.Reason = "$($pages.Count) Elementor pages, but $share% of the widgets come from the theme's own plugin: those parts show empty unless that theme is installed." }
