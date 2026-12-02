@@ -19,7 +19,9 @@ param(
   [Parameter(Mandatory = $true)][string]$Source,
   [switch]$Copy,
   # Where to write the report (and kits with -Copy). Default: inside Source. Use a folder outside OneDrive to avoid syncing copies.
-  [string]$Out = ''
+  [string]$Out = '',
+  # Optional: a text file with kit names (one per line); -Copy then copies only these kits.
+  [string]$Only = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -136,6 +138,14 @@ $lines += 'WordPress plugins found in the folder:'
 foreach ($r in ($rows | Where-Object { $_.Kind -eq 'wordpress-plugin' } | Sort-Object Name -Unique)) { $lines += "  $($r.Name) $($r.Version)" }
 $lines | Set-Content -Path (Join-Path $OutDir 'summary.txt') -Encoding UTF8
 $lines | ForEach-Object { Write-Host $_ }
+
+if ($Only) {
+  if (-not (Test-Path -LiteralPath $Only)) { Write-Host "List not found: $Only" -ForegroundColor Red; exit 1 }
+  $wanted = @{}
+  Get-Content -LiteralPath $Only | ForEach-Object { $n = ($_ -replace '\s+', ' ').Trim().ToLower(); if ($n) { $wanted[$n] = $true } }
+  $keep = @($keep | Where-Object { $wanted.ContainsKey((($_.Name -replace '\s+', ' ').Trim().ToLower())) })
+  Write-Host "Only the $($keep.Count) kits listed in $Only will be copied." -ForegroundColor Cyan
+}
 
 if ($Copy) {
   $kitDir = Join-Path $OutDir 'kits'
