@@ -25,7 +25,11 @@ param(
   [string]$Existing = '',
   [switch]$Convert,
   [switch]$Recycle,
-  [switch]$RecycleKnownKits
+  [switch]$RecycleKnownKits,
+  # -Convert: leave template kits out (copy those with sort-templates.ps1 -Only new-kits.txt)
+  [switch]$NoKits,
+  # -Convert: also convert "partial" themes (25-60% theme-only widgets)
+  [switch]$IncludePartial
 )
 
 $ErrorActionPreference = 'Stop'
@@ -90,7 +94,9 @@ function Scan-Zip([string]$path, $acc, [int]$depth) {
       if ($low -match '(^|/)(__macosx|documentation|docs?|help)/') { continue }
       if ($low -match '(^|/)manifest\.json$' -and $depth -le 1) {
         $t = Read-Text $e
-        if ($t -and $t -match '"templates"\s*:' -and $t -match '"title"\s*:\s*"([^"]*)"') { $acc.KitTitle = $Matches[1] }
+        if ($t -and $t -match '"templates"\s*:') {
+          try { $mj = $t | ConvertFrom-Json; if ($mj.title) { $acc.KitTitle = [string]$mj.title } } catch { if ($t -match '"title"\s*:\s*"([^"]*)"') { $acc.KitTitle = $Matches[1] } }
+        }
       }
       elseif ($low -match '(^|/)style\.css$') { $t = Read-Text $e 200000; if ($t -and $t -match 'Theme Name:\s*([^\r\n]+)') { $acc.Theme = $Matches[1].Trim() } }
       elseif ($low -match '(^|/)layout/theme\.liquid$') { $acc.Shopify = $true }
@@ -154,6 +160,7 @@ function Count-Widgets([string]$text, $counts) {
 
 # ---------- existing library ----------
 $known = @{}
+if ($Existing -and -not (Test-Path -LiteralPath $Existing)) { Write-Host "List not found: $Existing" -ForegroundColor Red; exit 1 }
 if ($Existing -and (Test-Path -LiteralPath $Existing)) { Get-Content -LiteralPath $Existing | ForEach-Object { $k = ($_ -replace '[^a-zA-Z0-9]', '').ToLower(); if ($k) { $known[$k] = $true } } }
 else { Write-Host 'No -Existing list given: cannot mark kits that are already in SiteForge.' -ForegroundColor Yellow }
 
@@ -252,9 +259,16 @@ foreach ($r in $rows) {
 }
 if ($Convert) {
   New-Item -ItemType Directory -Force -Path $UploadDir | Out-Null
+  $doneNames = @{}
   foreach ($r in $rows) {
-    if ($r.Decision -like 'convert*') { $r.UploadMB = Write-Kit $r }
-    elseif ($r.Decision -eq 'upload') { Copy-Item -LiteralPath $r.Path -Destination (Join-Path $UploadDir ([System.IO.Path]::GetFileName($r.Path))) -Force }
+    if ($r.Decision -like 'convert*') {
+      if ($r.Decision -eq 'convert (partial)' -and -not $IncludePartial) { continue }
+      $nk = $r.Name.ToLower()
+      if ($doneNames[$nk]) { $r.Decision = 'skip'; $r.Reason = 'Same theme as another file (converted once).'; continue }
+      $doneNames[$nk] = $true
+      $r.UploadMB = Write-Kit $r
+    }
+    elseif ($r.Decision -eq 'upload' -and -not $NoKits) { Copy-Item -LiteralPath $r.Path -Destination (Join-Path $UploadDir ([System.IO.Path]::GetFileName($r.Path))) -Force }
   }
 }
 
