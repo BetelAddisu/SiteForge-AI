@@ -26,7 +26,7 @@ export interface SectionFeatures {
 
 /** Widget name → plugin. Free Elementor widgets need nothing. */
 const PLUGIN_RULES: [RegExp, string][] = [
-  [/^(ekit|elementskit)/, 'ElementsKit'],
+  [/^(ekit|elementskit)/, 'ElementsKit Lite'],
   [/^(mf-|metform)/, 'MetForm'],
   [/^jkit/, 'Jeg Elementor Kit'],
   [/^(hfe|uael|uae-)/, 'Ultimate Addons / Header Footer Elementor'],

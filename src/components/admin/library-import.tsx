@@ -29,13 +29,17 @@ export function LibraryImport() {
     const list = rows ?? (await load()) ?? [];
     const todo = list.filter((r) => !onlyNew || !r.imported);
     let ok = 0;
+    let skipped = 0;
     for (const [i, r] of todo.entries()) {
       const res = await fetch('/api/admin/library', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zip: r.zip }) });
       const d = await res.json().catch(() => ({}));
       if (res.ok) ok++;
-      setLog((l) => [`${i + 1}/${todo.length} ${res.ok ? '✓' : '✗'} ${d.kit || r.zip}${res.ok ? ` — ${d.pages} pages, ${d.sections} sections` : ` — ${d.error || res.status}`}`, ...l].slice(0, 200));
+      // ZIPs without a kit manifest are themes, plugins or HTML templates: not an error, just not a kit.
+      const notKit = !res.ok && /No manifest/i.test(String(d.error ?? ''));
+      if (notKit) skipped++;
+      setLog((l) => [`${i + 1}/${todo.length} ${res.ok ? '✓' : notKit ? '–' : '✗'} ${d.kit || r.zip}${res.ok ? ` — ${d.pages} pages, ${d.sections} sections` : notKit ? ' — not a template kit (theme, plugin or HTML file); you can delete it from storage' : ` — ${d.error || res.status}`}`, ...l].slice(0, 200));
     }
-    setLog((l) => [`Done: ${ok}/${todo.length} kits imported.`, ...l]);
+    setLog((l) => [`Done: ${ok} kits imported${skipped ? `, ${skipped} files are not template kits` : ''}${todo.length - ok - skipped ? `, ${todo.length - ok - skipped} failed` : ''}.`, ...l]);
     await load();
     setRunning(false);
   };

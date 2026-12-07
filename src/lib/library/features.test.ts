@@ -8,7 +8,7 @@ describe('sectionFeatures', () => {
   it('reads image side, columns, tone (also from kit colour refs) and plugins', () => {
     const node = c({ flex_direction: 'row', __globals__: { background_color: 'globals/colors?id=primary' } }, [c({}, [w('image')]), c({}, [w('heading'), w('text-editor'), w('ekit-button')])]);
     const f = sectionFeatures(node as never, kitColorMap({ system_colors: [{ _id: 'primary', color: '#101820' }] }));
-    expect(f).toMatchObject({ columns: 2, imageSide: 'left', tone: 'dark', plugins: ['ElementsKit'], hasButton: true });
+    expect(f).toMatchObject({ columns: 2, imageSide: 'left', tone: 'dark', plugins: ['ElementsKit Lite'], hasButton: true });
   });
   it('finds cards, forms and sliders', () => {
     const cards = c({}, [w('heading'), c({ flex_direction: 'row' }, [1, 2, 3].map(() => c({}, [w('icon-box')])))]);
