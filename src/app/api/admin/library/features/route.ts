@@ -13,7 +13,7 @@ import { kitColorMap, sectionFeatures } from '@/lib/library/features';
 import type { EditorNode } from '@/lib/editor/tree';
 
 export const maxDuration = 60;
-const BATCH = 250;
+const BATCH = 200;
 const missing = Prisma.sql`NOT (coalesce(metadata, '{}'::jsonb) ? 'features')`;
 
 export async function GET() {
@@ -30,20 +30,25 @@ export async function POST() {
   if (!ids.length) return NextResponse.json({ done: 0, remaining: 0 });
   const rows = await prisma.templateSection.findMany({
     where: { id: { in: ids.map((r) => r.id) } },
-    select: { id: true, content: true, metadata: true, template: { select: { kitId: true } } },
+    select: { id: true, content: true, template: { select: { kitId: true } } },
   });
   const kitIds = [...new Set(rows.map((r) => r.template.kitId).filter((k): k is string => Boolean(k)))];
   const kits = await prisma.templateKit.findMany({ where: { id: { in: kitIds } }, select: { id: true, globalStyles: true, requiredPlugins: true } });
   const colors = new Map(kits.map((k) => [k.id, kitColorMap(k.globalStyles as Record<string, unknown> | null)]));
   const kitPlugins = new Map(kits.map((k) => [k.id, new Set(k.requiredPlugins)]));
 
-  const updates = rows.map((r) => {
+  // One database call for the whole batch (each separate call is a round trip to the database).
+  const values = rows.map((r) => {
     const f = sectionFeatures(r.content as unknown as EditorNode, r.template.kitId ? colors.get(r.template.kitId) : undefined);
     if (r.template.kitId) f.plugins.forEach((p) => kitPlugins.get(r.template.kitId!)?.add(p));
-    return prisma.templateSection.update({ where: { id: r.id }, data: { metadata: { ...((r.metadata as object | null) ?? {}), features: f } as unknown as Prisma.InputJsonValue } });
+    return Prisma.sql`(${r.id}, ${JSON.stringify(f)}::jsonb)`;
   });
-  await prisma.$transaction(updates);
-  await prisma.$transaction(kits.map((k) => prisma.templateKit.update({ where: { id: k.id }, data: { requiredPlugins: [...(kitPlugins.get(k.id) ?? [])].sort() } })));
+  await prisma.$executeRaw`UPDATE "TemplateSection" AS t SET metadata = coalesce(t.metadata, '{}'::jsonb) || jsonb_build_object('features', v.f)
+    FROM (VALUES ${Prisma.join(values)}) AS v(id, f) WHERE t.id = v.id`;
+  for (const k of kits) {
+    const list = [...(kitPlugins.get(k.id) ?? [])].sort();
+    if (list.join('|') !== [...k.requiredPlugins].sort().join('|')) await prisma.templateKit.update({ where: { id: k.id }, data: { requiredPlugins: list } });
+  }
   const [{ count }] = await prisma.$queryRaw<{ count: bigint }[]>`SELECT count(*)::bigint AS count FROM "TemplateSection" WHERE ${missing}`;
   return NextResponse.json({ done: rows.length, remaining: Number(count) });
 }
