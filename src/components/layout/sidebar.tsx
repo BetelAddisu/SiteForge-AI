@@ -3,13 +3,14 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { LayoutDashboard, FileStack, FolderOpen, Settings, Gauge, ChevronLeft, ChevronRight, Sparkles, X } from 'lucide-react';
+import { LayoutDashboard, FileStack, FolderOpen, Settings, Gauge, ChevronLeft, ChevronRight, Sparkles, X, Palette } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Projects', href: '/projects', icon: FolderOpen },
   { name: 'Templates', href: '/templates', icon: FileStack },
+  { name: 'Brand guidelines', href: '/brand', icon: Palette },
   { name: 'Settings', href: '/settings', icon: Settings },
 ];
 

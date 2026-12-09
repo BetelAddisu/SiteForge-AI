@@ -135,9 +135,9 @@ export function Cover(ctx: Ctx) {
       {t.style.ornament === 'block' && <div style={{ position: 'absolute', left: 0, bottom: 0, width: W, height: 26, background: c.accent }} />}
       {t.style.ornament === 'badge' && (
         <div style={{ position: 'absolute', right: 90, top: 90, width: 230, height: 230, borderRadius: '50%', border: `4px solid ${fg}`, outline: `2px solid ${fg}`, outlineOffset: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', transform: 'rotate(-12deg)', fontFamily: t.heading, textTransform: 'uppercase', color: fg, textAlign: 'center' }}>
-          <span style={{ fontSize: 16, letterSpacing: '0.3em' }}>Since</span>
-          <span style={{ fontSize: 64, fontWeight: 700, lineHeight: 1 }}>{year}</span>
-          <span style={{ fontSize: 14, letterSpacing: '0.2em', maxWidth: 170, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{b.name}</span>
+          <span style={{ fontSize: 15, letterSpacing: '0.3em' }}>Brand</span>
+          <span style={{ fontSize: 76, fontWeight: 700, lineHeight: 1 }}>{b.name.slice(0, 1).toUpperCase()}</span>
+          <span style={{ fontSize: 13, letterSpacing: '0.2em' }}>Guidelines</span>
         </div>
       )}
       <div style={{ position: 'absolute', left: 80, top: 72 }}><BrandLogo ctx={ctx} kind={kindOn(b, bg)} w={260} h={110} /></div>

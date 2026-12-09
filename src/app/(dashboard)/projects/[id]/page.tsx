@@ -7,6 +7,7 @@ import { MessagesPanel } from '@/components/project/MessagesPanel';
 import { PlanCard } from '@/components/project/PlanCard';
 import { ExactCopyCard } from '@/components/project/ExactCopyCard';
 import { BrandCard } from '@/components/project/BrandCard';
+import { BrandStudio } from '@/components/brand/BrandStudio';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -129,6 +130,9 @@ export default function ProjectDetailPage() {
   const projectId = params.id as string;
   
   const [project, setProject] = useState<Project | null>(null);
+  const [tab, setTab] = useState('overview');
+  // Deep link to a tab, e.g. /projects/:id?tab=brand (from the sidebar's Brand guidelines page).
+  useEffect(() => { const t = new URLSearchParams(window.location.search).get('tab'); if (t) setTab(t); }, []);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -527,12 +531,13 @@ export default function ProjectDetailPage() {
       )}
 
       {/* Tabs */}
-      <Tabs defaultValue="overview" className="space-y-4">
-        <TabsList>
+      <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+        <TabsList className="h-auto max-w-full flex-wrap justify-start">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="content">Content</TabsTrigger>
           <TabsTrigger value="preview">Preview</TabsTrigger>
           <TabsTrigger value="publish">Publish</TabsTrigger>
+          <TabsTrigger value="brand" data-testid="tab-brand">Brand guide</TabsTrigger>
           <TabsTrigger value="messages">Messages</TabsTrigger>
         </TabsList>
 
@@ -684,6 +689,10 @@ export default function ProjectDetailPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="brand">
+          <BrandStudio projectId={projectId} />
         </TabsContent>
 
         <TabsContent value="messages">

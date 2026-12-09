@@ -35,7 +35,6 @@ export function useBrandFonts(brand: BrandGuide, fontFiles: FontFile[]) {
         face.load().catch(() => {});
       } catch { /* old browser */ }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filesKey]);
 }
 
@@ -133,9 +132,14 @@ async function downloadLogoPack(b: BrandGuide, logos: LogoSet | null, icons: Ico
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-export function BrandDeck({ brand, logo, fontFiles, toolbar = true }: { brand: BrandGuide; logo: string | null; fontFiles: FontFile[]; toolbar?: boolean }) {
+export function BrandDeck({ brand, logo, fontFiles, toolbar = true, versions }: {
+  brand: BrandGuide; logo: string | null; fontFiles: FontFile[]; toolbar?: boolean;
+  /** Logo versions made by the parent (so they aren't made twice). */
+  versions?: { logos: LogoSet | null; icons: Icons | null };
+}) {
   useBrandFonts(brand, fontFiles);
-  const { logos, icons } = useLogoVersions(logo, brand.colors.primary);
+  const own = useLogoVersions(versions ? null : logo, brand.colors.primary);
+  const { logos, icons } = versions ?? own;
   const t = useMemo(() => tokens(brand), [brand]);
   const ctx = useMemo(() => ({ b: brand, t, logos, icons }), [brand, t, logos, icons]);
   const [ref, width] = useWidth<HTMLDivElement>();
