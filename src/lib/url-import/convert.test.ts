@@ -101,3 +101,13 @@ describe('copied text is never kept (no AI)', () => {
     expect(text).toContain('Addis Bloom');
   });
 });
+
+describe('hidden text', () => {
+  it('drops "Skip to content" links and screen-reader text, keeps hidden-wrapper images', () => {
+    const html = `<html><body><a class="skip-link screen-reader-text" href="#content">Skip to content</a><header><a href="/">Brand</a></header><section><h1>Big title</h1><p>Some intro text here for the hero section.</p><span aria-hidden="true"><img src="https://x.test/a.jpg"></span></section></body></html>`;
+    const out = JSON.stringify(htmlToSections(html, { keepImages: true }));
+    expect(out).not.toContain('Skip to content');
+    expect(out).toContain('Big title');
+    expect(out).toContain('x.test/a.jpg');
+  });
+});

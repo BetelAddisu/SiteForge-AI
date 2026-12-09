@@ -51,6 +51,7 @@ export function escapeHtml(s: string): string {
 
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
 const SKIP = 'script,style,noscript,svg,template,iframe,form select,head';
+const HIDDEN = '.skip-link,.screen-reader-text,.sr-only,.visually-hidden,.elementor-screen-only,[aria-hidden="true"]:not(:has(img)),a[href="#content"],a[href="#main"],a[href="#primary"]';
 
 function textOf(el: HTMLElement): string {
   return clean(el.text);
@@ -60,6 +61,8 @@ function textOf(el: HTMLElement): string {
 /** Top-level visual blocks of the page (header, sections…, footer). */
 export function findBlocks(root: HTMLElement): HTMLElement[] {
   root.querySelectorAll(SKIP).forEach((n) => n.remove());
+  // Text only screen readers see ("Skip to content" links, hidden labels) is not part of the design.
+  root.querySelectorAll(HIDDEN).forEach((n) => n.remove());
   const body = root.querySelector('body') ?? root;
   let container: HTMLElement = body.querySelector('main') ? body : body;
   // Descend through single-child wrapper divs.
