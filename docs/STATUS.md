@@ -49,6 +49,6 @@ Ordered by how likely each item is to cause pain:
 
 ## 5. What is next
 
-- **Phase 14, social import** (plan: `docs/prd/06-social-import.md`): bring a client's Instagram photos and look, plus profile details from TikTok, LinkedIn and Facebook, into the website and the brand guide. Waiting for Betel's answers to the decisions in that PRD.
+- **Phase 14, social import** (plan: `docs/prd/06-social-import.md`). **14a built** (Social tab: photo upload + Instagram export ZIP, look of the feed, Use photos / colours / details, generation uses the client's photos). Verified on the preview with a synthetic export (`scripts/e2e/preview-social.mjs`). To verify: a real Instagram export, and a WordPress publish with the photos. Next: 14c (@handle import) once Betel's Instagram professional account and Facebook Page are set up; 14b (client login) kept as an option.
 - Betel's checks: connector 1.5.0 publish, Admin → Photo library → Collect photos.
 - Debt items 1–4 above, done as small separate changes when the code is touched anyway.

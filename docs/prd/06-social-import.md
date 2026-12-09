@@ -126,9 +126,13 @@ Deleting a project deletes its sources and photo rows. A cleanup step deletes th
 
 ### Built in 14a, and how it differs from this plan (9 Dec)
 - **The look is computed, not stored.** It is worked out from the ticked photos each time, so ticking or unticking changes it at once. The `aesthetic` column was dropped. Each photo stores its own colours and measurements.
-- **Undo exists for colours only.** "Use these colours" can be undone (the previous brand colours are re-applied). "Use these photos" asks no question and has no undo yet. Any photo can still be changed in the editor. A real undo needs page version history, which is on the ROADMAP under "Later".
+- **Undo exists for colours only.** "Use these colours" returns a snapshot of the brand colours and the brand guide's own colours from before; "Undo colours" puts that snapshot back on the site and in the guide in one transaction (a site that had no brand colours goes back to exactly the kit's colours). "Use these photos" has no undo yet; any photo can still be changed in the editor. A real undo needs page version history (ROADMAP "Later").
+- **"Use these photos" is careful by default.** It replaces template demo pictures (their web hosts are looked up in the template library, inside the database), stock photos, placeholders and photos from an earlier import. Pictures Betel added herself or copied from a website stay, unless she ticks "Also replace pictures I added myself or copied from a website".
+- **The export is never loaded whole.** zip.js reads only the ZIP's directory (at the end of the file), then the small JSON files, then each ticked photo when it is uploaded. Exports that Instagram splits into several ZIPs are chosen together. Profile fields come only from the export's `personal_information` / `profile_information` files (follower and search files have the same shape).
+- **Photos are processed once.** The header is checked first (at most 25 megapixels, at least 200 px a side), then one decode makes all three sizes. The same photo again is not stored twice: it is ticked again. An import that adds nothing new is removed.
+- **Embedded photo budget.** Previews embed up to about 2.5 MB of photos (counted as encoded text, once per use); WordPress publishes get full-size photos up to about 3 MB, then the smaller size, about 4.5 MB in all. Photos past the budget show as a grey box in the preview.
 - **Captions are not read by AI yet.** Bio, website, phone, email and the Instagram link come from the profile without AI. Services and tone from captions are left for later, to save the free AI quota.
-- **Limits:** 120 photos and 12 imports per project; 60 photos per upload; the export picker ticks the 30 newest posts.
+- **Limits:** 120 photos and 12 imports per project; 60 photos per import (also enforced on the server); the export picker ticks the 30 newest posts.
 
 ## 6. Phases
 

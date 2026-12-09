@@ -44,19 +44,25 @@ async function buildExport() {
     zip.file(`${root}/${uri}`, await fakePhoto(w, h, colours));
     posts.push({ media: [{ uri, creation_timestamp: ts(`2026-0${i + 1}-15T10:00:00Z`), title: '' }], title: i === 0 ? asBytes('ቡና ሰዓት! Fresh Yirgacheffe today ☕ #addis') : `Roasting day ${i + 1} #coffee`, creation_timestamp: ts(`2026-0${i + 1}-15T10:00:00Z`) });
   }
-  zip.file(`${root}/media/profile/202601/profile.jpg`, await fakePhoto(800, 800, ['#f4ebdd', '#d6b88f', '#6b3f22']));
-  zip.file(`${root}/media/stories/202602/story.jpg`, await fakePhoto(1080, 1920, ['#1d1d22', '#3a2d28', '#c98b4e']));
+  // Big exports come in parts: profile photo and story are in part 2.
+  const part2 = new JSZip();
+  part2.file(`${root}/media/profile/202601/profile.jpg`, await fakePhoto(800, 800, ['#f4ebdd', '#d6b88f', '#6b3f22']));
+  part2.file(`${root}/media/stories/202602/story.jpg`, await fakePhoto(1080, 1920, ['#1d1d22', '#3a2d28', '#c98b4e']));
+  // Same shape as the profile file, but someone else's: must not become the client's details.
+  part2.file(`${root}/connections/followers_and_following/followers_1.json`, JSON.stringify([{ string_map_data: { Username: { value: 'not.the.client' }, Website: { value: 'wrong.example' } } }]));
   zip.file(`${root}/your_instagram_activity/messages/inbox/friend_123/photos/private.jpg`, await fakePhoto(600, 600, ['#ff0000', '#00ff00', '#0000ff']));
   zip.file(`${root}/your_instagram_activity/content/posts_1.json`, JSON.stringify(posts));
   zip.file(`${root}/personal_information/personal_information/personal_information.json`, JSON.stringify({
     profile_user: [{ string_map_data: { Username: { value: 'addis.roastery' }, Name: { value: 'Addis Roastery' }, Bio: { value: asBytes('Single-origin Ethiopian coffee, roasted daily in Bole. ቡና') }, Website: { value: 'addisroastery.example' }, 'Phone Number': { value: '+251 911 223344' } } }],
   }));
-  const path = join(work, 'instagram-export.zip');
-  writeFileSync(path, await zip.generateAsync({ type: 'nodebuffer' }));
+  const path = join(work, 'instagram-export-part1.zip');
+  const path2 = join(work, 'instagram-export-part2.zip');
+  writeFileSync(path, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+  writeFileSync(path2, await part2.generateAsync({ type: 'nodebuffer' }));
   const extra = [join(work, 'shop-front.jpg'), join(work, 'barista.png')];
   writeFileSync(extra[0], await fakePhoto(1600, 1000, ['#f8f3ea', '#e2cfb2', '#2f6b5a', '#b5532f']));
   writeFileSync(extra[1], await sharp(await fakePhoto(900, 1200, ['#f1e5d3', '#cfae84', '#5c3a24'])).png().toBuffer());
-  return { zipPath: path, extra };
+  return { zipPaths: [path, path2], extra };
 }
 
 // ---- browser ----------------------------------------------------------------------------------
@@ -73,7 +79,7 @@ const message = async () => (await page.locator('[data-testid=social-message]').
 
 let projectId = null;
 try {
-  const { zipPath, extra } = await buildExport();
+  const { zipPaths, extra } = await buildExport();
   await page.goto(base.toString()); await page.goto(`${origin}/login`); await page.waitForLoadState('networkidle').catch(() => {});
   await page.waitForTimeout(500);
   await page.fill('#email', creds.email); await page.fill('#password', creds.password);
@@ -89,12 +95,12 @@ try {
 
   // 1. Instagram export
   await page.locator('[data-testid=social-rights]').check();
-  await page.setInputFiles('[data-testid=social-zip]', zipPath);
+  await page.setInputFiles('[data-testid=social-zip]', zipPaths);
   await page.locator('[data-testid=export-picker]').waitFor();
   const pickerText = await page.locator('[data-testid=export-picker]').textContent();
   check('export: posts + profile listed, story hidden', (await page.locator('[data-testid=export-photo]').count()) === 7, `${await page.locator('[data-testid=export-photo]').count()}`);
   check('export: private message photo skipped and said so', /1 photo\(s\) from private messages were skipped/.test(pickerText), pickerText.slice(0, 160));
-  check('export: profile found', /@addis\.roastery/.test(pickerText));
+  check('export: two ZIP parts read together, profile from the profile file only', /@addis\.roastery/.test(pickerText) && !/not\.the\.client/.test(pickerText));
   check('export: 6 newest posts ticked', /Import 6 photos/.test(await page.locator('[data-testid=export-import]').textContent()));
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${shots}/social-export-picker.png` });
@@ -121,6 +127,7 @@ try {
   await page.setInputFiles('[data-testid=social-files]', extra[0]);
   const m3 = await message();
   check('upload: same photo recognised', /1 already there/.test(m3), m3);
+  check('upload: no empty import kept for it', (await get(api)).body.sources.length === 2, `${(await get(api)).body.sources.length} imports`);
 
   // 3. Untick one photo
   await page.locator('[data-testid=social-photo]').first().click();
@@ -132,7 +139,7 @@ try {
   await message();
   const proj = (await get(`/api/projects/${projectId}`)).body.project ?? (await get(`/api/projects/${projectId}`)).body;
   check('details saved (phone, website, Instagram link)', proj?.businessInfo?.contact?.phone === '+251 911 223344' && proj?.businessInfo?.website === 'https://addisroastery.example' && /instagram\.com\/addis\.roastery/.test(proj?.businessInfo?.socialLinks?.instagram ?? ''), JSON.stringify(proj?.businessInfo ?? {}).slice(0, 200));
-  await page.locator('[data-testid=social-studio]').screenshot({ path: `${shots}/social-imported.png` });
+  await page.screenshot({ path: `${shots}/social-imported.png`, fullPage: true });
 
   // 5. Colours → brand guide, then undo
   const before = (await get(`/api/projects/${projectId}/brand`)).body.brand.colors;
@@ -163,7 +170,20 @@ try {
   await page.locator('[data-testid=social-use-photos]').waitFor();
   await page.click('[data-testid=social-use-photos]');
   const m4 = await message();
-  check('use photos: pictures replaced (or none left to replace)', /show the client's photos|No demo or stock pictures/.test(m4), m4);
+  check('use photos: pictures replaced', /show the client's photos/.test(m4), m4);
+
+  // 7b. Colours on the built site, then undo: back to exactly the kit's own colours
+  const site = async () => { const b = (await get(`/api/projects/${projectId}`)).body; const p = b.project ?? b; return { kit: JSON.stringify(p.kitSettings), brand: p.brandColors ?? null, guide: (await get(`/api/projects/${projectId}/brand`)).body.brand.colors }; };
+  const s0 = await site();
+  await page.click('[data-testid=social-use-colors]');
+  const m5 = await message();
+  const s1 = await site();
+  check('colours: website and brand guide use the feed colours', /website now use/.test(m5) && s1.kit !== s0.kit && s1.brand?.primary === s1.guide.primary, `${s1.brand?.primary}`);
+  await page.click('[data-testid=social-undo-colors]');
+  await message();
+  const s2 = await site();
+  check('colours: undo on the site restores the kit colours exactly', s2.kit === s0.kit && JSON.stringify(s2.brand) === JSON.stringify(s0.brand) && s2.guide.primary === s0.guide.primary, `${s2.guide.primary} / ${JSON.stringify(s2.brand)}`);
+  await page.screenshot({ path: `${shots}/social-site-tab.png`, fullPage: true });
 
   // 8. Editor canvas shows the photos
   await page.goto(`${origin}/projects/${projectId}/editor`); await page.waitForLoadState('networkidle').catch(() => {});
@@ -180,7 +200,7 @@ try {
   await page.click('[data-testid=tab-social]');
   await page.locator('[data-testid=social-look]').waitFor();
   await page.waitForTimeout(800);
-  await page.locator('[data-testid=social-studio]').screenshot({ path: `${shots}/social-dark.png` });
+  await page.screenshot({ path: `${shots}/social-dark.png`, fullPage: true });
   await page.emulateMedia({ colorScheme: 'light' });
 
   // 10. Delete the export import
