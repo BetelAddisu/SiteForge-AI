@@ -19,6 +19,7 @@ import { HOME, asSiteParts } from '@/lib/pages/site';
 import { getComposedPage, listPages } from '@/lib/pages/store';
 import { hasOwnHeader, setNavMenus, siteMenuSlug } from '@/lib/pages/publish';
 import { publishFonts } from '@/lib/fonts/server';
+import { embedMediaForPublish } from '@/lib/social/store';
 
 export const maxDuration = 120;
 
@@ -60,7 +61,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (withForms && !status.forms) {
       return NextResponse.json({ error: 'This page has a form. Update the SiteForge Connector plugin on your WordPress site (Settings → WordPress → download, then Plugins → Add New → Upload → Replace) so forms can send messages.', code: 'connector_outdated' }, { status: 409 });
     }
-    const baked = kitSettings ? pageElements.map((n) => bakeGlobals(n, kitSettings)) : pageElements;
+    const bakedRefs = kitSettings ? pageElements.map((n) => bakeGlobals(n, kitSettings)) : pageElements;
+    // The client's imported photos go along embedded; the connector saves them to the Media Library.
+    const baked = await embedMediaForPublish(id, bakedRefs);
     // Only update a page we published earlier ON THIS SITE (the user may have switched sites).
     const siteHost = new URL(connection.siteUrl).host;
     const deployments = await prisma.deployment.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' }, take: 50 });

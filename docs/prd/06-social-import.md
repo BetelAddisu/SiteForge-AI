@@ -1,6 +1,6 @@
 # PRD 06: Social import (Instagram first, then TikTok, LinkedIn, Facebook)
 
-Status: **plan, waiting for Betel's decisions** (section 9). Written 9 Dec 2026.
+Status: **14a approved, in progress** (9 Dec 2026). Betel's answers to section 9: (1) client Instagram login later, keep the option; (2) yes, she will set up her professional account + Facebook Page for @handle import; (3) start with 14a; (4) embed photos in previews now, public bucket later.
 
 ## 1. Goal (Stated, Betel 9 Dec)
 > "Extract information, pictures from their Instagram, their LinkedIn, their TikTok… For Instagram, I basically want to bring the picture, the aesthetics back to the website that they want, because that's usually what they ask. … Facebook replicated … as an idea."

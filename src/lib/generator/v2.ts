@@ -10,6 +10,8 @@
  */
 import { photosForBusiness, trackDownloads } from '../photos/library';
 import { replacePhotos } from '../photos/replace';
+import { selectedPhotos } from '../social/store';
+import { asLibraryPhotos } from '../social/apply';
 import { Prisma } from '@prisma/client';
 import type { Project, Template, TemplateKit } from '@prisma/client';
 import { prisma } from '../prisma';
@@ -169,14 +171,23 @@ export interface GenerateOptions {
   photos?: boolean;
 }
 
-/** Library photos instead of the kit's demo pictures (no-op when the library is empty). */
-async function withLibraryPhotos(sections: { node: EditorNode; role?: string }[], project: Pick<Project, 'industry' | 'description' | 'businessName' | 'businessInfo'>): Promise<{ nodes: EditorNode[]; replaced: number }> {
+/**
+ * The client's own photos (Social tab, ticked) first, then library photos that fit the business,
+ * instead of the kit's demo pictures. No-op when there are neither.
+ */
+async function withLibraryPhotos(sections: { node: EditorNode; role?: string }[], project: Pick<Project, 'id' | 'industry' | 'description' | 'businessName' | 'businessInfo'>): Promise<{ nodes: EditorNode[]; replaced: number }> {
   const info = (project.businessInfo as Record<string, unknown> | null) ?? {};
   const services = Array.isArray(info.services) ? (info.services as unknown[]).filter((x) => typeof x === 'string').join(' ') : '';
-  const photos = await photosForBusiness([project.industry, project.description, project.businessName, services].filter(Boolean).join(' ')).catch(() => []);
+  const [own, library] = await Promise.all([
+    selectedPhotos(project.id).catch(() => []),
+    photosForBusiness([project.industry, project.description, project.businessName, services].filter(Boolean).join(' ')).catch(() => []),
+  ]);
+  const photos = [...asLibraryPhotos(own, project.businessName), ...library];
   if (!photos.length) return { nodes: sections.map((s) => s.node), replaced: 0 };
   const r = replacePhotos(sections, photos);
-  if (r.replaced) trackDownloads(photos.slice(0, Math.min(photos.length, r.replaced)));
+  // Unsplash asks to be told when a photo is used; only library photos past the client's own count.
+  const libraryUsed = Math.max(0, Math.min(library.length, r.replaced - own.length));
+  if (libraryUsed) trackDownloads(library.slice(0, libraryUsed));
   return r;
 }
 

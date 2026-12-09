@@ -5,6 +5,7 @@ import { renderElementorToHtml, type ElementorNode } from '@/lib/preview/render'
 import { HOME, buildMenu } from '@/lib/pages/site';
 import { getComposedPage, listPages } from '@/lib/pages/store';
 import { previewFonts } from '@/lib/fonts/server';
+import { embedMedia } from '@/lib/social/store';
 
 /**
  * Renders a project's actual generated Elementor content as a live HTML
@@ -40,8 +41,10 @@ export async function GET(
 
     const url = new URL(request.url);
     const slug = url.searchParams.get('page') ?? HOME;
-    const elements = await getComposedPage(project, slug);
-    if (elements === null) return new NextResponse('Page not found', { status: 404 });
+    const stored = await getComposedPage(project, slug);
+    if (stored === null) return new NextResponse('Page not found', { status: 404 });
+    // The client's imported photos, embedded (the preview frame can't load files from this app).
+    const elements = await embedMedia(project.id, stored, 'preview');
     const pages = await listPages(project.id);
     // Menu links stay inside this preview (each page is ?page=<slug>).
     const menu = pages.length > 1 ? buildMenu(pages, slug, (s) => `?page=${encodeURIComponent(s)}`) : undefined;

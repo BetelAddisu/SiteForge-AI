@@ -24,6 +24,9 @@ import { Field, sanitizeRichText } from './fields';
 import { SectionLibrary } from './SectionLibrary';
 import { livePatchFor } from '@/lib/editor/live-patch';
 import { useCanvasFonts, type FontLink } from './useCanvasFonts';
+import { mediaUrl, useCanvasMedia } from './useCanvasMedia';
+import { parseMediaRef, resolveMediaRefs } from '@/lib/social/media-ref';
+import { ImageSrcContext } from './fields';
 
 export type ElementorElement = EditorNode;
 
@@ -251,10 +254,14 @@ export default function ElementorEditor({
   const quickEdit = useRef(false);
 
   const canvasFonts = useCanvasFonts(renderOptions?.fontFiles, tree);
+  const mediaScope = useMemo(() => (frame ? [frame.before, tree, frame.after] : tree), [frame, tree]);
+  const canvasMedia = useCanvasMedia(projectId, mediaScope);
   useEffect(() => {
     const run = () => {
       try {
-        const all = frame ? [...frame.before, ...tree, ...frame.after] : tree;
+        const page = frame ? [...frame.before, ...tree, ...frame.after] : tree;
+        // Imported client photos: embedded once loaded (grey placeholder until then).
+        const all = resolveMediaRefs(page, (id) => canvasMedia[id]);
         const html = renderElementorToHtml(all as ElementorNode[], { ...renderOptions, menu, fonts: canvasFonts });
         const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
         pendingNonce.current = nonce;
@@ -275,7 +282,7 @@ export default function ElementorEditor({
     quickEdit.current = false;
     const t = setTimeout(run, delay);
     return () => clearTimeout(t);
-  }, [tree, renderOptions, frame, menu, canvasFonts]);
+  }, [tree, renderOptions, frame, menu, canvasFonts, canvasMedia]);
 
   // Chrome occasionally ignores a srcdoc set while the iframe is still doing
   // its first (blank) load, leaving the canvas empty. The iframe is only
@@ -352,8 +359,15 @@ export default function ElementorEditor({
     postToCanvas({ type: 'sf-mode', mode: previewMode ? 'preview' : 'edit' });
   }, [previewMode, postToCanvas]);
 
+  // The image field shows imported client photos through their (logged-in) app address.
+  const imageSrc = useCallback((url: string) => {
+    const mid = parseMediaRef(url);
+    return mid && projectId ? mediaUrl(projectId, mid, 'thumb') : url;
+  }, [projectId]);
+
   // ---- layout ----------------------------------------------------------------
   return (
+    <ImageSrcContext.Provider value={imageSrc}>
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-slate-100" data-testid="editor">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-white px-3 py-2">
@@ -538,6 +552,7 @@ export default function ElementorEditor({
         )}
       </div>
     </div>
+    </ImageSrcContext.Provider>
   );
 }
 

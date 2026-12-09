@@ -248,6 +248,7 @@ Betel: connection OK; AI check Gemini/Groq/Cloudflare OK, OpenRouter rate-limite
 - 9 Dec 2026 (Stated): besides "layout only", an exact copy mode for sites Betel owns or has a licence for; it lives apart from the kit editor.
 - 9 Dec 2026 (Stated): brand guidelines: 10 original templates, one brand per project, output as slides and a share link.
 - 9 Dec 2026 (Stated): app look "Graphite + deep blue"; photo library stores Unsplash links only (no copies of the files); fonts not on Google Fonts (English or Amharic) are uploaded once and used in the guideline and on the WordPress site.
+- 9 Dec 2026 (Stated): social import: build 14a (photo upload + Instagram export ZIP, look analysis, use on site/brand) now; Instagram login for clients (14b) kept as a later option; Betel will set up an Instagram professional account + Facebook Page for @handle import (14c); photos embedded in previews for now (public R2 bucket later).
 
 ## Open questions for Betel
 None right now.

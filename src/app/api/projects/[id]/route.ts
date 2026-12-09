@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createServerSupabaseClient } from '@/lib/database/server-supabase';
 import { SITE_LANGUAGES } from '@/lib/fonts/web-fonts';
+import { deleteProjectSocialFiles } from '@/lib/social/store';
 
 export async function GET(
   request: Request,
@@ -151,6 +152,8 @@ export async function DELETE(
     });
     if (!existing) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
 
+    // Imported social photos live in storage, not in the database rows that cascade.
+    await deleteProjectSocialFiles(id).catch((err) => console.error('Could not delete social photo files', err));
     await prisma.project.delete({
       where: { id },
     });

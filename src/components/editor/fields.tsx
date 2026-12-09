@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 import DOMPurify from 'dompurify';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Italic, Link2, List } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -8,6 +8,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import type { FieldDef } from '@/lib/editor/widget-fields';
+
+/** How the image field shows a stored image address (imported photos are references, not links). */
+export const ImageSrcContext = createContext<(url: string) => string>((url) => url);
 
 export interface FieldProps {
   field: FieldDef;
@@ -42,17 +45,7 @@ function FieldInput({ id, field, value, unit, elementId, onChange }: FieldProps 
       return <Input id={id} type="url" placeholder="https://" value={asText(value)} onChange={(e) => onChange(field.path, e.target.value)} />;
     case 'image': {
       const url = asText(value);
-      return (
-        <div className="space-y-2">
-          {url ? (
-             
-            <img src={url} alt="" className="h-24 w-full rounded border bg-slate-50 object-contain" />
-          ) : (
-            <div className="flex h-24 items-center justify-center rounded border border-dashed text-xs text-slate-400">No image</div>
-          )}
-          <Input id={id} type="url" placeholder="Image URL" value={url} onChange={(e) => onChange(field.path, e.target.value)} />
-        </div>
-      );
+      return <ImageField id={id} url={url} onChange={(v) => onChange(field.path, v)} />;
     }
     case 'number': {
       const n = typeof value === 'number' ? value : typeof value === 'string' && value !== '' ? Number(value) : '';
@@ -213,6 +206,22 @@ function RichText({ id, value, onChange }: { id: string; value: string; onChange
         onInput={emit}
         onBlur={emit}
       />
+    </div>
+  );
+}
+
+function ImageField({ id, url, onChange }: { id: string; url: string; onChange: (url: string) => void }) {
+  const srcOf = useContext(ImageSrcContext);
+  const imported = url.startsWith('siteforge-media:');
+  return (
+    <div className="space-y-2">
+      {url ? (
+        <img src={srcOf(url)} alt="" className="h-24 w-full rounded border bg-slate-50 object-contain" />
+      ) : (
+        <div className="flex h-24 items-center justify-center rounded border border-dashed text-xs text-slate-400">No image</div>
+      )}
+      {imported && <p className="text-xs text-slate-500">Client photo from the Social tab. Paste a link below to use another picture.</p>}
+      <Input id={id} type="url" placeholder="Image URL" value={imported ? '' : url} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
 }
