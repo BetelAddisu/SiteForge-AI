@@ -16,7 +16,7 @@ export interface SnapshotImage { id: number; src: string; alt: string }
 export interface Captured { html: string; title: string; texts: SnapshotText[]; images: SnapshotImage[]; forms: number }
 
 /** Analytics, ads, chat widgets and similar: not part of the design, and they would track visitors. */
-const TRACKERS = /googletagmanager|google-analytics|gtag\(|fbq\(|connect\.facebook\.net|hotjar|clarity\.ms|doubleclick|googlesyndication|tawk\.to|crisp\.chat|intercom|livechatinc|tidio|hs-scripts|matomo|plausible|segment\.com|mc\.yandex|newrelic|sentry|pagead|adsbygoogle|cookieyes|cookiebot|onetrust|recaptcha|grecaptcha|wp-emoji-release/i;
+const TRACKERS = /googletagmanager|google-analytics|gtag\(|fbq\(|connect\.facebook\.net|hotjar|clarity\.ms|doubleclick|googlesyndication|tawk\.to|crisp\.chat|intercom|livechatinc|tidio|hs-scripts|matomo|plausible|segment\.com|mc\.yandex|newrelic|sentry|pagead|adsbygoogle|cookieyes|cookiebot|onetrust|recaptcha|grecaptcha/i;
 const URL_ATTRS = ['src', 'href', 'poster', 'action', 'data-src', 'data-lazy-src', 'data-bg', 'data-background', 'data-image', 'data-thumb', 'data-full', 'data-large_image'];
 const SRCSET_ATTRS = ['srcset', 'data-srcset', 'data-lazy-srcset'];
 const SKIP_TEXT = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'OPTION', 'IFRAME', 'CANVAS', 'HEAD', 'TITLE']);
@@ -122,6 +122,26 @@ export function capture(html: string, pageUrl: string): Captured {
     for (const c of el.childNodes) if (!isText(c)) walk(c as HTMLElement);
   };
   walk(body);
+
+  // 4. Texts inside slider settings (Slider Revolution and similar): JavaScript builds the
+  //    visible slide from JSON like "content":{"text":"…"}. Each text becomes a placeholder
+  //    that applyEdits fills with the original or the edited text.
+  for (const sc of root.querySelectorAll('script')) {
+    const code = sc.rawText;
+    if (!code.includes('"content":{"text":"')) continue;
+    const next = code.replace(/"content":\{"text":"((?:[^"\\]|\\.)*)"/g, (m, raw: string) => {
+      let text = '';
+      try { text = JSON.parse(`"${raw}"`) as string; } catch { return m; }
+      const clean = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!clean || clean.length > 400 || !/[\p{L}]/u.test(clean)) return m;
+      // Sliders repeat a text per screen size: the same text shares one edit.
+      const same = texts.find((t) => t.tag === 'slider' && t.text === clean);
+      const id = same?.id ?? texts.length + 1;
+      if (!same) texts.push({ id, text: clean, tag: 'slider', kind: 'heading' });
+      return `"content":{"text":"{{SF_JS_TEXT:${id}}}"`;
+    });
+    if (next !== code) sc.set_content(next);
+  }
 
   const title = (root.querySelector('title')?.text ?? base.hostname).trim().slice(0, 120);
   return { html: root.toString(), title, texts, images, forms };

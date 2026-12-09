@@ -61,5 +61,7 @@ const PUBLIC_PAGES = ['/', '/login', '/signup', '/set-password'];
 
 export function isPublicPath(pathname: string): boolean {
   if (PUBLIC_PAGES.includes(pathname)) return true;
+  // Fonts/stylesheets for exact-copy previews: only URLs signed by the server work there.
+  if (pathname === '/api/asset') return true;
   return false;
 }

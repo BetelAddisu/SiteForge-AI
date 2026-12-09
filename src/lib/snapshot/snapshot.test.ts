@@ -59,3 +59,14 @@ describe('snapshot capture', () => {
     expect(out).not.toContain('javascript:alert');
   });
 });
+
+import { assetUrl, signAsset, verifyAsset } from './asset-proxy';
+describe('asset proxy signing', () => {
+  it('accepts only URLs this server signed', () => {
+    process.env.ENCRYPTION_KEY = 'test-key-1234567890';
+    const u = 'https://ingenioso.example/fonts/a.woff2';
+    expect(verifyAsset(u, signAsset(u))).toBe(true);
+    expect(verifyAsset('https://evil.example/x', signAsset(u))).toBe(false);
+    expect(assetUrl(u)).toMatch(/^\/api\/asset\?u=https%3A%2F%2Fingenioso.example%2Ffonts%2Fa.woff2&s=/);
+  });
+});

@@ -17,6 +17,10 @@ export interface ApplyContext {
   linkFor: (slug: string) => string;
   /** Per-render secret for the edit bridge. */
   nonce?: string;
+  /** Preview only: route stylesheets/fonts through a signed same-site URL (fonts load in the isolated frame). */
+  proxy?: (url: string) => string;
+  /** All texts of the page (slider texts need their original when not edited). */
+  texts?: { id: number; text: string }[];
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -109,6 +113,26 @@ export function applyEdits(html: string, edits: SnapshotEdits, ctx: ApplyContext
     a.setAttribute('href', slug !== undefined ? ctx.linkFor(slug) + (u.hash || '') : u.hash || '#');
   }
   for (const f of root.querySelectorAll('form[data-sf-f]')) convertForm(f, f.getAttribute('data-sf-f') ?? '1', ctx.mode);
+
+  // Slider texts (JSON inside scripts): edited or original, JSON-escaped.
+  const original = new Map((ctx.texts ?? []).map((t) => [String(t.id), t.text]));
+  for (const sc of root.querySelectorAll('script')) {
+    const code = sc.rawText;
+    if (!code.includes('{{SF_JS_TEXT:')) continue;
+    sc.set_content(code.replace(/\{\{SF_JS_TEXT:(\d+)\}\}/g, (m, id: string) => JSON.stringify(texts[id] ?? original.get(id) ?? '').slice(1, -1).replace(/</g, '\\u003c')));
+  }
+
+  if (ctx.proxy && ctx.mode !== 'publish') {
+    for (const l of root.querySelectorAll('link[rel="stylesheet"], link[rel=stylesheet]')) {
+      const href = l.getAttribute('href') ?? '';
+      if (/^https:\/\//.test(href) && !/fonts\.googleapis\.com/.test(href)) l.setAttribute('href', ctx.proxy(href));
+    }
+    for (const st of root.querySelectorAll('style')) {
+      const css = st.rawText;
+      if (!/@font-face/i.test(css)) continue;
+      st.set_content(css.replace(/url\(\s*(['"]?)(https:\/\/[^'")]+\.(?:woff2?|ttf|otf|eot)[^'")]*)\1\s*\)/gi, (m, q: string, u: string) => `url(${q}${ctx.proxy!(u)}${q})`));
+    }
+  }
 
   const head = root.querySelector('head');
   const bodyEl = root.querySelector('body');
