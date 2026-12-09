@@ -410,7 +410,7 @@ export default function ProjectDetailPage() {
       case 'PREVIEW':
         return <Badge variant="default" className="bg-green-500">Preview Ready</Badge>;
       case 'PUBLISHED':
-        return <Badge variant="default" className="bg-purple-500">Published</Badge>;
+        return <Badge variant="default" className="bg-primary">Published</Badge>;
       case 'FAILED':
         return <Badge variant="destructive">Failed</Badge>;
       default:

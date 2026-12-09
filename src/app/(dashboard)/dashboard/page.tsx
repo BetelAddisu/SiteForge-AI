@@ -16,7 +16,7 @@ interface Stats {
 const STATUS: Record<string, { label: string; cls: string }> = {
   DRAFT: { label: 'Draft', cls: 'bg-slate-100 text-slate-600' },
   GENERATING: { label: 'Generating', cls: 'bg-amber-100 text-amber-700' },
-  PREVIEW: { label: 'Ready', cls: 'bg-violet-100 text-violet-700' },
+  PREVIEW: { label: 'Ready', cls: 'bg-accent text-accent-foreground' },
   PUBLISHED: { label: 'Published', cls: 'bg-emerald-100 text-emerald-700' },
   FAILED: { label: 'Needs attention', cls: 'bg-red-100 text-red-700' },
 };
@@ -41,22 +41,20 @@ export default function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-8">
-      <section className="sf-gradient relative overflow-hidden rounded-3xl p-8 text-white shadow-xl shadow-violet-900/20">
-        <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
-        <div className="absolute -bottom-24 right-32 h-56 w-56 rounded-full bg-pink-300/20 blur-2xl" />
-        <p className="text-sm font-medium text-white/80">Welcome back{first ? `, ${first}` : ''}</p>
-        <h1 className="mt-1 max-w-2xl text-3xl font-extrabold tracking-tight md:text-4xl">What are we building today?</h1>
-        <p className="mt-2 max-w-xl text-white/85">Plan a site from your template kits, copy one you like, edit it visually and publish it to WordPress.</p>
+      <section className="relative overflow-hidden rounded-xl border border-white/5 bg-[hsl(var(--sidebar))] p-8 text-white">
+        <p className="text-sm font-medium text-white/60">Welcome back{first ? `, ${first}` : ''}</p>
+        <h1 className="mt-1 max-w-2xl text-3xl font-bold tracking-tight md:text-4xl">What are we building today?</h1>
+        <p className="mt-2 max-w-xl text-white/70">Plan a site from your template kits, copy one you like, edit it visually and publish it to WordPress.</p>
         <div className="mt-6 flex flex-wrap gap-3">
-          <Link href="/projects/new" className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-violet-700 shadow-lg hover:bg-violet-50"><Sparkles className="h-4 w-4" /> New project</Link>
-          <Link href="/projects" className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-5 py-2.5 text-sm font-semibold text-white ring-1 ring-white/30 hover:bg-white/20"><FolderOpen className="h-4 w-4" /> My projects</Link>
+          <Link href="/projects/new" className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"><Sparkles className="h-4 w-4" /> New project</Link>
+          <Link href="/projects" className="inline-flex items-center gap-2 rounded-lg bg-white/5 px-5 py-2.5 text-sm font-semibold text-white ring-1 ring-white/15 hover:bg-white/10"><FolderOpen className="h-4 w-4" /> My projects</Link>
         </div>
       </section>
 
       <section className="grid gap-4 md:grid-cols-3">
         {actions.map((a) => (
-          <Link key={a.title} href={a.href} className="sf-surface group p-5 transition hover:-translate-y-0.5 hover:shadow-lg">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-accent-foreground"><a.icon className="h-5 w-5" /></span>
+          <Link key={a.title} href={a.href} className="sf-surface group p-5 transition hover:border-primary/40">
+            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent text-accent-foreground"><a.icon className="h-5 w-5" /></span>
             <h3 className="mt-4 font-semibold">{a.title}</h3>
             <p className="mt-1 text-sm text-muted-foreground">{a.text}</p>
             <span className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary">Start <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" /></span>
@@ -72,7 +70,7 @@ export default function DashboardPage() {
           { label: 'Sections', value: stats?.sections, icon: Layers },
         ].map((s) => (
           <div key={s.label} className="sf-surface flex items-center gap-4 p-5">
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted text-foreground/70"><s.icon className="h-5 w-5" /></span>
+            <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-muted text-foreground/70"><s.icon className="h-5 w-5" /></span>
             <div><p className="text-2xl font-bold">{s.value === undefined ? '…' : s.value.toLocaleString()}</p><p className="text-sm text-muted-foreground">{s.label}</p></div>
           </div>
         ))}
@@ -89,7 +87,7 @@ export default function DashboardPage() {
           <div className="p-10 text-center">
             <p className="font-medium">No projects yet</p>
             <p className="mt-1 text-sm text-muted-foreground">Create your first project to plan a website.</p>
-            <Link href="/projects/new" className="sf-gradient mt-4 inline-flex rounded-xl px-4 py-2 text-sm font-semibold text-white">New project</Link>
+            <Link href="/projects/new" className="sf-gradient mt-4 inline-flex rounded-lg px-4 py-2 text-sm font-semibold text-white">New project</Link>
           </div>
         ) : (
           <ul className="divide-y">
@@ -98,7 +96,7 @@ export default function DashboardPage() {
               return (
                 <li key={p.id}>
                   <Link href={`/projects/${p.id}`} className="flex items-center gap-4 px-5 py-3.5 hover:bg-muted/50">
-                    <span className="sf-gradient flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white">{p.businessName.slice(0, 1).toUpperCase()}</span>
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-sm font-semibold text-foreground/80">{p.businessName.slice(0, 1).toUpperCase()}</span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{p.businessName}</p>
                       <p className="truncate text-xs text-muted-foreground">{p.industry || 'No industry set'} · updated {ago(p.updatedAt)}</p>

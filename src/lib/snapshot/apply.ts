@@ -69,7 +69,7 @@ function convertForm(form: HTMLElement, n: string, mode: ApplyContext['mode']) {
 const STORAGE_SHIM = `<script>(function(){function m(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}['localStorage','sessionStorage'].forEach(function(s){try{window[s].getItem('x')}catch(e){try{Object.defineProperty(window,s,{value:m(),configurable:true})}catch(_){}}});try{document.cookie}catch(e){var c={};try{Object.defineProperty(document,'cookie',{configurable:true,get:function(){return Object.keys(c).map(function(k){return k+'='+c[k]}).join('; ')},set:function(v){var p=String(v).split(';')[0],i=p.indexOf('=');if(i>0)c[p.slice(0,i).trim()]=p.slice(i+1).trim()}})}catch(_){}}})();</script>`;
 
 function editBridge(nonce: string): string {
-  return `<style>[data-sf-t]:hover,[data-sf-i]:hover{outline:2px dashed #7c3aed!important;outline-offset:2px;cursor:pointer}.sfs-on{outline:3px solid #7c3aed!important;outline-offset:2px}</style>
+  return `<style>[data-sf-t]:hover,[data-sf-i]:hover{outline:2px dashed #2f5bd3!important;outline-offset:2px;cursor:pointer}.sfs-on{outline:3px solid #2f5bd3!important;outline-offset:2px}</style>
 <script>(function(){var N=${JSON.stringify(nonce)},cur=null;
 function post(m){m.nonce=N;try{parent.postMessage(m,'*')}catch(e){}}
 function mark(el){if(cur)cur.classList.remove('sfs-on');cur=el;if(el){el.classList.add('sfs-on');var r=el.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)el.scrollIntoView({block:'center'});}}

@@ -1,8 +1,10 @@
 /**
- * POST /api/projects/:id/import-url { url, useAI? }
- * Copies the layout and style of a public web page into this project
- * (decided 1 Dec 2026: layout + style only — the page's text is rewritten
- * for the business and its images become placeholders).
+ * POST /api/projects/:id/import-url { url, useAI?, pages?, keep?: { text?, images?, backgrounds? }, rights? }
+ * Copies the layout and style of a public web page into this project.
+ * Default (decided 1 Dec 2026): layout + style only — the text is rewritten
+ * for the business and images become free photos. Since 9 Dec (Betel) the
+ * original text and images can be kept, only for sites the user owns or has
+ * a licence for (`rights: true`); background colours can always be kept.
  */
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
@@ -13,7 +15,8 @@ import { fetchSite, menuLinks, SiteFetchError } from '@/lib/url-import/fetch-sit
 import { fillStockPhotos } from '@/lib/brand/stock-photos';
 import { createPage } from '@/lib/pages/store';
 import { splitSiteParts } from '@/lib/pages/site';
-import { htmlToSections, extractStyle, styleToKitSettings } from '@/lib/url-import/convert';
+import { htmlToSections, extractStyle, styleToKitSettings, type ConvertOptions } from '@/lib/url-import/convert';
+import { buildCssIndex } from '@/lib/url-import/css-backgrounds';
 import { collectSlots, applySlots } from '@/lib/generator/slots';
 import { deterministicFill, applySocialLinks } from '@/lib/generator/fill';
 import { aiFill } from '@/lib/generator/ai-fill';
@@ -34,21 +37,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const raw = typeof body?.url === 'string' ? body.url.trim() : '';
   if (!raw) return NextResponse.json({ error: 'Enter the address of the website to copy.' }, { status: 400 });
   const pageUrl = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  const keep = { text: body?.keep?.text === true, images: body?.keep?.images === true, backgrounds: body?.keep?.backgrounds === true };
+  if ((keep.text || keep.images) && body?.rights !== true) {
+    return NextResponse.json({ error: 'Keeping the original text or images is only allowed for your own website or a theme you have a licence for. Tick the licence box first.' }, { status: 400 });
+  }
 
   try {
     const { html, cssTexts, base } = await fetchSite(pageUrl);
 
-    const sections = htmlToSections(html);
+    const opts: ConvertOptions = { keepImages: keep.images, keepBackgrounds: keep.backgrounds, base, css: keep.backgrounds ? buildCssIndex(cssTexts, base) : undefined };
+    const sections = htmlToSections(html, opts);
     if (sections.length < 2) {
       return NextResponse.json({ error: "Couldn't find a page layout there. The site may build its content with JavaScript only; try another page." }, { status: 422 });
     }
 
     const profile = profileFromProject(project);
     const slots = collectSlots(sections.map((s) => ({ node: s.node, role: s.role })));
-    // Copied text is never kept: every slot gets the business's own text first; AI improves it.
-    const replacements = deterministicFill(slots, profile, undefined, { replaceAll: true });
+    // Unless the user keeps the original text: every slot gets the business's own text first; AI improves it.
+    const replacements = keep.text ? {} : deterministicFill(slots, profile, undefined, { replaceAll: true });
     let ai: { used: boolean; error?: string } = { used: false };
-    if (body?.useAI !== false) {
+    if (!keep.text && body?.useAI !== false) {
       const r = await aiFill(slots, profile).catch((e) => ({ replacements: {}, used: false, error: String(e), slotsSent: 0 }));
       Object.assign(replacements, r.replacements);
       ai = { used: r.used, error: r.error };
@@ -79,7 +87,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         kitId: null,
         templateId: null,
         kitSettings: kitSettings as Prisma.InputJsonValue,
-        generatedContent: { slots: slots.length, replacements, ai, copiedFrom: base.hostname, generatedAt: new Date().toISOString() } as Prisma.InputJsonValue,
+        generatedContent: { slots: slots.length, replacements, ai, copiedFrom: base.hostname, kept: keep, ...(keep.text || keep.images ? { rightsConfirmedAt: new Date().toISOString() } : {}), generatedAt: new Date().toISOString() } as Prisma.InputJsonValue,
       },
     });
 
@@ -90,12 +98,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       await prisma.project.update({ where: { id }, data: { siteParts: Prisma.DbNull } });
       for (const link of menuLinks(html, base, 4)) {
         try {
-          const sub = await fetchSite(link.url, { withCss: false });
-          const subSections = htmlToSections(sub.html).filter((x) => x.role !== 'header' && x.role !== 'footer');
+          const sub = await fetchSite(link.url, { withCss: keep.backgrounds });
+          const subOpts: ConvertOptions = { ...opts, base: sub.base, css: keep.backgrounds ? buildCssIndex([...cssTexts, ...sub.cssTexts], sub.base) : undefined };
+          const subSections = htmlToSections(sub.html, subOpts).filter((x) => x.role !== 'header' && x.role !== 'footer');
           if (!subSections.length) continue;
           const subSlots = collectSlots(subSections.map((x) => ({ node: x.node, role: x.role })));
-          const subRepl = deterministicFill(subSlots, profile, undefined, { replaceAll: true });
-          if (body?.useAI !== false) {
+          const subRepl = keep.text ? {} : deterministicFill(subSlots, profile, undefined, { replaceAll: true });
+          if (!keep.text && body?.useAI !== false) {
             const r = await aiFill(subSlots, profile, { budgetMs: 40_000 }).catch(() => null);
             if (r?.used) Object.assign(subRepl, r.replacements);
           }

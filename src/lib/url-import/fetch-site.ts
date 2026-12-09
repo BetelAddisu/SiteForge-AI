@@ -53,7 +53,9 @@ export async function fetchSite(rawUrl: string, opts: { withCss?: boolean } = {}
     const links = [...html.matchAll(/<link[^>]+rel=["']?stylesheet["']?[^>]*>/gi)]
       .map((m) => m[0].match(/href=["']([^"']+)["']/i)?.[1])
       .filter((h): h is string => Boolean(h) && !/fonts\.googleapis/.test(h!))
-      .slice(0, 4);
+      // Page-specific styles first (Elementor's post-123.css holds the section colours).
+      .sort((x, y) => Number(/elementor\/css\/|uploads\//.test(y)) - Number(/elementor\/css\/|uploads\//.test(x)))
+      .slice(0, 6);
     await Promise.all(links.map(async (href) => {
       try {
         const r = await safeFetch(new URL(href, base).toString(), { headers: { ...HEADERS, Accept: 'text/css' } }, { timeoutMs: 8000 });

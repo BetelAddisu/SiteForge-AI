@@ -4,49 +4,52 @@
 
 @layer base {
   :root {
-    /* SiteForge look: warm violet on a calm off-white */
-    --background: 240 20% 98%;
-    --foreground: 240 24% 12%;
+    /* SiteForge look: matte graphite + one deep-blue accent (Betel, 9 Dec) */
+    --background: 210 11% 96%;
+    --foreground: 225 14% 10%;
     --card: 0 0% 100%;
-    --card-foreground: 240 24% 12%;
+    --card-foreground: 225 14% 10%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 24% 12%;
-    --primary: 262 78% 56%;
+    --popover-foreground: 225 14% 10%;
+    --primary: 224 64% 51%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 250 30% 95%;
-    --secondary-foreground: 252 45% 22%;
-    --muted: 240 16% 95%;
-    --muted-foreground: 240 8% 44%;
-    --accent: 256 60% 96%;
-    --accent-foreground: 258 55% 35%;
-    --destructive: 0 78% 56%;
+    --secondary: 220 14% 94%;
+    --secondary-foreground: 225 14% 16%;
+    --muted: 220 13% 95%;
+    --muted-foreground: 228 9% 44%;
+    --accent: 222 50% 95%;
+    --accent-foreground: 224 64% 36%;
+    --destructive: 0 72% 50%;
     --destructive-foreground: 0 0% 100%;
-    --border: 240 14% 90%;
-    --input: 240 14% 88%;
-    --ring: 262 78% 56%;
-    --radius: 0.75rem;
+    --border: 220 13% 90%;
+    --input: 220 13% 86%;
+    --ring: 224 64% 51%;
+    --radius: 0.5rem;
+    /* Sidebar stays graphite in both modes */
+    --sidebar: 225 14% 8%;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
+    --background: 222 17% 7%;
+    --foreground: 220 14% 93%;
+    --card: 222 15% 10%;
+    --card-foreground: 220 14% 93%;
+    --popover: 222 15% 11%;
+    --popover-foreground: 220 14% 93%;
+    --primary: 223 72% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 222 13% 15%;
+    --secondary-foreground: 220 14% 93%;
+    --muted: 222 13% 14%;
+    --muted-foreground: 220 9% 63%;
+    --accent: 223 28% 18%;
+    --accent-foreground: 223 85% 82%;
+    --destructive: 0 65% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 222 12% 19%;
+    --input: 222 12% 23%;
+    --ring: 223 72% 60%;
+    --sidebar: 225 16% 5%;
   }
 }
 
@@ -82,11 +85,35 @@
 /* Page headings and soft surfaces used across the app */
 @layer components {
   .sf-page-title { @apply text-3xl font-bold tracking-tight text-foreground; }
-  .sf-gradient { background: linear-gradient(135deg, hsl(262 78% 56%) 0%, hsl(286 72% 58%) 55%, hsl(330 80% 62%) 100%); }
-  .sf-surface { @apply rounded-2xl border bg-card shadow-[0_1px_2px_rgba(16,16,40,0.04),0_8px_24px_-12px_rgba(16,16,40,0.10)]; }
+  .sf-gradient { background: hsl(var(--primary)); }
+  .sf-surface { @apply rounded-xl border bg-card shadow-[0_1px_2px_rgba(16,18,24,0.04)]; }
 }
 
 /* Focus styles */
 :focus-visible {
   @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
 }
+
+/*
+ * Dark mode for colours written directly in components (status boxes,
+ * white panels). Without this, light panels showed light text in dark mode.
+ * Add .sf-keep-light to an element that must stay light (e.g. a logo on white).
+ */
+.dark :where(.bg-white:not(.sf-keep-light)) { background-color: hsl(var(--card)); }
+.dark :where(.bg-slate-50, .bg-gray-50, .bg-slate-100, .bg-gray-100) { background-color: hsl(var(--muted)); }
+.dark :where(.bg-slate-200, .bg-gray-200, .bg-slate-300) { background-color: hsl(var(--border)); }
+.dark :where(.text-slate-900, .text-gray-900, .text-slate-800, .text-slate-700) { color: hsl(var(--foreground)); }
+.dark :where(.text-slate-600, .text-gray-600) { color: hsl(var(--muted-foreground)); }
+.dark :where(.border-slate-200, .border-slate-300, .border-gray-200) { border-color: hsl(var(--border)); }
+.dark :where(.bg-red-50, .bg-red-100) { background-color: rgb(239 68 68 / 0.12); }
+.dark :where(.bg-green-50, .bg-green-100, .bg-emerald-50) { background-color: rgb(34 197 94 / 0.12); }
+.dark :where(.bg-blue-50, .bg-blue-100) { background-color: rgb(59 130 246 / 0.12); }
+.dark :where(.bg-amber-50, .bg-yellow-50, .bg-yellow-100, .bg-amber-100) { background-color: rgb(245 158 11 / 0.12); }
+.dark :where(.border-red-200) { border-color: rgb(239 68 68 / 0.35); }
+.dark :where(.border-green-200) { border-color: rgb(34 197 94 / 0.35); }
+.dark :where(.border-blue-200) { border-color: rgb(59 130 246 / 0.35); }
+.dark :where(.border-amber-200, .border-yellow-200, .border-amber-300) { border-color: rgb(245 158 11 / 0.35); }
+.dark :where(.text-red-700, .text-red-800, .text-red-600) { color: rgb(252 165 165); }
+.dark :where(.text-green-700, .text-green-800, .text-green-900, .text-green-600, .text-emerald-700, .text-emerald-800) { color: rgb(134 239 172); }
+.dark :where(.text-blue-700, .text-blue-800, .text-blue-900) { color: rgb(147 197 253); }
+.dark :where(.text-amber-700, .text-amber-800, .text-amber-900, .text-yellow-800, .text-yellow-600) { color: rgb(252 211 77); }

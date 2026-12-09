@@ -204,11 +204,11 @@ export default function TemplatesPage() {
       </div>
 
       {/* Info Card */}
-      <Card className="bg-gradient-to-r from-purple-50 to-blue-50 border-purple-100">
+      <Card className="bg-accent border-primary/20">
         <CardContent className="py-4">
           <div className="flex items-start gap-3">
-            <div className="rounded-full bg-purple-100 p-2">
-              <Layers className="h-5 w-5 text-purple-600" />
+            <div className="rounded-full bg-background p-2">
+              <Layers className="h-5 w-5 text-accent-foreground" />
             </div>
             <div>
               <h3 className="font-medium text-foreground">Template Kits</h3>

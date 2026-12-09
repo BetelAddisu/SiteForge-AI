@@ -40,6 +40,11 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
   const [asCopy, setAsCopy] = useState(hasSite);
   const [result, setResult] = useState<{ id: string; name: string } | null>(null);
   const [rights, setRights] = useState(false);
+  // Copy directly: what to keep from the original (text/images only with the licence box).
+  const [keepBg, setKeepBg] = useState(true);
+  const [keepText, setKeepText] = useState(false);
+  const [keepImages, setKeepImages] = useState(false);
+  const needsRights = keepText || keepImages;
   const [copyLink, setCopyLink] = useState<string | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [existingPages, setExistingPages] = useState(0);
@@ -93,9 +98,9 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
     setDone(false);
     setResult(null);
     try {
-      setBusy('Copying the website and its menu pages, writing your text… (1–4 minutes)');
+      setBusy(keepText ? 'Copying the website and its menu pages… (1–3 minutes)' : 'Copying the website and its menu pages, writing your text… (1–4 minutes)');
       const id = await target(`copied from ${host()}`);
-      const r = await fetch(`/api/projects/${id}/import-url`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, pages: true }) });
+      const r = await fetch(`/api/projects/${id}/import-url`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, pages: true, keep: { text: keepText, images: keepImages, backgrounds: keepBg }, rights }) });
       const j = await readJson(r);
       if (!r.ok || !j.success) throw new Error(j.error || `Error ${r.status}`);
       setDone(true);
@@ -184,13 +189,22 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
           </label>
           )}
           <Button variant={mode === 'url' ? 'outline' : 'default'} onClick={makePlan} disabled={busy !== null || (mode === 'url' && !url.trim())} data-testid="make-plan">{mode === 'url' ? (plan ? 'Rebuild plan again' : 'Plan: rebuild with my templates') : plan ? 'Make another plan' : 'Make a plan'}</Button>
-          {mode === 'url' && <Button variant="outline" onClick={copyDirect} disabled={busy !== null || !url.trim()} data-testid="copy-direct">Copy directly</Button>}
+          {mode === 'url' && <Button variant="outline" onClick={copyDirect} disabled={busy !== null || !url.trim() || (needsRights && !rights)} title={needsRights && !rights ? 'Tick the licence box first' : ''} data-testid="copy-direct">Copy directly</Button>}
           {mode === 'url' && <Button onClick={exactCopy} disabled={busy !== null || !url.trim() || !rights} data-testid="copy-exact" title={rights ? '' : 'Tick the licence box first'}>Exact copy</Button>}
         </div>
         {mode === 'url' && (
-          <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900">
-            <p><strong>Exact copy</strong> keeps the site&apos;s own design and code (animations included). You change the text, images and forms in a simple editor and publish it to WordPress as is.</p>
-            <label className="mt-2 flex items-start gap-2"><input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} className="mt-1" data-testid="copy-rights" /> <span>This is my own website, or a theme I have a licence for (e.g. downloaded from Envato). Copying other people&apos;s sites exactly is not allowed.</span></label>
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="rounded-lg border bg-muted/40 p-3 text-sm" data-testid="copy-keep">
+              <p className="font-medium">Copy directly: keep from the original</p>
+              <p className="mb-2 text-xs text-muted-foreground">An editable copy built from the page&apos;s layout. Untick to get your own text and free photos instead.</p>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={keepBg} onChange={(e) => setKeepBg(e.target.checked)} data-testid="keep-bg" /> Background colours and pictures</label>
+              <label className="mt-1 flex items-center gap-2"><input type="checkbox" checked={keepText} onChange={(e) => setKeepText(e.target.checked)} data-testid="keep-text" /> The original text <span className="text-xs text-muted-foreground">(needs the licence box)</span></label>
+              <label className="mt-1 flex items-center gap-2"><input type="checkbox" checked={keepImages} onChange={(e) => setKeepImages(e.target.checked)} data-testid="keep-images" /> The original images <span className="text-xs text-muted-foreground">(needs the licence box)</span></label>
+            </div>
+            <div className="rounded-lg border border-primary/20 bg-accent p-3 text-sm text-accent-foreground">
+              <p><strong>Exact copy</strong> keeps the site&apos;s own design and code (animations included), so it looks exactly like the original. You change the text, images and forms in a simple editor and publish it to WordPress as is.</p>
+              <label className="mt-2 flex items-start gap-2"><input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} className="mt-1" data-testid="copy-rights" /> <span>This is my own website, or a theme I have a licence for (e.g. downloaded from Envato). Copying other people&apos;s text, images or whole sites is not allowed.</span></label>
+            </div>
           </div>
         )}
         <div className="flex flex-wrap gap-4 text-sm">
@@ -199,7 +213,7 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
 
         {!plan && !busy && <p className="text-sm text-muted-foreground">Choose how to build and which kit, then click <strong>Make a plan</strong>. Changing a choice clears the plan so the new choice is always used.</p>}
         {plan && (
-          <div className="space-y-3 rounded-lg border bg-slate-50 p-3 text-sm" data-testid="plan">
+          <div className="space-y-3 rounded-lg border bg-muted/40 p-3 text-sm" data-testid="plan">
             <p><span className="font-medium">Template kit:</span> {plan.kitName}</p>
             <p className="text-muted-foreground">{plan.reason}{plan.aiUsed || plan.mode === 'url' ? '' : ' (AI was not available, so the kit was chosen by matching words.)'}</p>
             {(plan.mode === 'mix' || plan.mode === 'url') && (

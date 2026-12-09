@@ -28,9 +28,9 @@ export function Sidebar({ mobile = false, onClose }: { mobile?: boolean; onClose
     const active = pathname === it.href || pathname.startsWith(`${it.href}/`);
     return (
       <Link key={it.name} href={it.href} title={collapsed ? it.name : undefined}
-        className={cn('group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all',
-          active ? 'bg-white/10 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]' : 'text-slate-400 hover:bg-white/5 hover:text-white')}>
-        <span className={cn('flex h-7 w-7 items-center justify-center rounded-lg transition', active ? 'sf-gradient text-white shadow-lg shadow-violet-900/40' : 'bg-white/5 text-slate-400 group-hover:text-white', collapsed && 'mx-auto')}>
+        className={cn('group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+          active ? 'bg-white/[0.07] text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white')}>
+        <span className={cn('flex h-7 w-7 items-center justify-center rounded-lg transition', active ? 'text-[#8fa8f0]' : 'text-slate-500 group-hover:text-white', collapsed && 'mx-auto')}>
           <it.icon className="h-4 w-4" />
         </span>
         {!collapsed && <span>{it.name}</span>}
@@ -39,11 +39,11 @@ export function Sidebar({ mobile = false, onClose }: { mobile?: boolean; onClose
   };
 
   return (
-    <aside className={cn('flex h-screen shrink-0 flex-col bg-[#0f0d1a] text-slate-300 transition-all duration-300', collapsed ? 'w-[76px]' : 'w-64', mobile && 'w-72 shadow-2xl')}>
+    <aside className={cn('flex h-screen shrink-0 flex-col bg-[hsl(var(--sidebar))] text-slate-300 border-r border-white/5 transition-all duration-300', collapsed ? 'w-[76px]' : 'w-64', mobile && 'w-72 shadow-2xl')}>
       <div className="flex h-16 items-center justify-between px-4">
         <Link href="/dashboard" className="flex items-center gap-2.5">
-          <span className="sf-gradient flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-lg shadow-violet-900/40"><Sparkles className="h-5 w-5" /></span>
-          {!collapsed && <span className="text-[15px] font-bold tracking-tight text-white">SiteForge<span className="text-violet-400"> AI</span></span>}
+          <span className="sf-gradient flex h-8 w-8 items-center justify-center rounded-lg text-white"><Sparkles className="h-4 w-4" /></span>
+          {!collapsed && <span className="text-[15px] font-bold tracking-tight text-white">SiteForge<span className="text-[#8fa8f0]"> AI</span></span>}
         </Link>
         {mobile ? (
           <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-white" aria-label="Close menu"><X className="h-5 w-5" /></button>
@@ -62,10 +62,10 @@ export function Sidebar({ mobile = false, onClose }: { mobile?: boolean; onClose
       </nav>
 
       {!collapsed && (
-        <div className="m-3 rounded-2xl border border-white/5 bg-white/[0.03] p-4">
+        <div className="m-3 rounded-lg border border-white/5 bg-white/[0.02] p-4">
           <p className="text-sm font-semibold text-white">Plan a new site</p>
           <p className="mt-1 text-xs text-slate-400">One kit, a mix of kits, or a copy of a site you like.</p>
-          <Link href="/projects/new" className="sf-gradient mt-3 block rounded-lg px-3 py-2 text-center text-xs font-semibold text-white shadow-lg shadow-violet-900/40 hover:opacity-95">New project</Link>
+          <Link href="/projects/new" className="sf-gradient mt-3 block rounded-md px-3 py-2 text-center text-xs font-semibold text-white hover:opacity-90">New project</Link>
         </div>
       )}
     </aside>

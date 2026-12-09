@@ -757,13 +757,13 @@ function AiRewrite({ projectId, node, onDone }: { projectId: string; node: Edito
     }
   };
   return (
-    <section className="space-y-2 rounded-md border border-violet-200 bg-violet-50 p-2" data-testid="ai-rewrite">
-      <h4 className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-violet-700"><Sparkles className="h-3 w-3" /> Rewrite with AI</h4>
+    <section className="space-y-2 rounded-md border border-primary/20 bg-accent p-2" data-testid="ai-rewrite">
+      <h4 className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-accent-foreground"><Sparkles className="h-3 w-3" /> Rewrite with AI</h4>
       <input className="w-full rounded-md border border-input bg-white px-2 py-1 text-sm" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Optional: friendlier, shorter, more formal, in Amharic…" onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void run(); }} />
       <Button type="button" size="sm" className="w-full" onClick={run} disabled={busy}>{busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1 h-4 w-4" />}{busy ? 'Writing…' : proposal ? 'Try again' : 'Suggest new text'}</Button>
       {proposal && (
         <div className="space-y-2" data-testid="ai-proposal">
-          <p className="text-xs font-medium text-violet-800">Suggested changes ({proposal.changes.length})</p>
+          <p className="text-xs font-medium text-accent-foreground">Suggested changes ({proposal.changes.length})</p>
           <ul className="max-h-72 space-y-2 overflow-auto">
             {proposal.changes.map((c, i) => (
               <li key={i} className="rounded border bg-white p-2 text-xs">

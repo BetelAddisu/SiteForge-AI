@@ -14,9 +14,9 @@ export function ExactCopyCard({ projectId }: { projectId: string }) {
   let host = '';
   try { host = new URL(pages[0].sourceUrl).hostname; } catch { /* ignore */ }
   return (
-    <Card className="border-violet-200 bg-gradient-to-br from-violet-50 to-white" data-testid="exact-copy-card">
+    <Card className="border-primary/20 bg-card" data-testid="exact-copy-card">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Copy className="h-5 w-5 text-violet-600" /> Exact copy of {host}</CardTitle>
+        <CardTitle className="flex items-center gap-2"><Copy className="h-5 w-5 text-accent-foreground" /> Exact copy of {host}</CardTitle>
         <CardDescription>{pages.length} page{pages.length === 1 ? '' : 's'}: {pages.map((p) => p.title).join(', ')}. Change texts, images and forms, then publish to WordPress.</CardDescription>
       </CardHeader>
       <CardContent><Button asChild><Link href={`/projects/${projectId}/copy`}>Open the exact-copy editor</Link></Button></CardContent>

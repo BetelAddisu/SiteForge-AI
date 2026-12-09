@@ -153,12 +153,12 @@ export function CopyEditor({ projectId, projectName }: { projectId: string; proj
         <Button variant="ghost" size="sm" asChild><Link href={`/projects/${projectId}`}><ArrowLeft className="mr-1 h-4 w-4" />Back</Link></Button>
         <div className="mr-2">
           <div className="text-sm font-semibold leading-tight">{projectName}</div>
-          <div className="text-[11px] uppercase tracking-wide text-violet-600">Exact copy</div>
+          <div className="text-[11px] uppercase tracking-wide text-accent-foreground">Exact copy</div>
         </div>
         <nav className="flex flex-wrap gap-1" aria-label="Pages">
           {pages.map((p) => (
             <button key={p.slug || 'home'} onClick={() => switchPage(p.slug)} aria-pressed={p.slug === slug}
-              className={`rounded-full px-3 py-1 text-sm transition ${p.slug === slug ? 'bg-violet-600 text-white shadow' : 'text-slate-600 hover:bg-slate-100'}`}>{p.title}</button>
+              className={`rounded-full px-3 py-1 text-sm transition ${p.slug === slug ? 'bg-primary text-white shadow' : 'text-slate-600 hover:bg-slate-100'}`}>{p.title}</button>
           ))}
         </nav>
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -201,15 +201,15 @@ export function CopyEditor({ projectId, projectName }: { projectId: string; proj
           </div>
 
           {tab === 'texts' && aiText && (
-            <div className="flex items-center gap-2 border-b bg-violet-50 px-3 py-2 text-sm" data-testid="copy-ai-bar">
-              <span className="flex-1 text-violet-800">AI suggested {Object.keys(aiText).length} new texts (shown in purple).</span>
+            <div className="flex items-center gap-2 border-b bg-accent px-3 py-2 text-sm" data-testid="copy-ai-bar">
+              <span className="flex-1 text-accent-foreground">AI suggested {Object.keys(aiText).length} new texts (shown in blue).</span>
               <Button size="sm" onClick={() => acceptText()} data-testid="copy-ai-accept"><Check className="mr-1 h-4 w-4" />Use all</Button>
               <Button size="sm" variant="ghost" onClick={() => setAiText(null)}>Discard</Button>
             </div>
           )}
           {tab === 'images' && aiPhotos && (
-            <div className="flex items-center gap-2 border-b bg-violet-50 px-3 py-2 text-sm">
-              <span className="flex-1 text-violet-800">{Object.keys(aiPhotos).length} photos suggested.</span>
+            <div className="flex items-center gap-2 border-b bg-accent px-3 py-2 text-sm">
+              <span className="flex-1 text-accent-foreground">{Object.keys(aiPhotos).length} photos suggested.</span>
               <Button size="sm" onClick={acceptPhotos} data-testid="copy-photos-accept"><Check className="mr-1 h-4 w-4" />Use all</Button>
               <Button size="sm" variant="ghost" onClick={() => setAiPhotos(null)}>Discard</Button>
             </div>
@@ -222,17 +222,17 @@ export function CopyEditor({ projectId, projectName }: { projectId: string; proj
                   const sug = aiText?.[String(t.id)];
                   const on = selected?.kind === 't' && selected.id === t.id;
                   return (
-                    <li key={t.id} id={`sf-t-${t.id}`} className={`rounded-lg border p-2 transition ${on ? 'border-violet-500 ring-2 ring-violet-200' : 'hover:border-slate-300'}`} onFocus={() => post({ type: 'sfs-focus', kind: 't', id: t.id })}>
+                    <li key={t.id} id={`sf-t-${t.id}`} className={`rounded-lg border p-2 transition ${on ? 'border-primary ring-2 ring-primary/30' : 'hover:border-slate-300'}`} onFocus={() => post({ type: 'sfs-focus', kind: 't', id: t.id })}>
                       <div className="mb-1 flex items-center justify-between text-[11px] uppercase tracking-wide text-slate-400">
                         <span>{t.kind} · {t.tag}</span>
                         {edits.texts[t.id] !== undefined && <button className="flex items-center gap-1 normal-case text-slate-500 hover:text-slate-800" onClick={() => { setEdits((e) => { const n = { ...e.texts }; delete n[t.id]; return { ...e, texts: n }; }); post({ type: 'sfs-text', id: t.id, text: t.text }); }}><Undo2 className="h-3 w-3" />original</button>}
                       </div>
-                      <textarea className={`w-full resize-y rounded border-0 bg-slate-50 p-1.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-300 ${t.kind === 'heading' ? 'font-semibold' : ''}`}
+                      <textarea className={`w-full resize-y rounded border-0 bg-slate-50 p-1.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/30 ${t.kind === 'heading' ? 'font-semibold' : ''}`}
                         rows={Math.min(6, Math.max(1, Math.ceil(textOf(t).length / 45)))} value={textOf(t)} onChange={(e) => setText(t.id, e.target.value)} />
                       {sug !== undefined && sug !== textOf(t) && (
-                        <div className="mt-1 flex items-start gap-2 rounded bg-violet-50 p-1.5 text-sm text-violet-900">
+                        <div className="mt-1 flex items-start gap-2 rounded bg-accent p-1.5 text-sm text-accent-foreground">
                           <span className="flex-1">{sug}</span>
-                          <button className="text-violet-700 hover:text-violet-950" onClick={() => acceptText([String(t.id)])} aria-label="Use this"><Check className="h-4 w-4" /></button>
+                          <button className="text-accent-foreground hover:text-accent-foreground" onClick={() => acceptText([String(t.id)])} aria-label="Use this"><Check className="h-4 w-4" /></button>
                         </div>
                       )}
                     </li>
@@ -245,9 +245,9 @@ export function CopyEditor({ projectId, projectName }: { projectId: string; proj
                   const sug = aiPhotos?.[String(i.id)];
                   const on = selected?.kind === 'i' && selected.id === i.id;
                   return (
-                    <div key={i.id} id={`sf-i-${i.id}`} className={`overflow-hidden rounded-lg border ${on ? 'border-violet-500 ring-2 ring-violet-200' : ''}`}>
+                    <div key={i.id} id={`sf-i-${i.id}`} className={`overflow-hidden rounded-lg border ${on ? 'border-primary ring-2 ring-primary/30' : ''}`}>
                       { }
-                      <img src={sug?.src ?? srcOf(i)} alt={i.alt} className={`h-24 w-full object-cover ${sug ? 'opacity-90 ring-2 ring-inset ring-violet-400' : ''}`} onClick={() => post({ type: 'sfs-focus', kind: 'i', id: i.id })} />
+                      <img src={sug?.src ?? srcOf(i)} alt={i.alt} className={`h-24 w-full object-cover ${sug ? 'opacity-90 ring-2 ring-inset ring-primary/30' : ''}`} onClick={() => post({ type: 'sfs-focus', kind: 'i', id: i.id })} />
                       <div className="flex gap-1 p-1">
                         <button className="flex-1 rounded bg-slate-100 py-1 text-xs hover:bg-slate-200" onClick={() => setPicker(i.id)}>Replace</button>
                         {edits.images[i.id] && <button className="rounded bg-slate-100 px-2 py-1 text-xs hover:bg-slate-200" onClick={() => { setEdits((e) => { const n = { ...e.images }; delete n[i.id]; return { ...e, images: n }; }); post({ type: 'sfs-img', id: i.id, src: i.src }); }} title="Back to the original"><Undo2 className="h-3 w-3" /></button>}

@@ -533,14 +533,14 @@ export default function NewProjectPage() {
       )}
       
       {templateSource === 'kit' && (
-        <div className="mb-6 rounded-lg border border-purple-200 bg-purple-50 p-4">
+        <div className="mb-6 rounded-lg border border-primary/20 bg-accent p-4">
           <div className="flex items-start gap-3">
-            <div className="rounded-full bg-purple-100 p-2">
-              <Sparkles className="h-5 w-5 text-purple-600" />
+            <div className="rounded-full bg-background p-2">
+              <Sparkles className="h-5 w-5 text-accent-foreground" />
             </div>
             <div>
-              <h3 className="font-medium text-purple-900">Template Kit Selected</h3>
-              <p className="text-sm text-purple-700 mt-1">
+              <h3 className="font-medium text-accent-foreground">Template Kit Selected</h3>
+              <p className="text-sm text-accent-foreground mt-1">
                 You're creating a project using a complete design system. Our AI will select 
                 the best templates from the kit for your website.
               </p>

@@ -8,6 +8,22 @@ import { parse, type HTMLElement } from 'node-html-parser';
 import type { EditorNode } from '../editor/tree';
 import { newElementId } from '../editor/tree';
 import { classifySection, type SectionRole } from '../library/sections';
+import { blockBackground, imageSrc, inlineImage, type CssIndex } from './css-backgrounds';
+
+/**
+ * What to keep from the original page (Betel, 9 Dec: "copy the text, the images,
+ * the background colours"). Text and images only for sites the user owns or
+ * has a licence for; the API checks that confirmation.
+ */
+export interface ConvertOptions {
+  /** Original image addresses instead of placeholders. */
+  keepImages?: boolean;
+  /** Section background colours / pictures from the site's stylesheets. */
+  keepBackgrounds?: boolean;
+  /** Page address, to make image links absolute. */
+  base?: URL;
+  css?: CssIndex;
+}
 
 export interface ImportedSection { role: SectionRole; node: EditorNode }
 export interface SiteStyle {
@@ -27,7 +43,7 @@ const widget = (ids: Ids, widgetType: string, settings: Record<string, unknown>)
 const headingW = (ids: Ids, title: string, tag: string) => widget(ids, 'heading', { title, header_size: tag });
 const textW = (ids: Ids, text: string) => widget(ids, 'text-editor', { editor: `<p>${escapeHtml(text)}</p>` });
 const buttonW = (ids: Ids, text: string) => widget(ids, 'button', { text, link: { url: '#', is_external: '', nofollow: '' } });
-const imageW = (ids: Ids) => widget(ids, 'image', { image: { url: PLACEHOLDER_IMG, id: '' }, image_size: 'full' });
+const imageW = (ids: Ids, url?: string, alt?: string) => widget(ids, 'image', { image: { url: url ?? PLACEHOLDER_IMG, id: '', ...(alt ? { alt } : {}) }, image_size: 'full' });
 
 export function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -105,18 +121,28 @@ function inlineBackground(el: HTMLElement): string | undefined {
 }
 
 /** Convert one HTML block into an Elementor section. */
-export function convertBlock(el: HTMLElement, index: number, total: number, ids: Ids, headerFirst = false): ImportedSection {
+export function convertBlock(el: HTMLElement, index: number, total: number, ids: Ids, headerFirst = false, opts: ConvertOptions = {}): ImportedSection {
   const tag = el.tagName;
   const isHeader = tag === 'HEADER' || (index === 0 && el.querySelector('nav') !== null);
   const isFooter = tag === 'FOOTER' || (index === total - 1 && /©|copyright|all rights/i.test(textOf(el)));
   const cards = isHeader ? [] : findCards(el);
   // Dark sections are often marked by class names only (no inline colour we can read).
-  const bg = inlineBackground(el) ?? (/(^|[\s_-])(dark|bg-dark|black|inverse|bg-black|bg-primary|section-dark)([\s_-]|$)/i.test(el.getAttribute('class') ?? '') ? '#111827' : undefined);
+  const fromCss = opts.keepBackgrounds && opts.css ? blockBackground(el, opts.css) : undefined;
+  const bgImage = opts.keepBackgrounds ? inlineImage(el, opts.base) ?? fromCss?.image : undefined;
+  const bg = inlineBackground(el) ?? fromCss?.color ?? (/(^|[\s_-])(dark|bg-dark|black|inverse|bg-black|bg-primary|section-dark)([\s_-]|$)/i.test(el.getAttribute('class') ?? '') ? '#111827' : undefined);
   const sectionSettings: Record<string, unknown> = {
     content_width: 'boxed',
     flex_direction: 'column',
     padding: { unit: 'px', top: isHeader ? '20' : '80', right: '20', bottom: isHeader ? '20' : '80', left: '20', isLinked: false },
-    ...(bg ? { background_background: 'classic', background_color: bg } : {}),
+    ...(bg || bgImage ? { background_background: 'classic' } : {}),
+    ...(bg ? { background_color: bg } : {}),
+    ...(bgImage ? { background_image: { url: bgImage, id: '' }, background_position: 'center center', background_size: 'cover', background_repeat: 'no-repeat' } : {}),
+  };
+  const img = (scope: HTMLElement, skip?: Set<HTMLElement>) => {
+    if (!opts.keepImages) return imageW(ids);
+    const found = scope.querySelectorAll('img').find((i) => !skip || ![...skip].some((x) => isInside(i, x)));
+    const url = found ? imageSrc(found, opts.base) : undefined;
+    return imageW(ids, url, found?.getAttribute('alt')?.slice(0, 120) || undefined);
   };
 
   if (isHeader) {
@@ -148,18 +174,18 @@ export function convertBlock(el: HTMLElement, index: number, total: number, ids:
     const headAt = html.search(/<h[1-3][\s>]/i);
     const imageLeft = imgAt >= 0 && headAt >= 0 && imgAt < headAt;
     const textBox = container(ids, { content_width: 'full', width: { unit: '%', size: 50 }, width_mobile: { unit: '%', size: 100 } }, textCol);
-    const imageBox = container(ids, { content_width: 'full', width: { unit: '%', size: 50 }, width_mobile: { unit: '%', size: 100 } }, [imageW(ids)]);
+    const imageBox = container(ids, { content_width: 'full', width: { unit: '%', size: 50 }, width_mobile: { unit: '%', size: 100 } }, [img(el, exclude)]);
     children.push(container(ids, { content_width: 'full', flex_direction: 'row', flex_align_items: 'center', flex_gap: { unit: 'px', size: 40, column: '40', row: '40' } }, imageLeft ? [imageBox, textBox] : [textBox, imageBox]));
   } else {
     children.push(...textCol);
-    if (hasImage && !cards.length) children.push(imageW(ids));
+    if (hasImage && !cards.length) children.push(img(el, exclude));
   }
 
   if (cards.length) {
     const perRow = Math.min(cards.length, cards.length === 4 ? 4 : 3);
     const cardNodes = cards.map((c) => {
       const items: EditorNode[] = [];
-      if (c.querySelector('img')) items.push(imageW(ids));
+      if (c.querySelector('img')) items.push(img(c));
       const t = firstText(c, 'h2,h3,h4,h5,strong,b', new Set()) ?? textOf(c).slice(0, 40);
       items.push(headingW(ids, t.slice(0, 80), 'h4'));
       const p = c.querySelectorAll('p').map(textOf).find((x) => x.length > 10 && x !== t);
@@ -180,12 +206,12 @@ export function convertBlock(el: HTMLElement, index: number, total: number, ids:
   return { role, node };
 }
 
-export function htmlToSections(html: string): ImportedSection[] {
+export function htmlToSections(html: string, opts: ConvertOptions = {}): ImportedSection[] {
   const root = parse(html, { blockTextElements: { script: false, style: false, noscript: false, pre: true } });
   const blocks = findBlocks(root);
   const ids: Ids = new Set();
   const out: ImportedSection[] = [];
-  blocks.forEach((b, i) => out.push(convertBlock(b, i, blocks.length, ids, out[0]?.role === 'header')));
+  blocks.forEach((b, i) => out.push(convertBlock(b, i, blocks.length, ids, out[0]?.role === 'header', opts)));
   return out;
 }
 
