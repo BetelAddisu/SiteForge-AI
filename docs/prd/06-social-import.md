@@ -92,8 +92,7 @@ model SocialSource {
   platform    String   // instagram | tiktok | linkedin | facebook | upload
   method      String   // export | login | discovery | oembed | manual
   handle      String?
-  profile     Json?    // name, bio, website, contact, followers (as imported)
-  aesthetic   Json?    // palette, lightness, contrast, warmth, mood (computed)
+  profile     Json?    // name, bio, website, contact (as imported)
   rightsConfirmedAt DateTime
   createdAt   DateTime @default(now())
   media       SocialMedia[]
@@ -105,7 +104,7 @@ model SocialMedia {
   id        String   @id @default(cuid())
   sourceId  String
   projectId String
-  key       String   // R2 key
+  keyBase   String   // R2 key without size: social/<projectId>/<sha256> (+ -full.jpg, -preview.webp, -thumb.webp)
   sha256    String
   width     Int
   height    Int
@@ -113,8 +112,9 @@ model SocialMedia {
   takenAt   DateTime?
   permalink String?
   colors    Json     // dominant colours of this photo
-  stats     Json     // lightness, contrast, colourfulness, warmth, sharpness
+  stats     Json     // lightness, contrast, colourfulness, warmth
   selected  Boolean  @default(true)
+  position  Int      @default(0)
   createdAt DateTime @default(now())
   source    SocialSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
   @@unique([projectId, sha256])
@@ -123,6 +123,12 @@ model SocialMedia {
 ```
 
 Deleting a project deletes its sources and photo rows. A cleanup step deletes the R2 files too. RLS is on, as for `StockPhoto`.
+
+### Built in 14a, and how it differs from this plan (9 Dec)
+- **The look is computed, not stored.** It is worked out from the ticked photos each time, so ticking or unticking changes it at once. The `aesthetic` column was dropped. Each photo stores its own colours and measurements.
+- **Undo exists for colours only.** "Use these colours" can be undone (the previous brand colours are re-applied). "Use these photos" asks no question and has no undo yet. Any photo can still be changed in the editor. A real undo needs page version history, which is on the ROADMAP under "Later".
+- **Captions are not read by AI yet.** Bio, website, phone, email and the Instagram link come from the profile without AI. Services and tone from captions are left for later, to save the free AI quota.
+- **Limits:** 120 photos and 12 imports per project; 60 photos per upload; the export picker ticks the 30 newest posts.
 
 ## 6. Phases
 
