@@ -13,6 +13,7 @@ import type { ElementorNode } from './elements';
 import type { RenderContext } from './elements';
 import type { ResolvedStyles, GlobalTypography, KitContext } from './kit';
 import { Stylesheet } from './stylesheet';
+import { translateAddon, genericAddon } from './addon-map';
 import { applyCssControls, type CssControl } from './controls';
 import { collectResponsiveCss, type ResponsiveNode } from '../responsive';
 
@@ -613,6 +614,12 @@ export function renderWidgetContent(node: ElementorNode, ctx: RenderContext): st
       if (node.widgetType && /(^|[-_])(nav|menu)([-_]|$)|navmenu|navigation/i.test(node.widgetType)) {
         return renderProNavMenu(settings, resolvedStyles);
       }
+      // Add-on widgets: reuse the matching core renderer (or small HTML).
+      const addon = node.widgetType ? translateAddon(node.widgetType, settings) : null;
+      if (addon) {
+        if ('html' in addon) return `<div class="elementor-widget-container sf-addon" data-widget="${esc(node.widgetType || '')}">${addon.html}</div>`;
+        if (addon.widgetType !== node.widgetType) return renderWidgetContent({ ...node, widgetType: addon.widgetType, settings: addon.settings }, ctx);
+      }
       const titleKey = Object.keys(settings).find(k => k === 'title_text' || k === 'title' || k === 'heading');
       const descKey = Object.keys(settings).find(k => k === 'description_text' || k === 'description' || k === 'editor');
       if (titleKey || descKey) {
@@ -621,6 +628,8 @@ export function renderWidgetContent(node: ElementorNode, ctx: RenderContext): st
         if (descKey && settings[descKey]) parts.push(`<p>${esc(settings[descKey])}</p>`);
         return `<div class="elementor-widget-container elementor-generic">${parts.join('')}</div>`;
       }
+      const generic = genericAddon(settings);
+      if (generic) return generic;
       return `<div class="elementor-widget-container sf-unsupported" data-widget="${esc(node.widgetType || '')}">[${esc(node.widgetType || 'widget')} not yet supported in preview]</div>`;
     }
   }
