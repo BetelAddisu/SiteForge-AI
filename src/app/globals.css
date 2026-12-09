@@ -4,26 +4,27 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    /* SiteForge look: warm violet on a calm off-white */
+    --background: 240 20% 98%;
+    --foreground: 240 24% 12%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 240 24% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
-    --radius: 0.5rem;
+    --popover-foreground: 240 24% 12%;
+    --primary: 262 78% 56%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 250 30% 95%;
+    --secondary-foreground: 252 45% 22%;
+    --muted: 240 16% 95%;
+    --muted-foreground: 240 8% 44%;
+    --accent: 256 60% 96%;
+    --accent-foreground: 258 55% 35%;
+    --destructive: 0 78% 56%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 14% 90%;
+    --input: 240 14% 88%;
+    --ring: 262 78% 56%;
+    --radius: 0.75rem;
   }
 
   .dark {
@@ -66,16 +67,23 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: hsl(var(--muted));
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground));
-  border-radius: 4px;
+  background: hsl(var(--border));
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--foreground));
+  background: hsl(var(--muted-foreground) / 0.5);
+}
+
+/* Page headings and soft surfaces used across the app */
+@layer components {
+  .sf-page-title { @apply text-3xl font-bold tracking-tight text-foreground; }
+  .sf-gradient { background: linear-gradient(135deg, hsl(262 78% 56%) 0%, hsl(286 72% 58%) 55%, hsl(330 80% 62%) 100%); }
+  .sf-surface { @apply rounded-2xl border bg-card shadow-[0_1px_2px_rgba(16,16,40,0.04),0_8px_24px_-12px_rgba(16,16,40,0.10)]; }
 }
 
 /* Focus styles */

@@ -25,6 +25,16 @@ export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  // ?q= from the search box in the top bar
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const read = () => setQuery(new URLSearchParams(window.location.search).get('q') ?? '');
+    read();
+    addEventListener('popstate', read);
+    const t = setInterval(read, 500); // client-side navigation to /projects?q=… doesn't fire popstate
+    return () => { removeEventListener('popstate', read); clearInterval(t); };
+  }, []);
+  const shown = query ? projects.filter((p) => `${p.businessName} ${(p as { industry?: string | null }).industry ?? ''}`.toLowerCase().includes(query.toLowerCase())) : projects;
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -154,7 +164,8 @@ export default function ProjectsPage() {
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {projects.map((project) => (
+          {query && <p className="col-span-full text-sm text-muted-foreground">{shown.length} result{shown.length === 1 ? '' : 's'} for “{query}” · <Link className="underline" href="/projects">show all</Link></p>}
+          {shown.map((project) => (
             <Card key={project.id}>
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between">

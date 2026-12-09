@@ -38,17 +38,14 @@ export function Topbar() {
   };
 
   return (
-    <header className="flex h-16 items-center justify-between border-b bg-card px-6">
-      {/* Search */}
-      <div className="flex flex-1 items-center">
-        <div className="relative w-96">
+    <header className="flex h-16 items-center justify-between border-b bg-card/80 px-6 backdrop-blur">
+      {/* Search: finds projects by name */}
+      <form className="flex flex-1 items-center" onSubmit={(e) => { e.preventDefault(); const q = new FormData(e.currentTarget).get('q'); router.push(`/projects${q ? `?q=${encodeURIComponent(String(q))}` : ''}`); }}>
+        <div className="relative w-full max-w-md">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Search templates, projects..."
-            className="pl-10"
-          />
+          <Input name="q" placeholder="Search your projects…" className="h-10 rounded-xl border-transparent bg-muted pl-10 focus-visible:bg-card" />
         </div>
-      </div>
+      </form>
 
       {/* Actions */}
       <div className="flex items-center gap-4">

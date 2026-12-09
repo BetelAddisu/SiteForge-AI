@@ -1,377 +1,117 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useAuth } from '@/lib/auth/context';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { 
-  FileStack, 
-  FolderOpen, 
-  Wand2, 
-  Globe,
-  Clock,
-  Plus,
-  AlertCircle,
-  LogIn,
-  UserPlus
-} from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { ArrowRight, Copy, FolderOpen, Layers, LayoutTemplate, Rocket, Sparkles, Wand2 } from 'lucide-react';
 
-interface DashboardStats {
-  templates: number;
+interface Stats {
+  kits: number;
+  sections: number;
   projects: number;
-  deployments: number;
+  published: number;
+  name: string | null;
+  recent: { id: string; businessName: string; industry: string | null; status: string; updatedAt: string }[];
 }
 
-interface Project {
-  id: string;
-  businessName: string;
-  status: string;
-  createdAt: string;
-}
+const STATUS: Record<string, { label: string; cls: string }> = {
+  DRAFT: { label: 'Draft', cls: 'bg-slate-100 text-slate-600' },
+  GENERATING: { label: 'Generating', cls: 'bg-amber-100 text-amber-700' },
+  PREVIEW: { label: 'Ready', cls: 'bg-violet-100 text-violet-700' },
+  PUBLISHED: { label: 'Published', cls: 'bg-emerald-100 text-emerald-700' },
+  FAILED: { label: 'Needs attention', cls: 'bg-red-100 text-red-700' },
+};
+
+const ago = (d: string) => {
+  const s = (Date.now() - new Date(d).getTime()) / 1000;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+};
 
 export default function DashboardPage() {
-  const { user, loading: authLoading } = useAuth();
-  const [stats, setStats] = useState<DashboardStats>({ templates: 0, projects: 0, deployments: 0 });
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<Stats | null>(null);
+  useEffect(() => { fetch('/api/stats').then((r) => r.json()).then((j) => !j.error && setStats(j)).catch(() => {}); }, []);
+  const first = stats?.name?.split(' ')[0];
 
-  useEffect(() => {
-    async function loadData() {
-      try {
-        // Fetch templates count
-        const templatesRes = await fetch('/api/templates');
-        const templatesData = await templatesRes.json();
-        
-        // Fetch projects only if authenticated
-        if (user) {
-          const projectsRes = await fetch('/api/projects');
-          const projectsData = await projectsRes.json();
-          
-          setStats({
-            templates: templatesData.templates?.length || 0,
-            projects: projectsData.projects?.length || 0,
-            deployments: projectsData.projects?.filter((p: Project) => p.status === 'PUBLISHED').length || 0,
-          });
-          
-          setProjects(projectsData.projects?.slice(0, 5) || []);
-        } else {
-          setStats({
-            templates: templatesData.templates?.length || 0,
-            projects: 0,
-            deployments: 0,
-          });
-          setProjects([]);
-        }
-      } catch (err) {
-        console.error('Failed to load dashboard data:', err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    
-    if (!authLoading) {
-      loadData();
-    }
-  }, [user, authLoading]);
-
-  const getStatusBadge = (status: string) => {
-    const variants: Record<string, 'secondary' | 'default' | 'destructive' | 'success'> = {
-      DRAFT: 'secondary',
-      GENERATING: 'default',
-      PREVIEW: 'default',
-      PUBLISHED: 'success',
-      FAILED: 'destructive',
-    };
-    return <Badge variant={variants[status] || 'secondary'}>{status}</Badge>;
-  };
-
-  // Show login prompt if not authenticated
-  if (!authLoading && !user) {
-    return (
-      <div className="space-y-8">
-        <div className="text-center">
-          <h1 className="text-3xl font-bold tracking-tight">Welcome to SiteForge AI</h1>
-          <p className="mt-2 text-muted-foreground">
-            AI-powered WordPress website generation with Elementor
-          </p>
-        </div>
-
-        <Card className="max-w-md mx-auto">
-          <CardHeader>
-            <CardTitle>Get Started</CardTitle>
-            <CardDescription>
-              Sign in to create and manage your WordPress website projects
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-3">
-              <Button asChild className="w-full">
-                <Link href="/login">
-                  <LogIn className="mr-2 h-4 w-4" />
-                  Sign In
-                </Link>
-              </Button>
-              <Button variant="outline" asChild className="w-full">
-                <Link href="/signup">
-                  <UserPlus className="mr-2 h-4 w-4" />
-                  Create Account
-                </Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Features Overview */}
-        <div className="grid gap-6 md:grid-cols-3">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <FileStack className="h-5 w-5 text-primary" />
-                700+ Templates
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">
-                Access a library of Elementor templates for every industry and style.
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Wand2 className="h-5 w-5 text-primary" />
-                AI-Powered
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">
-                Generate professional content tailored to your business using AI.
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Globe className="h-5 w-5 text-primary" />
-                WordPress Ready
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">
-                Publish directly to WordPress with Elementor. Fully editable after.
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-    );
-  }
+  const actions = [
+    { title: 'Plan a website', text: 'Pick one kit or mix the best sections of several. AI writes every page.', icon: Wand2, href: '/projects/new' },
+    { title: 'Copy a website you like', text: 'Rebuild its structure with your kits, or make an exact copy of your own or licensed site.', icon: Copy, href: '/projects/new' },
+    { title: 'Browse the library', text: `${stats ? stats.kits.toLocaleString() : '…'} kits and ${stats ? stats.sections.toLocaleString() : '…'} sections to mix and match.`, icon: LayoutTemplate, href: '/templates' },
+  ];
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">
-          {user ? `Welcome back, ${user.name || 'User'}` : 'Dashboard'}
-        </h1>
-        <p className="text-muted-foreground">
-          Manage your WordPress website projects
-        </p>
-      </div>
+    <div className="mx-auto max-w-6xl space-y-8">
+      <section className="sf-gradient relative overflow-hidden rounded-3xl p-8 text-white shadow-xl shadow-violet-900/20">
+        <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
+        <div className="absolute -bottom-24 right-32 h-56 w-56 rounded-full bg-pink-300/20 blur-2xl" />
+        <p className="text-sm font-medium text-white/80">Welcome back{first ? `, ${first}` : ''}</p>
+        <h1 className="mt-1 max-w-2xl text-3xl font-extrabold tracking-tight md:text-4xl">What are we building today?</h1>
+        <p className="mt-2 max-w-xl text-white/85">Plan a site from your template kits, copy one you like, edit it visually and publish it to WordPress.</p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link href="/projects/new" className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-violet-700 shadow-lg hover:bg-violet-50"><Sparkles className="h-4 w-4" /> New project</Link>
+          <Link href="/projects" className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-5 py-2.5 text-sm font-semibold text-white ring-1 ring-white/30 hover:bg-white/20"><FolderOpen className="h-4 w-4" /> My projects</Link>
+        </div>
+      </section>
 
-      {/* Stats Grid */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Templates</CardTitle>
-            <FileStack className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{loading ? '...' : stats.templates}</div>
-            <p className="text-xs text-muted-foreground">
-              Elementor templates in library
-            </p>
-          </CardContent>
-        </Card>
+      <section className="grid gap-4 md:grid-cols-3">
+        {actions.map((a) => (
+          <Link key={a.title} href={a.href} className="sf-surface group p-5 transition hover:-translate-y-0.5 hover:shadow-lg">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-accent-foreground"><a.icon className="h-5 w-5" /></span>
+            <h3 className="mt-4 font-semibold">{a.title}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">{a.text}</p>
+            <span className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary">Start <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" /></span>
+          </Link>
+        ))}
+      </section>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Projects</CardTitle>
-            <FolderOpen className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{loading ? '...' : stats.projects}</div>
-            <p className="text-xs text-muted-foreground">
-              Website projects created
-            </p>
-          </CardContent>
-        </Card>
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { label: 'Projects', value: stats?.projects, icon: FolderOpen },
+          { label: 'Published', value: stats?.published, icon: Rocket },
+          { label: 'Template kits', value: stats?.kits, icon: LayoutTemplate },
+          { label: 'Sections', value: stats?.sections, icon: Layers },
+        ].map((s) => (
+          <div key={s.label} className="sf-surface flex items-center gap-4 p-5">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted text-foreground/70"><s.icon className="h-5 w-5" /></span>
+            <div><p className="text-2xl font-bold">{s.value === undefined ? '…' : s.value.toLocaleString()}</p><p className="text-sm text-muted-foreground">{s.label}</p></div>
+          </div>
+        ))}
+      </section>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Deployments</CardTitle>
-            <Globe className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{loading ? '...' : stats.deployments}</div>
-            <p className="text-xs text-muted-foreground">
-              Published to WordPress
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Main Content */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Recent Projects */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>Recent Projects</CardTitle>
-                <CardDescription>Your latest website projects</CardDescription>
-              </div>
-              <Button variant="outline" size="sm" asChild>
-                <Link href="/projects">View All</Link>
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <div className="flex h-32 items-center justify-center">
-                <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-              </div>
-            ) : projects.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 text-center">
-                <FolderOpen className="h-12 w-12 text-muted-foreground" />
-                <p className="mt-4 text-sm text-muted-foreground">
-                  No projects yet. Create your first WordPress website!
-                </p>
-                <Button className="mt-4" asChild>
-                  <Link href="/projects/new">
-                    <Plus className="mr-2 h-4 w-4" />
-                    Create Project
+      <section className="sf-surface overflow-hidden">
+        <div className="flex items-center justify-between border-b px-5 py-4">
+          <h2 className="font-semibold">Recent projects</h2>
+          <Link href="/projects" className="text-sm font-medium text-primary hover:underline">See all</Link>
+        </div>
+        {!stats ? (
+          <p className="p-5 text-sm text-muted-foreground">Loading…</p>
+        ) : stats.recent.length === 0 ? (
+          <div className="p-10 text-center">
+            <p className="font-medium">No projects yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">Create your first project to plan a website.</p>
+            <Link href="/projects/new" className="sf-gradient mt-4 inline-flex rounded-xl px-4 py-2 text-sm font-semibold text-white">New project</Link>
+          </div>
+        ) : (
+          <ul className="divide-y">
+            {stats.recent.map((p) => {
+              const st = STATUS[p.status] ?? STATUS.DRAFT;
+              return (
+                <li key={p.id}>
+                  <Link href={`/projects/${p.id}`} className="flex items-center gap-4 px-5 py-3.5 hover:bg-muted/50">
+                    <span className="sf-gradient flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white">{p.businessName.slice(0, 1).toUpperCase()}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{p.businessName}</p>
+                      <p className="truncate text-xs text-muted-foreground">{p.industry || 'No industry set'} · updated {ago(p.updatedAt)}</p>
+                    </div>
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${st.cls}`}>{st.label}</span>
+                    <ArrowRight className="h-4 w-4 text-muted-foreground" />
                   </Link>
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {projects.map((project) => (
-                  <div
-                    key={project.id}
-                    className="flex items-center justify-between rounded-lg border p-3"
-                  >
-                    <div className="space-y-1">
-                      <p className="font-medium">{project.businessName}</p>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Clock className="h-3 w-3" />
-                        {new Date(project.createdAt).toLocaleDateString()}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      {getStatusBadge(project.status)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Quick Actions */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Quick Actions</CardTitle>
-            <CardDescription>Get started with your next project</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Button className="w-full justify-start" asChild>
-              <Link href="/projects/new">
-                <Wand2 className="mr-2 h-4 w-4" />
-                Create New Project
-              </Link>
-            </Button>
-            <Button variant="outline" className="w-full justify-start" asChild>
-              <Link href="/templates">
-                <FileStack className="mr-2 h-4 w-4" />
-                Browse Templates
-              </Link>
-            </Button>
-            <Button variant="outline" className="w-full justify-start" asChild>
-              <Link href="/generator">
-                <Wand2 className="mr-2 h-4 w-4" />
-                View Generator
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
-
-        {/* Getting Started */}
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Getting Started with WordPress</CardTitle>
-            <CardDescription>
-              Follow these steps to publish your first website
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-              <div className="flex flex-col items-center text-center rounded-lg border p-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <span className="text-lg font-bold">1</span>
-                </div>
-                <h4 className="mt-3 font-semibold">Create Project</h4>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Tell us about your business
-                </p>
-              </div>
-              <div className="flex flex-col items-center text-center rounded-lg border p-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <span className="text-lg font-bold">2</span>
-                </div>
-                <h4 className="mt-3 font-semibold">Select Template</h4>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Choose from Elementor templates
-                </p>
-              </div>
-              <div className="flex flex-col items-center text-center rounded-lg border p-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <span className="text-lg font-bold">3</span>
-                </div>
-                <h4 className="mt-3 font-semibold">Generate Content</h4>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  AI creates professional copy
-                </p>
-              </div>
-              <div className="flex flex-col items-center text-center rounded-lg border p-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-green-100 text-green-600">
-                  <span className="text-lg font-bold">4</span>
-                </div>
-                <h4 className="mt-3 font-semibold">Publish</h4>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Deploy directly to WordPress
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-6 rounded-lg border border-blue-200 bg-blue-50 p-4">
-              <div className="flex gap-3">
-                <AlertCircle className="h-5 w-5 flex-shrink-0 text-blue-600" />
-                <div className="text-sm text-blue-800">
-                  <strong>Note:</strong> Before publishing, connect your WordPress site in{' '}
-                  <Link href="/settings" className="font-medium underline">Settings</Link>.
-                  You&apos;ll need Elementor installed and an Application Password.
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
