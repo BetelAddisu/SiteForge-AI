@@ -41,7 +41,8 @@ export function PhotoGrid({ projectId, sources, photos, onToggle, onSetAll, onDe
         ))}
       </div>
       <ul className="space-y-1 text-sm">
-        {sources.map((s) => (
+        {/* Imports without photos (pasted text, captions) are listed with the business details instead. */}
+        {sources.filter((s) => s.photoCount > 0).map((s) => (
           <li key={s.id} className="flex items-center gap-2 text-muted-foreground">
             <span>{SOURCE_LABEL[s.platform] ?? s.platform}{s.handle ? ` (@${s.handle})` : ''}: {s.photoCount} photo{s.photoCount === 1 ? '' : 's'}, {new Date(s.createdAt).toLocaleDateString()}</span>
             <Button variant="ghost" size="icon" className="h-7 w-7" title="Delete this import and its photos" aria-label="Delete import" onClick={() => onDeleteSource(s.id)} disabled={busy}><Trash2 className="h-4 w-4" /></Button>

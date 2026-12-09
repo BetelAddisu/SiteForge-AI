@@ -274,11 +274,34 @@ Betel: connection OK; AI check Gemini/Groq/Cloudflare OK, OpenRouter rate-limite
     - That hits decorative "watermark" headings (absolutely positioned, see-through colour, e.g. Coffeeine's "COFFEEINE"), year headings ("1989", "1998") and second lines of a title, so big names overlap.
     - It also treats an option value of the animated-text widget ("underline-zigzag") as text, and turns a phone number into the description when the profile has no phone.
     - All browser tests generate with AI off (to save the Gemini quota), so their screenshots show this worst case. With AI the texts differ (not checked today).
-    - Proposed fix, waiting for Betel's go-ahead:
-      - leave decorative/absolute headings, numbers and years as short neutral text (or as they are);
-      - only one heading per section gets the business name, the others get role-based phrases;
-      - skip option values of animated-text widgets;
-      - leave phone/email slots empty-safe instead of the description.
+    - Fixed 9 Dec (Betel: "work on your fixes as well"), see the next entry.
+
+## 9 Dec 2026 — Double check of 14a against Betel's request and PRD 06; text fill fix; review fixes
+Betel asked: "make sure that you have followed every step. And double check, please. And work on your fixes as well."
+
+- **Checked against her request (Stated, 9 Dec) and PRD 06 step by step.** Gaps found and closed:
+  1. PRD step 4 says each "use it" button has Undo. Only colours had it. Now "Use these photos" and "Save details" have Undo too (Verified on the preview).
+  2. PRD step 1 has fields for LinkedIn/TikTok/Facebook text. Missing. Now: a paste box (about text, services from bullet lines, email, phone, website, profile links), read in the browser, shown as suggestions (Verified on the preview).
+  3. PRD step 3 suggests services from captions. Missing. Now: "Read the captions with AI" (one AI request, only when clicked). Unit-tested; **To verify** live (not clicked in the browser test, to save the Gemini quota).
+  4. PRD step 5: the feed's tone should steer kits and sections; only mixed sections used it. Now the kit choice uses it too, as a tie-break (unit-tested; **To verify** that kits' sections carry tone labels across the library).
+  5. PRD step 4: square photos to galleries. Missing; now done (unit-tested).
+  6. STATUS.md had no row for social import; added. PRD "Built in 14a" updated.
+  - Still not built, as planned: Instagram login (14b), @handle import (14c), TikTok video links and Facebook Page login (14d).
+- **Text fill without AI (the broken Coffeeine page)** — `src/lib/generator/fill.ts`, `slots.ts`, `widget-fields.ts`, `ai-fill.ts`:
+  - decorative words (faint colour, or a single word laid over the design) get one short word and are not sent to AI;
+  - years become "Year", prices "$0" (also "$29/mo"), counts stay; letter-less slots are not sent to AI;
+  - the business name at most once per section, other headings get phrases for that kind of section;
+  - services only in service sections; paragraphs take turns through the description's sentences (one or two each); with no description, a few true sentences from the facts;
+  - buttons get "Learn more" / "Contact us"; badges get one word;
+  - a template phone/email the user didn't give becomes "Add your phone number" / "Add your email address"; years, dates and opening hours are not taken for phone numbers;
+  - option values ("underline-zigzag") and switches ("show_title: yes") are never text.
+  - Verified: rebuilt the Coffeeine home page offline (before/after in `docs/social/no-ai-fill-kit-original.png`, `docs/social/no-ai-fill-after.png`) and on the preview (`docs/social/social-site-generated.png`): no overlapping names, phone shown, layout intact.
+- **Independent review** (fresh reviewer, code only) found 10 issues in the new code; all fixed:
+  - switches read as text; years/hours taken for phones; template paragraphs kept around a phone number; tone outweighing business fit in the kit choice; undo of details cutting long descriptions and service lists; undo of photos mixing a picture's url/id/alt (now per picture); paste reader taking "2010 - 2024" for the phone; services leaking into other sections; Undo lost after a second click (now a stack: each Undo takes back the newest action); positioned badges treated as decoration.
+  - Hardening: links saved from the Social tab must be http(s); undo paths refuse `length`. The reviewer confirmed undo can't reach another project and can't pollute prototypes.
+- Verified: tsc, lint, **522 unit tests**, `npm run build`; `scripts/e2e/preview-social.mjs` **34/34** on the preview (commit 6ca0acd): adds undo details, paste LinkedIn text → services/email/link saved, undo photos puts the page back exactly. Screenshots in `docs/social/`.
+  - First run of the new script failed (17/18): it ran against the previous deployment. My "is it live?" check was wrong (the API answers 401 for any path when logged out, so old and new looked the same). Now I check the Vercel deployment state instead.
+- To verify: a real Instagram export; WordPress publish with the photos; "Read the captions with AI" live; generation with AI on the fixed fill (AI replaces most texts anyway).
 
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).

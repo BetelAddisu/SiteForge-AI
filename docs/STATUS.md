@@ -24,7 +24,7 @@ Tags: **Verified** means I saw it work: a unit test, a real browser run on the V
 
 ## 2. Code health (measured 9 Dec)
 
-- `npx tsc --noEmit`: clean. `npm run lint`: clean. Unit tests: **463 passing in 40 files** (Vitest).
+- `npx tsc --noEmit`: clean. `npm run lint`: clean. Unit tests: **522 passing in 43 files** (Vitest).
 - Browser scripts in `scripts/e2e/` (17 scripts) run against the branch preview with a dedicated test account.
 - 55 API routes. Business logic lives in `src/lib/*` as plain functions (tree, history, renderer, generator, fonts, brand, photos), which keeps it unit-testable.
 - CI runs build + lint on every push. Vercel builds a preview of every branch.
