@@ -224,6 +224,17 @@ Betel: connection OK; AI check Gemini/Groq/Cloudflare OK, OpenRouter rate-limite
   - "More realistic T-shirts, phones…": the 8 mock-ups are redrawn like studio product photos (T-shirt on a hanger with folds and stitching, canvas tote, ceramic mug, cards and letterhead on a desk, phone with metal frame, social post, shop front with lightbox sign). The logo switches to its white/black version when the colour one would not show. Checked locally with 3 brands (`docs/brand-guide/mockups-realistic.png`). Real stock photos were not used: I can't see photos from the sandbox to place logos on them precisely, and a server tool to look at them was not allowed by the safety check.
   - Amharic and fonts that are not on Google Fonts (her choice: "Fonts"): bundled Noto Sans Ethiopic (free licence). Pages with Amharic letters get Amharic from Noto and English from the brand font, in the preview, the editor and on WordPress; English pages load nothing extra. The brand guide uses Ethiopic fallback fonts. Uploaded brand fonts now go to the website too ("Use for my website"), load in the preview/editor, and are sent to WordPress with the page: **connector 1.5.0** saves the font files in `uploads/siteforge-fonts` (older connectors still publish and show a note to update). New "Texts in" choice in the plan (English, Amharic, Afaan Oromo, Tigrinya, French, Arabic) for the AI writer. Verified on the preview (`scripts/e2e/preview-amharic.mjs` 7/7: no font on English pages, font on Amharic pages, browser loads it, editor canvas, language saved). Plugin font saving tested with PHP locally. **To verify:** a real WordPress publish with 1.5.0, AI text in Amharic (uses Gemini quota).
 
+- **Status write-up and social import plan (9 Dec)**. Betel asked for: a clear write-up of what has been done; a plan for bringing a client's Instagram (photos and look), LinkedIn, TikTok and possibly Facebook into the website; and an application that isn't "slop".
+  - New `docs/STATUS.md`: features with Verified / To verify, code health and an honest debt list. Measured: tsc clean, lint clean, 463 unit tests in 40 files, 55 API routes. Biggest files: `widgets.ts` 3,088 lines, `pipeline.ts` 1,016 lines (old; only `getPipelineProgress` still used).
+  - New `docs/prd/06-social-import.md` (ROADMAP Phase 14). Platform facts were checked in Meta's, TikTok's and LinkedIn's developer docs:
+    - Instagram's official API covers Business/Creator accounts only, and Business Discovery reads public professional accounts by @handle.
+    - Personal accounts have only the data-export ZIP.
+    - LinkedIn company data is not available to individuals.
+    - TikTok needs app review.
+  - Proposed: 14a, which needs no Meta setup (uploads plus the export ZIP opened in the browser so private messages never leave the computer, look analysis without AI, Use photos / colours / texts); then Instagram login, @handle import, and TikTok/LinkedIn/Facebook.
+  - The existing connector already saves embedded images to the Media Library (Verified in plugin code), so no plugin update is needed for this.
+  - Waiting for Betel's decisions (PRD section 9).
+
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
 - 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.
