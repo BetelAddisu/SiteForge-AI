@@ -120,6 +120,21 @@ export function guessTextFields(settings: Record<string, unknown> | undefined): 
   return out;
 }
 
+/** Unknown widgets: the first list setting whose items have readable text (accordion items, price lists, …). */
+export function guessRepeater(settings: Record<string, unknown> | undefined): { path: string; itemFields: { key: string; label: string; kind: FieldDef['kind'] }[] } | undefined {
+  if (!settings) return undefined;
+  for (const [path, value] of Object.entries(settings)) {
+    if (path.startsWith('_') || !Array.isArray(value) || value.length === 0) continue;
+    const keys = new Map<string, FieldDef['kind']>();
+    for (const item of value) {
+      if (!item || typeof item !== 'object') continue;
+      for (const f of guessTextFields(item as Record<string, unknown>)) if (!keys.has(f.path)) keys.set(f.path, f.kind);
+    }
+    if (keys.size) return { path, itemFields: [...keys].map(([key, kind]) => ({ key, label: humanize(key), kind })) };
+  }
+  return undefined;
+}
+
 export function humanize(key: string): string {
   const cleaned = key
     .replace(/^(sg_|st_|ekit_|jkit_|ekit_)/, '')
@@ -138,7 +153,7 @@ export function getFieldsFor(node: EditorNode): { fields: FieldDef[]; repeater: 
   const known = KNOWN[type];
   const fields = known ? known : node.elType === 'widget' ? guessTextFields(node.settings) : [];
   let repeater: RepeaterFieldGroup | null = null;
-  const rep = REPEATERS[type];
+  const rep = REPEATERS[type] ?? (known || node.elType !== 'widget' ? undefined : guessRepeater(node.settings));
   if (rep) {
     const list = getSettingPath(node.settings, rep.path);
     if (Array.isArray(list)) {
