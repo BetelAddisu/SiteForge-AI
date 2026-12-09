@@ -112,7 +112,7 @@ export function Cover(ctx: Ctx) {
   const text = (
     <>
       <div style={{ fontSize: 14, letterSpacing: '0.3em', textTransform: 'uppercase', opacity: 0.75, marginBottom: 26 }}>Brand guidelines · {year}</div>
-      <Heading t={t} size={84} color={fg}>{b.name}</Heading>
+      <Heading t={t} size={Math.max(44, Math.min(84, (84 * 14) / Math.max(14, b.name.length)))} color={fg}>{b.name}</Heading>
       {b.tagline && <p style={{ margin: '24px 0 0', fontSize: 24, lineHeight: 1.45, opacity: 0.85, maxWidth: 620 }}>{b.tagline}</p>}
     </>
   );

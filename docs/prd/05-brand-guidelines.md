@@ -1,6 +1,6 @@
 # PRD 05 — Brand guideline maker
 
-Status: **approved with choices** (9 Dec 2026): 10 original templates; one brand per project; output as a **slide deck** (16:9, present full screen, PDF of the slides) **and a share link**.
+Status: **built** (9 Dec 2026; browser test 16/16 on the preview). Approved with choices (9 Dec 2026): 10 original templates; one brand per project; output as a **slide deck** (16:9, present full screen, PDF of the slides) **and a share link**.
 
 ## Goal (Stated, Betel 9 Dec)
 Pick one of 10 brand guideline templates, upload a logo, and get a complete brand guideline in the colours and fonts you choose. It includes logo versions (inverted, small), mock-ups (e.g. a T-shirt), and your own fonts if they aren't in the list. It goes hand in hand with the website: the same brand drives both.

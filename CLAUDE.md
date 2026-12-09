@@ -8,7 +8,7 @@ Key code:
 - Editor UI: `src/components/editor/ElementorEditor.tsx` (+ `fields.tsx`; logic in `src/lib/editor/`: tree, history, widget-fields, bridge, live-patch), page `src/app/(dashboard)/projects/[id]/editor/page.tsx`, API `src/app/api/projects/[id]/editor/route.ts`
 - Real renderer (Elementor JSON → HTML, emits `data-id` per element): `src/lib/preview/render.ts`
 - Multi-page: `src/lib/pages/` (site.ts pure, store.ts DB, publish.ts menus); forms: `src/lib/forms/siteforge-form.ts` + plugin `forms.php`; motion: `src/lib/preview/engine/motion.ts`; AI: `src/lib/ai/router.ts`
-- Generation: `src/lib/generator/v2.ts` (+ slots, fill, ai-fill, kit-style); library import `src/lib/library/`; copy-a-layout `src/lib/url-import/`; exact copy `src/lib/snapshot/` (capture, apply edits, signed asset proxy `/api/asset`) + editor `src/components/copy/CopyEditor.tsx` + plugin `raw-pages.php`; WordPress `src/lib/wordpress/client.ts` + plugin `wordpress-plugin/siteforge-connector/`. Old `pipeline.ts` is no longer called by the generate routes.
+- Generation: `src/lib/generator/v2.ts` (+ slots, fill, ai-fill, kit-style); library import `src/lib/library/`; copy-a-layout `src/lib/url-import/`; exact copy `src/lib/snapshot/` (capture, apply edits, signed asset proxy `/api/asset`) + editor `src/components/copy/CopyEditor.tsx` + plugin `raw-pages.php`; brand guidelines `src/lib/brand/` (guide.ts, logo-variants.ts, server.ts) + `src/components/brand/` (BrandStudio, deck/) + public `/share/brand/[token]`; WordPress `src/lib/wordpress/client.ts` + plugin `wordpress-plugin/siteforge-connector/`. Old `pipeline.ts` is no longer called by the generate routes.
 - Local sample kits: `templates/` (4 kits); the full library (~100+ kits) lives in R2.
 
 Rules:
