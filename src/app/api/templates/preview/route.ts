@@ -20,6 +20,7 @@ import JSZip from 'jszip';
 import { renderElementorToHtml, type ElementorNode } from '@/lib/preview/render';
 import { getZipFromR2, extractKitSlug, slugify, type Manifest } from '@/lib/templates/manifest';
 import { getTemplateElements, getTemplateName } from '@/lib/elementor/template-document';
+import { prisma } from '@/lib/prisma';
 
 /**
  * Extract the Global Kit Styles page_settings (system_colors, system_typography,
@@ -96,6 +97,21 @@ export async function GET(request: Request) {
       );
     }
     
+    // Imported templates (database id): render from the stored sections, no ZIP download.
+    const row = await prisma.template.findUnique({ where: { id: templateId }, select: { name: true, kitId: true } });
+    if (row) {
+      const [sections, kit] = await Promise.all([
+        prisma.templateSection.findMany({ where: { templateId }, orderBy: { order: 'asc' }, select: { content: true } }),
+        row.kitId ? prisma.templateKit.findUnique({ where: { id: row.kitId }, select: { globalStyles: true } }) : null,
+      ]);
+      const elements = sections.map((x) => x.content as unknown as ElementorNode).filter((n) => n && typeof n === 'object' && typeof n.elType === 'string');
+      if (elements.length === 0) {
+        return new NextResponse(JSON.stringify({ error: 'This template has no sections' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+      }
+      const html = renderElementorToHtml(elements, { title: row.name, globalKitPageSettings: (kit?.globalStyles as Record<string, unknown> | null) ?? undefined });
+      return new NextResponse(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, max-age=600' } });
+    }
+
     console.log('[Template Preview] Looking for template:', templateId);
     
     // Parse the template ID to get kit and template slugs

@@ -69,7 +69,7 @@ const INDUSTRIES = [
   'Creative', 'Education', 'Fitness', 'Legal', 'Travel', 'Non-Profit', 'E-commerce', 'Marketing',
 ];
 
-const SESSION_KEY = 'siteforge_template_kits';
+const SESSION_KEY = 'siteforge_template_kits_v2';
 const CACHE_DURATION = 10 * 60 * 1000; // 10 minutes
 
 // ============================================================================
@@ -126,7 +126,7 @@ export default function TemplatesPage() {
         const fetchedKits = data.kits || [];
         setKits(fetchedKits);
         setFilteredKits(fetchedKits);
-        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ kits: fetchedKits, timestamp: Date.now() }));
+        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ kits: fetchedKits, timestamp: Date.now() })); } catch { /* too big for this browser: skip the cache */ }
       })
       .catch(err => {
         console.error('Failed to load templates:', err);
@@ -305,7 +305,7 @@ export default function TemplatesPage() {
                     {/* Kit Preview Image */}
                     <div className="h-16 w-24 rounded-md overflow-hidden bg-muted flex-shrink-0">
                       {kit.previewImage || kit.thumbnailImage ? (
-                        <img 
+                        <img loading="lazy" 
                           src={kit.previewImage || kit.thumbnailImage || ''} 
                           alt={kit.name}
                           className="w-full h-full object-cover"
@@ -342,7 +342,7 @@ export default function TemplatesPage() {
                     
                     {/* Actions */}
                     <Button variant="outline" size="sm" asChild onClick={(e) => e.stopPropagation()}>
-                      <Link href={`/projects/new?kit=${kit.slug}`}>
+                      <Link href={`/projects/new?kit=${kit.id}`}>
                         <Sparkles className="mr-2 h-4 w-4" />
                         Use Kit
                       </Link>
@@ -360,7 +360,7 @@ export default function TemplatesPage() {
                               onClick={() => openPreview(template)}
                             >
                               {template.previewImage ? (
-                                <img 
+                                <img loading="lazy" 
                                   src={template.previewImage} 
                                   alt={template.name}
                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -428,7 +428,7 @@ export default function TemplatesPage() {
                     onClick={() => openPreview(template)}
                   >
                     {template.previewImage ? (
-                      <img 
+                      <img loading="lazy" 
                         src={template.previewImage} 
                         alt={template.name}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"

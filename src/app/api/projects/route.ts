@@ -145,16 +145,16 @@ export async function POST(request: Request) {
       }
     }
 
-    // Validate templateId if provided (check it exists)
-    if (templateId) {
-      const templateExists = await prisma.template.findUnique({
-        where: { id: templateId },
-        select: { id: true },
-      });
-      
-      if (!templateExists) {
-        console.warn(`Template ${templateId} not found, proceeding without template`);
-      }
+    // Keep only ids that exist; a kit may be given by its slug (older library links).
+    let templateRef: string | null = null;
+    let kitRef: string | null = null;
+    if (typeof templateId === 'string' && templateId) {
+      const t = await prisma.template.findUnique({ where: { id: templateId }, select: { id: true, kitId: true } });
+      if (t) { templateRef = t.id; kitRef = t.kitId; } else console.warn(`Template ${templateId} not found, proceeding without template`);
+    }
+    if (typeof kitId === 'string' && kitId) {
+      const k = await prisma.templateKit.findFirst({ where: { OR: [{ id: kitId }, { slug: kitId }] }, select: { id: true } });
+      if (k) kitRef = k.id;
     }
 
     // Validate templateSource if provided
@@ -185,8 +185,8 @@ export async function POST(request: Request) {
         industry: industry?.trim() || null,
         description: description?.trim() || null,
         status: 'DRAFT',
-        templateId: templateId || null,
-        kitId: kitId || null,
+        templateId: templateRef,
+        kitId: kitRef,
         templateSource: templateSource || null,
         stylePreset: stylePreset?.trim() || null,
         brandColors: parsedBrandColors,

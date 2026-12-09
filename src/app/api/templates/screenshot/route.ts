@@ -10,6 +10,7 @@ import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth/server';
 import { getStorageProvider } from '@/lib/storage';
 import { getZipFromR2, extractKitSlug, slugify, type Manifest } from '@/lib/templates/manifest';
+import { prisma } from '@/lib/prisma';
 
 export async function GET(request: Request) {
   const auth = await requireUser();
@@ -23,6 +24,21 @@ export async function GET(request: Request) {
 
     if (!kit && !id) {
       return NextResponse.json({ error: 'Template kit or ID required' }, { status: 400 });
+    }
+
+    // Imported templates (database id): open only that kit's ZIP.
+    if (id && !kit) {
+      const row = await prisma.template.findUnique({ where: { id }, select: { storageKey: true, metadata: true } });
+      const shotPath = (row?.metadata as { screenshot?: string } | null)?.screenshot;
+      if (row) {
+        const zip = shotPath && row.storageKey ? await getZipFromR2(row.storageKey) : null;
+        const entry = zip?.file(shotPath!);
+        if (!entry) return NextResponse.json({ error: 'Screenshot not found' }, { status: 404 });
+        const data = await entry.async('nodebuffer');
+        return new NextResponse(new Uint8Array(data), {
+          headers: { 'Content-Type': /\.png$/i.test(shotPath!) ? 'image/png' : 'image/jpeg', 'Cache-Control': 'private, max-age=604800, immutable' },
+        });
+      }
     }
 
     const provider = await getStorageProvider();

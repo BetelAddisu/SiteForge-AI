@@ -123,6 +123,8 @@ export async function getZipFromR2(zipName: string): Promise<JSZip | null> {
 
     const zip = await JSZip.loadAsync(zipData);
     zipCache.set(zipName, { zip, timestamp: Date.now() });
+    // Keep memory bounded: only the most recent few ZIPs stay cached.
+    while (zipCache.size > 8) zipCache.delete(zipCache.keys().next().value as string);
 
     return zip;
   } catch (err) {

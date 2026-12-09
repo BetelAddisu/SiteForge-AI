@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth/server';
+import { prisma } from '@/lib/prisma';
 import { getStorageProvider } from '@/lib/storage';
 import { getZipFromR2, extractKitSlug, detectCategory, detectIndustry, slugify, type Manifest } from '@/lib/templates/manifest';
 
@@ -99,6 +100,44 @@ async function fetchTemplatesFromR2() {
   return { kits, templates };
 }
 
+/** Library from the database (imported kits). Fast: no ZIP downloads. */
+async function libraryFromDb() {
+  const kits = await prisma.templateKit.findMany({
+    where: { importStatus: 'COMPLETE' },
+    orderBy: { name: 'asc' },
+    select: { id: true, name: true, slug: true, industry: true, style: true, previewImage: true, thumbnailImage: true, categories: true, requiredPlugins: true, storageKey: true },
+  });
+  const rows = await prisma.template.findMany({
+    where: { kitId: { in: kits.map((k) => k.id) } },
+    orderBy: { name: 'asc' },
+    select: { id: true, name: true, slug: true, category: true, industry: true, kitId: true, previewImage: true, metadata: true },
+  });
+  const byKit = new Map<string, typeof rows>();
+  for (const t of rows) { if (!t.kitId) continue; const list = byKit.get(t.kitId) ?? []; list.push(t); byKit.set(t.kitId, list); }
+  const shot = (id: string) => `/api/templates/screenshot?id=${id}`;
+  const out = kits.map((k) => {
+    const list = byKit.get(k.id) ?? [];
+    const templates = list.map((t) => {
+      const meta = (t.metadata ?? {}) as { screenshot?: string; proRequired?: boolean };
+      return {
+        id: t.id, name: t.name.replace(/&#8211;/g, '–').replace(/&amp;/g, '&'), slug: t.slug, category: t.category,
+        industry: t.industry ?? k.industry, kitId: k.id, kitName: k.name, kitSlug: k.slug,
+        previewImage: t.previewImage || (meta.screenshot ? shot(t.id) : null), screenshotUrl: null,
+        proRequired: Boolean(meta.proRequired), compatibilityScore: 85,
+      };
+    });
+    // Kit picture: its home page screenshot (or the first one with a screenshot).
+    const cover = templates.find((t) => t.previewImage && /home/i.test(t.name) && !/header|footer/i.test(t.name)) ?? templates.find((t) => t.previewImage && !/header|footer/i.test(t.category));
+    return {
+      id: k.id, name: k.name, slug: k.slug, industry: k.industry, style: k.style,
+      previewImage: k.previewImage || cover?.previewImage || null, thumbnailImage: k.thumbnailImage,
+      categories: k.categories, requiredPlugins: k.requiredPlugins, storageKey: k.storageKey,
+      templateCount: templates.length, templates,
+    };
+  }).filter((k) => k.templateCount > 0);
+  return { kits: out, templates: out.flatMap((k) => k.templates) };
+}
+
 export async function GET(request: Request) {
   const auth = await requireUser();
   if (auth instanceof NextResponse) return auth;
@@ -113,6 +152,11 @@ export async function GET(request: Request) {
     
     // Single template by ID - return download URL
     if (templateId) {
+      const row = await prisma.template.findUnique({ where: { id: templateId }, select: { id: true, name: true, storageKey: true, kitSlug: true, kitName: true } });
+      if (row?.storageKey) {
+        const provider = await getStorageProvider();
+        return NextResponse.json({ downloadUrl: await provider.getSignedDownloadUrl(row.storageKey), template: row });
+      }
       const { templates } = await fetchTemplatesFromR2();
       const template = templates.find(t => t.id === templateId);
       
@@ -128,9 +172,10 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Template not found' }, { status: 404 });
     }
     
-    // Fetch from storage directly
-    console.log('[Templates] Fetching from storage...');
-    const { kits, templates } = await fetchTemplatesFromR2();
+    // Imported kits come from the database; the R2 scan is only a fallback for an empty library.
+    let { kits, templates } = await libraryFromDb();
+    let source = 'database';
+    if (kits.length === 0) { ({ kits, templates } = await fetchTemplatesFromR2()); source = 'r2'; }
     
     // Apply filters
     let filteredTemplates = templates;
@@ -148,7 +193,7 @@ export async function GET(request: Request) {
     }
     
     const kitIds = new Set(filteredTemplates.map(t => t.kitId));
-    let filteredKits = kits.filter(k => kitIds.has(k.id));
+    let filteredKits: any[] = kits.filter((k: any) => kitIds.has(k.id));
     
     filteredKits = filteredKits.map(kit => ({
       ...kit,
@@ -161,7 +206,7 @@ export async function GET(request: Request) {
       templates: filteredTemplates,
       totalKits: filteredKits.length,
       totalTemplates: filteredTemplates.length,
-      source: 'r2',
+      source,
     });
     
   } catch (error) {
