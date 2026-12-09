@@ -63,5 +63,7 @@ export function isPublicPath(pathname: string): boolean {
   if (PUBLIC_PAGES.includes(pathname)) return true;
   // Fonts/stylesheets for exact-copy previews: only URLs signed by the server work there.
   if (pathname === '/api/asset') return true;
+  // Brand guideline share links (read-only, by secret token) and their uploaded fonts (signed URLs).
+  if (pathname === '/api/brand-font' || /^\/(api\/)?share\/brand\/[\w-]{16,64}$/.test(pathname)) return true;
   return false;
 }

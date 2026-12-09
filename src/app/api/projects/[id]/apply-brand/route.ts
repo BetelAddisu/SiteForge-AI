@@ -1,5 +1,5 @@
 /**
- * POST /api/projects/:id/apply-brand { logo?: dataUrl | null, colors?: { primary, secondary, accent, text } }
+ * POST /api/projects/:id/apply-brand { logo?: dataUrl | null, colors?: { primary, secondary, accent, text }, fonts?: { heading?, body? } (Google font names) }
  * Saves the logo and/or brand colours and applies them to the existing site
  * (logo into the header, colours into the kit's global colours) without regenerating.
  */
@@ -29,9 +29,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     ? Object.fromEntries(['primary', 'secondary', 'accent', 'text'].filter((k) => HEX.test(body.colors[k] ?? '')).map((k) => [k, body.colors[k]]))
     : undefined;
 
+  const fonts = body?.fonts && typeof body.fonts === 'object'
+    ? Object.fromEntries(['heading', 'body'].map((k) => [k, typeof body.fonts[k] === 'string' ? body.fonts[k].replace(/[^\w\s-]/g, '').trim().slice(0, 60) : '']).filter(([, v]) => v))
+    : undefined;
+
   const data: Prisma.ProjectUpdateInput = {};
   if (logo !== undefined) data.logo = logo;
   if (colors && Object.keys(colors).length) data.brandColors = { ...((project.brandColors as object | null) ?? {}), ...colors };
+  const info = (project.businessInfo as Record<string, unknown> | null) ?? {};
+  if (fonts && Object.keys(fonts).length) data.businessInfo = { ...info, fonts: { ...((info.fonts as object | null) ?? {}), ...fonts } } as Prisma.InputJsonValue;
 
   // Apply to what's already built.
   const elementor = project.elementorData as { elements?: EditorNode[] } | null;
@@ -42,11 +48,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     else data.elementorData = { ...elementor, elements: applyLogo(elementor.elements, logo, project.businessName).tree } as unknown as Prisma.InputJsonValue;
   }
   let pagesRecoloured = 0;
-  if (data.brandColors) {
+  if (data.brandColors || data.businessInfo) {
     // Kit sites start from the kit's styles; copied layouts (no kit) from their own saved styles.
     const kit = project.kitId ? await prisma.templateKit.findUnique({ where: { id: project.kitId }, select: { globalStyles: true } }) : { globalStyles: project.kitSettings };
     if (kit?.globalStyles) {
-      const brand = brandFromProject({ brandColors: data.brandColors as Prisma.JsonValue, businessInfo: project.businessInfo });
+      const brand = brandFromProject({ brandColors: (data.brandColors ?? project.brandColors) as Prisma.JsonValue, businessInfo: (data.businessInfo ?? project.businessInfo) as Prisma.JsonValue });
       data.kitSettings = applyBrandToKitSettings(kit.globalStyles as Record<string, unknown>, brand) as Prisma.InputJsonValue;
       // Colours typed into sections: swap the colours now on the page (kit's, or an earlier brand) for the new ones.
       if (brand) {

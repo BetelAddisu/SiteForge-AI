@@ -73,6 +73,8 @@ model Project {
   elementorData  Json?       // { version: "0.3", elements: [...] }
   kitSettings    Json?       // Kit global settings (colours/fonts) with the user's brand applied; passed to the renderer
   siteParts      Json?       // Multi-page sites: { header: [...], footer: [...] } shown on every page
+  brand          Json?       // Brand guideline: template, colours, fonts, texts (see src/lib/brand/guide.ts)
+  brandShareToken String?    @unique // Read-only share link for the brand guideline
   
   // Preview
   previewImage String?       // Supabase Storage URL
