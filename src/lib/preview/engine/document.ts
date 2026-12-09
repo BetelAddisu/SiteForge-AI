@@ -26,7 +26,7 @@ import {
 import { collectResponsiveCss, type ResponsiveNode } from '../responsive';
 import { esc, upgradeAssetUrls } from './values';
 import { resolvedStylesFromKit } from './widgets';
-import { ethiopicFaces, fontFamiliesInCss, fontFamiliesInElementor, googleFontsHref, hasEthiopic, uploadedFaces, type FontFace } from '../../fonts/web-fonts';
+import { ethiopicFaces, ethiopicFontScript, fontFamiliesInCss, fontFamiliesInElementor, googleFontsHref, hasEthiopic, uploadedFaces, type FontFace } from '../../fonts/web-fonts';
 
 export interface BrandTokens {
   colors?: { primary?: string; secondary?: string; accent?: string };
@@ -120,10 +120,14 @@ export function renderDocument(elements: ElementorNode[], options: RenderDocumen
 
   // Uploaded brand fonts, and Amharic letters for every font on the page (only when it has Amharic).
   let fontFaceCss = uploadedFaces(options.fonts?.faces ?? []);
+  let fontScript = '';
   const ethSrc = options.fonts?.ethiopicSrc;
   if (ethSrc && hasEthiopic(body)) {
     const src = typeof ethSrc === 'function' ? ethSrc() : ethSrc;
-    if (src) fontFaceCss += '\n' + ethiopicFaces([...kitFonts, ...fontFamiliesInCss(generatedCss), ...fontFamiliesInCss(staticCss), 'Roboto'], src);
+    const families = [...kitFonts, ...fontFamiliesInCss(generatedCss), ...fontFamiliesInCss(staticCss), 'Roboto'];
+    // A data URL would be repeated once per family (MBs), so the frame builds the faces from one copy.
+    if (src?.startsWith('data:')) fontScript = ethiopicFontScript(families, src);
+    else if (src) fontFaceCss += '\n' + ethiopicFaces(families, src);
   }
 
   return upgradeAssetUrls(`<!DOCTYPE html>
@@ -134,6 +138,7 @@ export function renderDocument(elements: ElementorNode[], options: RenderDocumen
 <title>${esc(options?.title || 'Website Preview')}</title>
 ${googleFontsLink}
 ${fontFaceCss ? `<style id="sf-font-faces">${guardCss(fontFaceCss)}</style>` : ''}
+${fontScript}
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js" defer></script>
 <style>${guardCss(`

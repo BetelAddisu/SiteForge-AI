@@ -60,6 +60,16 @@ export function ethiopicFaces(families: Iterable<string>, src: string): string {
   return [...names].map((f) => `@font-face{font-family:"${f}";src:url("${url}") format("woff2");font-weight:100 900;font-style:normal;font-display:swap;unicode-range:${ETHIOPIC_RANGE};}`).join('\n');
 }
 
+/**
+ * The same as ethiopicFaces for a preview frame, with the font included once: a small script turns
+ * one base64 copy into a FontFace per family (FontFace accepts the bytes and a unicode-range).
+ */
+export function ethiopicFontScript(families: Iterable<string>, dataUrl: string): string {
+  const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1).replace(/[^A-Za-z0-9+/=]/g, '');
+  const names = JSON.stringify([...new Set([ETHIOPIC_FAMILY, ...[...families].map(cleanFamily).filter(Boolean)])]).replace(/</g, '\\u003c');
+  return `<script id="sf-ethiopic">(function(){try{var s=atob("${b64}"),a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i);${names}.forEach(function(f){try{var ff=new FontFace(f,a.buffer.slice(0),{unicodeRange:"${ETHIOPIC_RANGE}",weight:"100 900",display:"swap"});document.fonts.add(ff);ff.load();}catch(e){}});}catch(e){}})();</script>`;
+}
+
 export interface FontFace { family: string; src: string; format?: string }
 
 const FORMAT: Record<string, string> = { woff2: 'woff2', woff: 'woff', ttf: 'truetype', otf: 'opentype' };

@@ -27,12 +27,12 @@ try {
   // English page: no Amharic font
   await save([{ id: 'sec0001', elType: 'container', settings: { padding: { unit: 'px', top: 60, right: 40, bottom: 60, left: 40 } }, elements: [heading('Fresh coffee from Addis', 'hd00001'), text('Roasted every morning.', 'tx00001')] }]);
   const en = await page.evaluate(async (pid) => (await fetch(`/api/projects/${pid}/render`)).text(), id);
-  check('English page: no Amharic font', !en.includes('sf-font-faces') && en.includes('family=Playfair+Display'), `${en.length} bytes`);
+  check('English page: no Amharic font', !en.includes('sf-ethiopic') && en.includes('family=Playfair+Display'), `${en.length} bytes`);
   // Amharic page
   await save([{ id: 'sec0001', elType: 'container', settings: { padding: { unit: 'px', top: 60, right: 40, bottom: 60, left: 40 } }, elements: [heading('ትኩስ ቡና ከአዲስ አበባ — Fresh coffee', 'hd00001'), text('በየቀኑ ጠዋት የሚቆላ ቡና። Roasted every morning.', 'tx00001')] }]);
   const am = await page.evaluate(async (pid) => (await fetch(`/api/projects/${pid}/render`)).text(), id);
-  check('Amharic page: Ethiopic font inlined', am.includes('id="sf-font-faces"') && am.includes('data:font/woff2;base64,'), `${Math.round(am.length / 1024)} KB`);
-  check('Amharic letters mapped to the page fonts', /font-family:"Playfair Display";src:url\("data:font\/woff2/.test(am) && /font-family:"Poppins";src:url\("data:font\/woff2/.test(am));
+  check('Amharic page: Ethiopic font included once', am.includes('id="sf-ethiopic"') && (am.match(/atob\(/g) || []).length === 1 && am.length < 500000, `${Math.round(am.length / 1024)} KB`);
+  check('Amharic letters mapped to the page fonts', /"Playfair Display"/.test(am.slice(am.indexOf('sf-ethiopic'))) && /"Poppins"/.test(am.slice(am.indexOf('sf-ethiopic'))));
   // Real browser: the preview page renders Amharic with Noto Sans Ethiopic
   const p2 = await context.newPage();
   await p2.goto(`${origin}/api/projects/${id}/render`); await p2.waitForTimeout(1500);
@@ -43,9 +43,9 @@ try {
   await page.goto(`${origin}/projects/${id}/editor`);
   const canvas = page.frameLocator('[data-testid=canvas]');
   await canvas.locator('[data-id=hd00001]').waitFor();
-  await page.waitForFunction(() => { const f = document.querySelector('[data-testid=canvas]'); return f && f.getAttribute('srcdoc')?.includes('sf-font-faces'); }, null, { timeout: 30000 }).catch(() => {});
+  await page.waitForFunction(() => { const f = document.querySelector('[data-testid=canvas]'); return f && f.getAttribute('srcdoc')?.includes('sf-ethiopic'); }, null, { timeout: 30000 }).catch(() => {});
   const srcdoc = await page.locator('[data-testid=canvas]').getAttribute('srcdoc');
-  check('editor canvas has the Amharic font', Boolean(srcdoc?.includes('sf-font-faces')));
+  check('editor canvas has the Amharic font', Boolean(srcdoc?.includes('sf-ethiopic')) && srcdoc.length < 600000, `${Math.round((srcdoc?.length ?? 0) / 1024)} KB`);
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${shots}/amharic-editor.png` });
   // Texts in: Amharic is saved

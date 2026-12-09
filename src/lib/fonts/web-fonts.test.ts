@@ -36,11 +36,16 @@ describe('preview with fonts', () => {
     let reads = 0;
     const fonts = { ethiopicSrc: () => { reads++; return 'data:font/woff2;base64,ETH'; } };
     const en = renderElementorToHtml(page('Fresh coffee'), { fonts });
-    expect(en).not.toContain('base64,ETH');
+    expect(en).not.toContain('sf-ethiopic');
     expect(reads).toBe(0);
     const am = renderElementorToHtml(page('ትኩስ ቡና'), { fonts });
-    expect(am).toContain('base64,ETH');
-    expect(am).toMatch(/font-family:"Playfair Display";src:url\("data:font\/woff2;base64,ETH"\)/);
+    // One copy of the font, turned into a face per family by a small script.
+    expect(am).toContain('id="sf-ethiopic"');
+    expect(am.match(/atob\("ETH"\)/g)?.length).toBe(1);
+    expect(am).toMatch(/\["Noto Sans Ethiopic",[^\]]*"Playfair Display"/);
+    // A real address (not a data URL) is used in @font-face rules instead.
+    const css = renderElementorToHtml(page('ትኩስ ቡና'), { fonts: { ethiopicSrc: '/fonts/eth.woff2' } });
+    expect(css).toMatch(/font-family:"Playfair Display";src:url\("\/fonts\/eth.woff2"\)/);
   });
   it('loads widget fonts with spaces from Google and uploaded fonts from their files', () => {
     const html = renderElementorToHtml(page('Hello'), { fonts: { faces: [{ family: 'Playfair Display', src: 'data:font/woff2;base64,UP', format: 'woff2' }] } });
