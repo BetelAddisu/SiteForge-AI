@@ -12,6 +12,7 @@ import { UnsafeUrlError } from '@/lib/security/safe-url';
 import { fetchSite, menuLinks, SiteFetchError } from '@/lib/url-import/fetch-site';
 import { fillStockPhotos } from '@/lib/brand/stock-photos';
 import { createPage } from '@/lib/pages/store';
+import { splitSiteParts } from '@/lib/pages/site';
 import { htmlToSections, extractStyle, styleToKitSettings } from '@/lib/url-import/convert';
 import { collectSlots, applySlots } from '@/lib/generator/slots';
 import { deterministicFill, applySocialLinks } from '@/lib/generator/fill';
@@ -62,12 +63,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const style = extractStyle(html, cssTexts);
     const kitSettings = applyBrandToKitSettings(styleToKitSettings(style), brandFromProject(project));
 
+    // Other pages (if any are kept) get the copied header/footer as the shared ones.
+    const keepPages = body?.pages !== true && (await prisma.projectPage.count({ where: { projectId: id } })) > 0;
+    const split = keepPages ? splitSiteParts(elements) : null;
+    const homeElements = split ? split.body : elements;
+    const siteParts = split ? (split.parts as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
     await prisma.project.update({
       where: { id },
       data: {
         status: 'PREVIEW',
         checkpoint: 'READY',
-        elementorData: { version: '0.4', elements, source: { type: 'url', url: base.origin + base.pathname }, templateName: `Layout copied from ${base.hostname}` } as unknown as Prisma.InputJsonValue,
+        elementorData: { version: '0.4', elements: homeElements, source: { type: 'url', url: base.origin + base.pathname }, templateName: `Layout copied from ${base.hostname}` } as unknown as Prisma.InputJsonValue,
+        siteParts,
+        // The copied site's look replaces the kit's.
+        kitId: null,
+        templateId: null,
         kitSettings: kitSettings as Prisma.InputJsonValue,
         generatedContent: { slots: slots.length, replacements, ai, copiedFrom: base.hostname, generatedAt: new Date().toISOString() } as Prisma.InputJsonValue,
       },

@@ -9,6 +9,7 @@ import { requireUser } from '@/lib/auth/server';
 import { getWordPressConnection, WordPressClient, WordPressError } from '@/lib/wordpress';
 import { listPages } from '@/lib/pages/store';
 import { siteMenuSlug } from '@/lib/pages/publish';
+import { sameSite } from '@/lib/wordpress/client';
 
 export async function POST(_r: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireUser();
@@ -26,7 +27,7 @@ export async function POST(_r: Request, { params }: { params: Promise<{ id: stri
     const deployments = await prisma.deployment.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' } });
     const latest = new Map<string, number>();
     for (const d of deployments) {
-      try { if (new URL(d.wordpressUrl).host !== host) continue; } catch { continue; }
+      if (!sameSite(d.wordpressUrl, connection.siteUrl)) continue;
       const slug = (d.logs as { slug?: string } | null)?.slug ?? '';
       if (!latest.has(slug) && Number(d.pageId)) latest.set(slug, Number(d.pageId));
     }

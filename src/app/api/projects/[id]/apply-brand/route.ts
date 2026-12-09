@@ -36,13 +36,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // Apply to what's already built.
   const elementor = project.elementorData as { elements?: EditorNode[] } | null;
   if (logo && elementor?.elements?.length) {
-    data.elementorData = { ...elementor, elements: applyLogo(elementor.elements, logo, project.businessName).tree } as unknown as Prisma.InputJsonValue;
+    // Multi-page sites keep the header in the shared part; the home page then starts with its hero (no logo there).
     const parts = asSiteParts(project.siteParts);
     if (parts?.header.length) data.siteParts = { ...parts, header: applyLogo(parts.header, logo, project.businessName).tree } as unknown as Prisma.InputJsonValue;
+    else data.elementorData = { ...elementor, elements: applyLogo(elementor.elements, logo, project.businessName).tree } as unknown as Prisma.InputJsonValue;
   }
   let pagesRecoloured = 0;
-  if (data.brandColors && project.kitId) {
-    const kit = await prisma.templateKit.findUnique({ where: { id: project.kitId }, select: { globalStyles: true } });
+  if (data.brandColors) {
+    // Kit sites start from the kit's styles; copied layouts (no kit) from their own saved styles.
+    const kit = project.kitId ? await prisma.templateKit.findUnique({ where: { id: project.kitId }, select: { globalStyles: true } }) : { globalStyles: project.kitSettings };
     if (kit?.globalStyles) {
       const brand = brandFromProject({ brandColors: data.brandColors as Prisma.JsonValue, businessInfo: project.businessInfo });
       data.kitSettings = applyBrandToKitSettings(kit.globalStyles as Record<string, unknown>, brand) as Prisma.InputJsonValue;

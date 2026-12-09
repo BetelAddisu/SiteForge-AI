@@ -157,3 +157,13 @@ export function explain(status: number, code?: string, message?: string): string
   }
   return message ? `WordPress: ${message.replace(/<[^>]*>/g, '').slice(0, 200)}` : `WordPress error (${status})`;
 }
+
+/** Same WordPress site? Hosts compared without "www." (permalinks may use either form). */
+export function sameSite(a: string, b: string): boolean {
+  try {
+    const h = (u: string) => new URL(u).host.toLowerCase().replace(/^www\./, '');
+    return h(a) === h(b);
+  } catch {
+    return false;
+  }
+}

@@ -7,6 +7,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getWordPressConnection, WordPressClient, WordPressError, EncryptionKeyMissingError } from '@/lib/wordpress';
 import { UnsafeUrlError } from '@/lib/security/safe-url';
+import { sameSite } from '@/lib/wordpress/client';
 import { applyEdits, type SnapshotEdits } from '@/lib/snapshot/apply';
 import { getCopyPage, listCopyPages, ownedProject } from '@/lib/snapshot/store';
 import { profileFromProject } from '@/lib/generator/v2';
@@ -31,7 +32,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const html = applyEdits(page.html, (page.edits ?? {}) as SnapshotEdits, { mode: 'publish', pages: pages.map((p) => ({ slug: p.slug, sourceUrl: p.sourceUrl })), linkFor: (s) => `{{SF_PAGE:${s}}}` });
     const host = new URL(connection.siteUrl).host;
     const deployments = await prisma.deployment.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' }, take: 50 });
-    const prev = deployments.find((d) => { const l = d.logs as { slug?: string; kind?: string } | null; try { return l?.kind === 'copy' && l.slug === slug && new URL(d.wordpressUrl).host === host; } catch { return false; } });
+    const prev = deployments.find((d) => { const l = d.logs as { slug?: string; kind?: string } | null; return l?.kind === 'copy' && l.slug === slug && sameSite(d.wordpressUrl, connection.siteUrl); });
     const profile = profileFromProject(r.project);
     const result = await client.saveRawPage({
       id: prev?.pageId ? Number(prev.pageId) || undefined : undefined,

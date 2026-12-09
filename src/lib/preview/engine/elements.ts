@@ -338,6 +338,9 @@ function buildContainerStyle(settings: Record<string, unknown>, resolvedStyles?:
  * covering a background image — when both exist the image layers above), a
  * video background container, and any classic/gradient background_overlay_*.
  */
+/** A value placed inside style="…": no quotes, angle brackets, semicolons or braces (they could end the attribute or the rule). */
+const cssv = (v: unknown) => String(v ?? '').replace(/["'<>;{}\\]/g, '');
+
 function renderBackgroundOverlay(settings: Record<string, unknown>, resolvedStyles?: ResolvedStyles): string {
   const bg = settings.background_background;
   let overlay = '';
@@ -354,13 +357,13 @@ function renderBackgroundOverlay(settings: Record<string, unknown>, resolvedStyl
     // set, or it fully covers the image. When both exist the image layers above
     // the color (which stays as the element's own fallback via buildContainerStyle).
     if (bgColor && bg !== 'video' && !hasBgImage) {
-      overlay += `<div class="elementor-background-overlay" style="background-color:${bgColor};"></div>`;
+      overlay += `<div class="elementor-background-overlay" style="background-color:${cssv(bgColor)};"></div>`;
     }
     if (hasBgImage) {
       const position = (settings.background_position as string) || 'center center';
       const repeat = (settings.background_repeat as string) || 'no-repeat';
       const size = (settings.background_size as string) || 'cover';
-      overlay = `<div class="elementor-background-overlay" style="background-image:url(${esc(bgImage.url)});background-position:${position};background-repeat:${repeat};background-size:${size};"></div>${overlay}`;
+      overlay = `<div class="elementor-background-overlay" style="background-image:url(${esc(bgImage.url)});background-position:${cssv(position)};background-repeat:${cssv(repeat)};background-size:${cssv(size)};"></div>${overlay}`;
     }
     // Video background with optional poster-image fallback
     if (bg === 'video') {
@@ -404,9 +407,9 @@ function renderOverlayLayer(settings: Record<string, unknown>, resolvedStyles?: 
       const position = (settings.background_overlay_position as string) || 'center center';
       const repeat = (settings.background_overlay_repeat as string) || 'no-repeat';
       const size = (settings.background_overlay_size as string) || 'cover';
-      overlay += `<div class="elementor-background-overlay" style="background-image:url(${esc(overlayImage.url)});background-position:${position};background-repeat:${repeat};background-size:${size};opacity:${opacity};"></div>`;
+      overlay += `<div class="elementor-background-overlay" style="background-image:url(${esc(overlayImage.url)});background-position:${cssv(position)};background-repeat:${cssv(repeat)};background-size:${cssv(size)};opacity:${cssv(opacity)};"></div>`;
     } else if (overlayColor) {
-      overlay += `<div class="elementor-background-overlay" style="background-color:${overlayColor};opacity:${opacity};"></div>`;
+      overlay += `<div class="elementor-background-overlay" style="background-color:${cssv(overlayColor)};opacity:${cssv(opacity)};"></div>`;
     }
   } else if (overlayType === 'gradient') {
     const overlayColor = resolvedStyles
@@ -423,7 +426,7 @@ function renderOverlayLayer(settings: Record<string, unknown>, resolvedStyles?: 
         ? `radial-gradient(at ${pos}, ${overlayColor}, ${overlayColor2})`
         : `linear-gradient(${angle}deg, ${overlayColor}, ${overlayColor2})`;
       const opacity = (settings.background_overlay_opacity as { size?: number })?.size ?? 0.5;
-      overlay += `<div class="elementor-background-overlay" style="background-image:${grad};opacity:${opacity};"></div>`;
+      overlay += `<div class="elementor-background-overlay" style="background-image:${cssv(grad)};opacity:${cssv(opacity)};"></div>`;
     }
   }
   return overlay;

@@ -7,6 +7,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/auth/server';
+import { sameSite } from '@/lib/wordpress/client';
 import { getWordPressConnection, WordPressClient, WordPressError, EncryptionKeyMissingError } from '@/lib/wordpress';
 import { UnsafeUrlError } from '@/lib/security/safe-url';
 
@@ -22,7 +23,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     if (!connection) return NextResponse.json({ messages: [], note: 'Connect your WordPress site in Settings to receive form messages.' });
     const host = new URL(connection.siteUrl).host;
     const deployments = await prisma.deployment.findMany({ where: { projectId: id }, select: { pageId: true, wordpressUrl: true } });
-    const pageIds = new Set(deployments.filter((d) => { try { return new URL(d.wordpressUrl).host === host; } catch { return false; } }).map((d) => Number(d.pageId)).filter(Boolean));
+    const pageIds = new Set(deployments.filter((d) => { return sameSite(d.wordpressUrl, connection.siteUrl); }).map((d) => Number(d.pageId)).filter(Boolean));
     if (!pageIds.size) return NextResponse.json({ messages: [], note: 'Publish this site to WordPress first; messages sent on it will show here.' });
 
     const client = new WordPressClient(connection);

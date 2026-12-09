@@ -105,6 +105,9 @@ function siteforge_raw_save(WP_REST_Request $request) {
         $postarr['post_name'] = sanitize_title($p['slug']);
     }
     if ($page_id) {
+        if ($status === 'draft' && get_post_status($page_id) === 'publish') {
+            $postarr['post_status'] = 'publish'; // never take a live page offline
+        }
         $postarr['ID'] = $page_id;
         $result        = wp_update_post($postarr, true);
     } else {

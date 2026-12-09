@@ -2,12 +2,15 @@
 Requires at least: 5.6
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: GPLv2 or later
 
 Lets SiteForge AI publish Elementor pages to this site.
 
 == Changelog ==
+= 1.4.1 =
+* "Send as draft" keeps pages that are already live online.
+
 = 1.4.0 =
 * Exact-copy pages: full pages shown as captured (own CSS/JS), stylesheets and fonts copied into the site, forms connected.
 

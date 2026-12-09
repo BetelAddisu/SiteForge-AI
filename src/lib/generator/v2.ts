@@ -18,6 +18,7 @@ import { collectSlots, applySlots } from './slots';
 import { deterministicFill, applySocialLinks, sweepLorem, type BusinessProfile } from './fill';
 import { aiFill } from './ai-fill';
 import { applyLogo } from '../brand/logo';
+import { splitSiteParts } from '../pages/site';
 import { applyBrandToKitSettings, kitMainColors, recolorLiterals, type BrandInput } from './kit-style';
 
 export const STALE_GENERATION_MS = 10 * 60 * 1000;
@@ -160,6 +161,8 @@ export interface GenerateOptions {
   sectionIds?: string[];
   /** Colours/fonts to use when the user has set no brand (e.g. from a website being copied). */
   brandFallback?: BrandInput;
+  /** The caller will re-create the other pages: delete the old ones together with saving the new home. */
+  replacePages?: boolean;
 }
 
 async function loadSectionsById(ids: string[]): Promise<{ node: EditorNode; role: SectionRole }[]> {
@@ -223,21 +226,32 @@ export async function generateSite(projectId: string, opts: GenerateOptions = {}
 
     const kitSettings = applyBrandToKitSettings(kit.globalStyles as Json | null, brandFromProject(project) ?? opts.brandFallback ?? null);
 
-    await prisma.project.update({
+    // Other pages keep working: when they stay, the new home's header/footer become the shared ones.
+    const keepPages = !opts.replacePages && (await prisma.projectPage.count({ where: { projectId } })) > 0;
+    let homeElements = elements;
+    let siteParts: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
+    if (keepPages) {
+      const split = splitSiteParts(elements);
+      homeElements = split.body;
+      siteParts = split.parts as unknown as Prisma.InputJsonValue;
+    }
+    const update = prisma.project.update({
       where: { id: projectId },
       data: {
         status: 'PREVIEW',
         checkpoint: 'READY',
         templateId: home.id,
         kitId: kit.id,
-        elementorData: { version: '0.4', elements, kitId: kit.id, templateId: home.id, templateName: mixed ? `${kit.name} — mixed sections` : `${kit.name} — ${home.name}` } as unknown as Prisma.InputJsonValue,
-        // A fresh home page includes its own header/footer again (the plan flow re-creates other pages).
-        siteParts: Prisma.DbNull,
+        elementorData: { version: '0.4', elements: homeElements, kitId: kit.id, templateId: home.id, templateName: mixed ? `${kit.name} — mixed sections` : `${kit.name} — ${home.name}` } as unknown as Prisma.InputJsonValue,
+        siteParts,
         kitSettings: kitSettings as Prisma.InputJsonValue,
         generatedContent: { slots: slots.length, replacements, ai, generatedAt: new Date().toISOString() } as Prisma.InputJsonValue,
         checkpointData: { lastRun: { ok: true, kit: kit.slug, template: home.slug, at: new Date().toISOString() } } as Prisma.InputJsonValue,
       },
     });
+    // The plan flow re-creates the other pages: remove the old ones only now that the new home exists.
+    if (opts.replacePages) await prisma.$transaction([prisma.projectPage.deleteMany({ where: { projectId } }), update]);
+    else await update;
     return { ok: true, kit: kit.name, template: home.name, sections: sections.length, slots: slots.length, ai };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

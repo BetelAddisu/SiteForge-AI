@@ -100,7 +100,8 @@ function isInside(n: HTMLElement, ancestor: HTMLElement): boolean {
 function inlineBackground(el: HTMLElement): string | undefined {
   const style = el.getAttribute('style') ?? '';
   const m = style.match(/background(?:-color)?\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i);
-  return m?.[1];
+  // Only a colour we can read becomes a setting (anything else could carry markup into the page).
+  return m ? toHex(m[1]) ?? undefined : undefined;
 }
 
 /** Convert one HTML block into an Elementor section. */

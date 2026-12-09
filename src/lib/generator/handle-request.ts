@@ -38,8 +38,8 @@ export async function handleGenerate(projectId: string | undefined, options: { u
     const st = plan.data.siteStyle;
     if (st && (Object.keys(st.colors).length || Object.keys(st.fonts).length)) gen.brandFallback = { primary: st.colors.primary, secondary: st.colors.secondary, text: st.colors.text, headingFont: st.fonts.heading, bodyFont: st.fonts.body };
   }
-  // The plan re-creates the extra pages, so the old ones go (the user confirmed this in the browser).
-  if (options.replacePages) await prisma.projectPage.deleteMany({ where: { projectId } });
+  // The plan re-creates the extra pages; the old ones are deleted only if generation succeeds.
+  if (options.replacePages) gen.replacePages = true;
   const result = await generateSite(projectId, gen);
   if (!result.ok) {
     const noLibrary = /library yet|no sections/i.test(result.error ?? '');

@@ -37,6 +37,12 @@ export async function getComposedPage(project: ProjectLike, slug: string): Promi
 
 export async function savePageElements(project: ProjectLike, slug: string, elements: EditorNode[], meta: Record<string, unknown> = {}): Promise<boolean> {
   if (slug === HOME) {
+    // An editor opened before the header/footer became shared still holds them: drop those blocks.
+    const parts = asSiteParts(project.siteParts);
+    if (parts) {
+      const shared = new Set([...parts.header, ...parts.footer].map((n) => n.id));
+      elements = elements.filter((n) => !shared.has(n.id));
+    }
     const prev = (project.elementorData as Record<string, unknown> | null) ?? {};
     await prisma.project.update({ where: { id: project.id }, data: { elementorData: { ...prev, ...meta, elements } as unknown as Prisma.InputJsonValue, status: 'PREVIEW' } });
     return true;
@@ -72,8 +78,16 @@ export async function createPage(project: ProjectLike, input: { title: string; e
   const pages = await listPages(project.id);
   const slug = uniqueSlug(input.slug || input.title, pages.map((p) => p.slug));
   const title = input.title.trim().slice(0, 60) || 'New page';
-  await prisma.projectPage.create({ data: { projectId: project.id, slug, title, position: pages.length, elementorData: { version: '0.4', elements: (input.elements ?? []) as unknown as Prisma.InputJsonValue } as Prisma.InputJsonValue } });
-  return { slug, title };
+  const data = (sl: string) => ({ projectId: project.id, slug: sl, title, position: pages.length, elementorData: { version: '0.4', elements: (input.elements ?? []) as unknown as Prisma.InputJsonValue } as Prisma.InputJsonValue });
+  try {
+    await prisma.projectPage.create({ data: data(slug) });
+    return { slug, title };
+  } catch {
+    // Two "Add page" clicks at once can pick the same slug: take the next free one.
+    const again = uniqueSlug(input.slug || input.title, (await listPages(project.id)).map((p) => p.slug));
+    await prisma.projectPage.create({ data: data(again) });
+    return { slug: again, title };
+  }
 }
 
 export async function renamePage(projectId: string, slug: string, title: string): Promise<boolean> {

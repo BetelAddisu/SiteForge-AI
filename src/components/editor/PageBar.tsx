@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 
 const SUGGESTED = ['About', 'Services', 'Contact', 'Booking', 'Gallery', 'Pricing', 'FAQ', 'Team'];
 
-export function PageBar({ projectId, current, pages, hasSharedParts, onSwitch, onChanged }: {
+export function PageBar({ projectId, current, pages, hasSharedParts, onSwitch, onChanged, canLeave = () => true }: {
   projectId: string;
   current: { slug: string; title: string };
   pages: { slug: string; title: string }[];
@@ -14,6 +14,8 @@ export function PageBar({ projectId, current, pages, hasSharedParts, onSwitch, o
   onSwitch: (slug: string) => void;
   /** After add/rename/remove: the slug to show (undefined = reload current). */
   onChanged: (slug?: string) => void;
+  /** False when the user keeps unsaved editor changes (asked first). */
+  canLeave?: () => boolean;
 }) {
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
@@ -40,14 +42,17 @@ export function PageBar({ projectId, current, pages, hasSharedParts, onSwitch, o
   };
 
   const add = async () => {
+    if (!canLeave()) return;
     const j = await call('POST', { title, start });
     if (j?.page) { setAdding(false); setTitle(''); if (j.note) setMsg(j.note); onChanged(j.page.slug); }
   };
   const rename = async () => {
+    if (!canLeave()) return;
     const t = window.prompt('New name for this page (shown in the menu):', current.title);
     if (t && t.trim()) { if (await call('PATCH', { slug: current.slug, title: t })) onChanged(); }
   };
   const remove = async () => {
+    if (!canLeave()) return;
     if (!window.confirm(`Remove the page "${current.title}"? This cannot be undone.`)) return;
     if (await call('DELETE', undefined, `?slug=${encodeURIComponent(current.slug)}`)) onChanged('');
   };

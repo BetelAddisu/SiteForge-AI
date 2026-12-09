@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/auth/server';
 import { getWordPressConnection, recordDeployment, WordPressClient, WordPressError, EncryptionKeyMissingError } from '@/lib/wordpress';
 import { UnsafeUrlError } from '@/lib/security/safe-url';
+import { sameSite } from '@/lib/wordpress/client';
 import { bakeGlobals } from '@/lib/generator/kit-style';
 import { kitStylesForPublish } from '@/lib/preview/render';
 import type { EditorNode } from '@/lib/editor/tree';
@@ -63,7 +64,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const siteHost = new URL(connection.siteUrl).host;
     const deployments = await prisma.deployment.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' }, take: 50 });
     const slugOf = (d: { logs: unknown }) => ((d.logs as { slug?: string } | null)?.slug ?? HOME);
-    const previous = deployments.find((d) => { try { return d.wordpressUrl && new URL(d.wordpressUrl).host === siteHost && slugOf(d) === pageSlug; } catch { return false; } });
+    const previous = deployments.find((d) => { try { return d.wordpressUrl && sameSite(d.wordpressUrl, connection.siteUrl) && slugOf(d) === pageSlug; } catch { return false; } });
     const wantPublish = body?.status === 'publish';
     const result = await client.publishPage({
       id: previous?.pageId ? Number(previous.pageId) || undefined : undefined,

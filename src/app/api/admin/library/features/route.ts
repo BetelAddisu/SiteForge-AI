@@ -43,7 +43,7 @@ export async function POST() {
     if (r.template.kitId) f.plugins.forEach((p) => kitPlugins.get(r.template.kitId!)?.add(p));
     return Prisma.sql`(${r.id}, ${JSON.stringify(f)}::jsonb)`;
   });
-  await prisma.$executeRaw`UPDATE "TemplateSection" AS t SET metadata = coalesce(t.metadata, '{}'::jsonb) || jsonb_build_object('features', v.f)
+  await prisma.$executeRaw`UPDATE "TemplateSection" AS t SET metadata = (CASE WHEN jsonb_typeof(t.metadata) = 'object' THEN t.metadata ELSE '{}'::jsonb END) || jsonb_build_object('features', v.f)
     FROM (VALUES ${Prisma.join(values)}) AS v(id, f) WHERE t.id = v.id`;
   for (const k of kits) {
     const list = [...(kitPlugins.get(k.id) ?? [])].sort();

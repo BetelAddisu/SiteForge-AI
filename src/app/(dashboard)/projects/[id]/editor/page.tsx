@@ -142,6 +142,7 @@ export default function EditorPage() {
             pages={projectData.pages}
             hasSharedParts={projectData.hasSharedParts}
             onSwitch={switchPage}
+            canLeave={() => !dirtyRef.current || window.confirm('You have unsaved changes on this page. Continue without saving them?')}
             onChanged={(next) => { dirtyRef.current = false; if (next !== undefined && next !== slug) setSlug(next); else loadProject(); }}
           />
         </div>

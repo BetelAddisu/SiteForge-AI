@@ -93,7 +93,7 @@ export const isQuotaError = (msg: string) => /\b429\b|quota|rate.?limit|RESOURCE
 
 function coolDown(id: ProviderId, msg: string, now = Date.now()) {
   // "per day" limits: wait until the next UTC midnight; otherwise a short pause.
-  const daily = /per.?day|daily|RESOURCE_EXHAUSTED|neurons/i.test(msg);
+  const daily = /per.?day|daily|PerDay|neurons/i.test(msg); // RESOURCE_EXHAUSTED alone is often a per-minute limit
   const until = daily ? Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate() + 1) : now + 2 * 60_000;
   coolUntil.set(id, until);
 }
@@ -203,11 +203,12 @@ async function callProviderOnce(id: ProviderId, req: CompleteRequest, env: Env, 
   const model = modelOverride ?? modelFor(id, env);
   switch (id) {
     case 'gemini': {
-      const r = await new GeminiProvider({ apiKey: key }).generateContent({
+      const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error('gemini: timed out')), req.timeoutMs ?? 55_000));
+      const r = await Promise.race([timeout, new GeminiProvider({ apiKey: key }).generateContent({
         model,
         contents: req.prompt,
         config: { responseMimeType: req.schema ? 'application/json' : undefined, responseSchema: req.schema, systemInstruction: req.system ? { text: req.system } : undefined },
-      });
+      })]);
       if (!r.text) throw new Error('empty answer');
       return r.text;
     }
