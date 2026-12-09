@@ -73,6 +73,7 @@ model Project {
   elementorData   Json? // { version: "0.3", elements: [...] }
   kitSettings     Json? // Kit global settings (colours/fonts) with the user's brand applied; passed to the renderer
   siteParts       Json? // Multi-page sites: { header: [...], footer: [...] } shown on every page
+  planDraft       Json? // "Plan my website" draft: mode, kit choice, plan, ticked pages. Kept until the site is generated (see src/lib/generator/plan-draft.ts)
   brand           Json? // Brand guideline: template, colours, fonts, texts (see src/lib/brand/guide.ts)
   brandShareToken String? @unique // Read-only share link for the brand guideline
 

@@ -3,8 +3,11 @@
 /**
  * "Plan my website": see the plan (kit and why, mixed sections, pages) before
  * generating, then generate the home page and every chosen page with AI text.
+ * The choices and the plan are kept on the project (PUT …/plan) until the website is generated,
+ * so switching tabs or reloading doesn't lose them.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PlanDraft } from '@/lib/generator/plan-draft';
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -64,9 +67,45 @@ export function PlanCard({ projectId, hasSite, onDone, language: savedLanguage }
   const [done, setDone] = useState(false);
   const [kits, setKits] = useState<{ id: string; name: string; industry: string | null }[]>([]);
   const [kitChoice, setKitChoice] = useState('');
+  /** When the kept plan was saved (shown so it's clear it was kept); null = nothing kept. */
+  const [keptAt, setKeptAt] = useState<string | null>(null);
+  // Nothing is saved until the kept draft has been read (else the empty start would overwrite it).
+  const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
-    fetch(`/api/projects/${projectId}/plan`).then((r) => r.json()).then((j) => setKits(j.kits ?? [])).catch(() => {});
+    let live = true;
+    fetch(`/api/projects/${projectId}/plan`).then((r) => r.json()).then((j: { kits?: typeof kits; draft?: PlanDraft | null }) => {
+      if (!live) return;
+      setKits(j.kits ?? []);
+      const d = j.draft;
+      if (d) {
+        setMode(d.mode); setKitChoice(d.kitChoice); setUrl(d.url); setUsePhotos(d.usePhotos);
+        if (d.plan) { setPlan(d.plan as Plan); setPages(new Set(d.pages)); setKeptAt(d.savedAt ?? null); }
+      }
+    }).catch(() => {}).finally(() => { if (live) setHydrated(true); });
+    return () => { live = false; };
   }, [projectId]);
+
+  // Keep the draft: saved shortly after each change, and at once when the card closes (tab switch).
+  const draftUrl = `/api/projects/${projectId}/plan`;
+  const pending = useRef<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flush = useCallback(() => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    const body = pending.current;
+    pending.current = null;
+    if (body) void fetch(draftUrl, { method: 'PUT', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(() => {});
+  }, [draftUrl]);
+  const saveDraft = useCallback((draft: PlanDraft | null) => {
+    pending.current = JSON.stringify({ draft });
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 600);
+  }, [flush]);
+  useEffect(() => () => flush(), [flush]);
+  useEffect(() => {
+    if (!hydrated) return;
+    saveDraft({ mode, kitChoice, url, usePhotos, plan, pages: [...pages] });
+  }, [hydrated, mode, kitChoice, url, usePhotos, plan, pages, saveDraft]);
+  const discardPlan = () => { setPlan(null); setKeptAt(null); };
 
   const makePlan = async () => {
     setBusy('Making a plan…');
@@ -78,6 +117,7 @@ export function PlanCard({ projectId, hasSite, onDone, language: savedLanguage }
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       const p = j.plan as Plan;
       setPlan(p);
+      setKeptAt(null);
       setExistingPages(Number(j.existingPages ?? 0));
       setPages(new Set(p.pages));
     } catch (e) {
@@ -157,6 +197,9 @@ export function PlanCard({ projectId, hasSite, onDone, language: savedLanguage }
         const pr = await fetch(`/api/projects/${pid}/pages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, start: 'kit', photos: usePhotos }) });
         if (!pr.ok) { const pj = await readJson(pr); throw new Error(`Home page is done, but the page "${title}" failed: ${pj.error || pr.status}. You can add it later in the editor.`); }
       }
+      // The plan is used: it is not kept any more (the kit and mode choices stay).
+      setPlan(null);
+      setKeptAt(null);
       setDone(true);
       await onDone();
     } catch (e) {
@@ -229,6 +272,12 @@ export function PlanCard({ projectId, hasSite, onDone, language: savedLanguage }
         {!plan && !busy && <p className="text-sm text-muted-foreground">Choose how to build and which kit, then click <strong>Make a plan</strong>. Changing a choice clears the plan so the new choice is always used.</p>}
         {plan && (
           <div className="space-y-3 rounded-lg border bg-muted/40 p-3 text-sm" data-testid="plan">
+            {keptAt && (
+              <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="plan-kept">
+                Your plan from {new Date(keptAt).toLocaleString()} was kept; it stays until you generate the website. If you changed the business details or photos since, make another plan to use them.
+                <button type="button" className="underline" onClick={discardPlan} data-testid="plan-discard">Discard this plan</button>
+              </p>
+            )}
             <p><span className="font-medium">Template kit:</span> {plan.kitName}</p>
             <p className="text-muted-foreground">{plan.reason}{plan.aiUsed || plan.mode === 'url' ? '' : ' (AI was not available, so the kit was chosen by matching words.)'}</p>
             {(plan.mode === 'mix' || plan.mode === 'url') && (

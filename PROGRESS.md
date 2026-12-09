@@ -303,6 +303,13 @@ Betel asked: "make sure that you have followed every step. And double check, ple
   - First run of the new script failed (17/18): it ran against the previous deployment. My "is it live?" check was wrong (the API answers 401 for any path when logged out, so old and new looked the same). Now I check the Vercel deployment state instead.
 - To verify: a real Instagram export; WordPress publish with the photos; "Read the captions with AI" live; generation with AI on the fixed fill (AI replaces most texts anyway).
 
+## 9 Dec 2026 — The plan is kept (Betel's report)
+- Problem (Stated by Betel): after "Make a plan" and moving a kit, she went to the Social tab; back on Overview the plan and the kit choice were gone and had to be made again.
+- Cause (Verified): the plan lived only in the Plan card's memory; switching tabs unmounts the card.
+- Fix: the plan card's choices (mode, kit, URL, use photos), the plan itself and the page ticks are saved to the project (new column `Project.planDraft`, JSONB, checked with zod in `src/lib/generator/plan-draft.ts`; GET/PUT on `/api/projects/[id]/plan`, 100 KB cap, own projects only). Saved 0.6 s after each change and at once when leaving the tab. Coming back shows "Your plan from before is kept" with a "Discard this plan" button. After a successful generate the plan is cleared (the choices stay).
+- Tokens (Verified from code): "Make a plan" with a kit chosen in the list uses no AI. "AI recommendation" uses one small AI request. So re-making a plan with a chosen kit cost nothing; with the AI recommendation it cost one request.
+- Verified: tsc, lint, **524 unit tests**, `npm run build`; `scripts/e2e/preview-plan-draft.mjs` on the preview (see below).
+
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
 - 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.

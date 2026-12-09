@@ -1,12 +1,17 @@
 /**
  * POST /api/projects/:id/plan { mode: 'single' | 'mix' }
  * A plan to show before generating: which kit and why, which sections (mix), which pages.
- * One small AI request (kit choice + page ideas); works without AI too.
+ * One small AI request (kit choice + page ideas) when no kit is chosen; works without AI too.
+ *
+ * GET → { kits, draft }: the kits to choose from and the saved plan draft (if any).
+ * PUT { draft | null } → keep / clear the draft (src/lib/generator/plan-draft.ts).
  */
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/auth/server';
+import { Prisma } from '@prisma/client';
 import { listPlanKits, makePlan, makeUrlPlan } from '@/lib/generator/plan';
+import { PlanDraftSchema, readPlanDraft } from '@/lib/generator/plan-draft';
 import { SiteFetchError } from '@/lib/url-import/fetch-site';
 import { UnsafeUrlError } from '@/lib/security/safe-url';
 
@@ -43,7 +48,24 @@ export async function GET(_r: Request, { params }: { params: Promise<{ id: strin
   const auth = await requireUser();
   if (auth instanceof NextResponse) return auth;
   const { id } = await params;
-  const project = await prisma.project.findFirst({ where: { id, userId: auth.appUser.id }, select: { id: true } });
+  const project = await prisma.project.findFirst({ where: { id, userId: auth.appUser.id }, select: { id: true, planDraft: true } });
   if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
-  return NextResponse.json({ kits: await listPlanKits() });
+  return NextResponse.json({ kits: await listPlanKits(), draft: readPlanDraft(project.planDraft) });
+}
+
+/** PUT: keep the plan draft (or clear it with { draft: null }). */
+export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireUser();
+  if (auth instanceof NextResponse) return auth;
+  const { id } = await params;
+  const raw = await request.text();
+  if (raw.length > 100_000) return NextResponse.json({ error: 'Plan too large' }, { status: 413 });
+  const body = (() => { try { return JSON.parse(raw) as { draft?: unknown }; } catch { return null; } })();
+  if (!body || !('draft' in body)) return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
+  const parsed = body.draft === null ? null : PlanDraftSchema.safeParse(body.draft);
+  if (parsed && !parsed.success) return NextResponse.json({ error: 'Invalid plan' }, { status: 400 });
+  const draft = parsed ? { ...parsed.data, savedAt: new Date().toISOString() } : null;
+  const r = await prisma.project.updateMany({ where: { id, userId: auth.appUser.id }, data: { planDraft: draft ?? Prisma.DbNull } });
+  if (!r.count) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+  return NextResponse.json({ success: true, savedAt: draft?.savedAt ?? null });
 }
