@@ -8,7 +8,7 @@ import { requireUser } from '../auth/server';
 import { generateSite, STALE_GENERATION_MS, type GenerateOptions } from './v2';
 import { PlanInput } from './plan';
 
-export async function handleGenerate(projectId: string | undefined, options: { useAI?: boolean; plan?: unknown; replacePages?: boolean } = {}): Promise<NextResponse> {
+export async function handleGenerate(projectId: string | undefined, options: { useAI?: boolean; plan?: unknown; replacePages?: boolean; photos?: boolean } = {}): Promise<NextResponse> {
   const auth = await requireUser();
   if (auth instanceof NextResponse) return auth;
   if (!projectId) return NextResponse.json({ success: false, error: 'Project ID required' }, { status: 400 });
@@ -26,7 +26,7 @@ export async function handleGenerate(projectId: string | undefined, options: { u
   }
 
   // A plan from the "Plan my website" card: kit + (mix) section ids.
-  const gen: GenerateOptions = { useAI: options.useAI };
+  const gen: GenerateOptions = { useAI: options.useAI, photos: options.photos };
   if (options.plan !== undefined) {
     const plan = PlanInput.safeParse(options.plan);
     if (!plan.success) {

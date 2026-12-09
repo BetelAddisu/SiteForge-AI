@@ -8,6 +8,8 @@
  *  5. save      – elementorData + kitSettings + generatedContent, status PREVIEW
  * Failures set status FAILED with a message; the caller reports a real error.
  */
+import { photosForBusiness, trackDownloads } from '../photos/library';
+import { replacePhotos } from '../photos/replace';
 import { Prisma } from '@prisma/client';
 import type { Project, Template, TemplateKit } from '@prisma/client';
 import { prisma } from '../prisma';
@@ -163,6 +165,19 @@ export interface GenerateOptions {
   brandFallback?: BrandInput;
   /** The caller will re-create the other pages: delete the old ones together with saving the new home. */
   replacePages?: boolean;
+  /** Replace the kit's demo pictures with photos from the library that fit the business (default on). */
+  photos?: boolean;
+}
+
+/** Library photos instead of the kit's demo pictures (no-op when the library is empty). */
+async function withLibraryPhotos(sections: { node: EditorNode; role?: string }[], project: Pick<Project, 'industry' | 'description' | 'businessName' | 'businessInfo'>): Promise<{ nodes: EditorNode[]; replaced: number }> {
+  const info = (project.businessInfo as Record<string, unknown> | null) ?? {};
+  const services = Array.isArray(info.services) ? (info.services as unknown[]).filter((x) => typeof x === 'string').join(' ') : '';
+  const photos = await photosForBusiness([project.industry, project.description, project.businessName, services].filter(Boolean).join(' ')).catch(() => []);
+  if (!photos.length) return { nodes: sections.map((s) => s.node), replaced: 0 };
+  const r = replacePhotos(sections, photos);
+  if (r.replaced) trackDownloads(photos.slice(0, Math.min(photos.length, r.replaced)));
+  return r;
 }
 
 async function loadSectionsById(ids: string[]): Promise<{ node: EditorNode; role: SectionRole }[]> {
@@ -215,6 +230,7 @@ export async function generateSite(projectId: string, opts: GenerateOptions = {}
 
     await setStep('BUILD_PAGE');
     let elements = applySlots(sections.map((s) => s.node), slots, replacements);
+    if (opts.photos !== false) elements = (await withLibraryPhotos(elements.map((node, i) => ({ node, role: sections[i]?.role })), project)).nodes;
     elements = applySocialLinks(elements, profile.socialLinks);
     elements = sweepLorem(elements, profile).tree;
     // The business's own logo replaces the kit's logo.
@@ -274,7 +290,7 @@ export function isStaleGeneration(project: Pick<Project, 'status' | 'updatedAt'>
  * without its header/footer (those are shared), with text written by AI
  * (falling back to the user's details). Null if the kit has no such page.
  */
-export async function buildKitPage(project: Project, title: string, match: RegExp, opts: { useAI?: boolean } = {}): Promise<EditorNode[] | null> {
+export async function buildKitPage(project: Project, title: string, match: RegExp, opts: { useAI?: boolean; photos?: boolean } = {}): Promise<EditorNode[] | null> {
   if (!project.kitId) return null;
   const templates = await prisma.template.findMany({ where: { kitId: project.kitId }, select: { id: true, name: true, category: true } });
   const t = templates.find((x) => match.test(x.name) && !['header', 'footer', 'error', 'coming-soon', 'global-styles'].includes(x.category));
@@ -290,6 +306,7 @@ export async function buildKitPage(project: Project, title: string, match: RegEx
     if (r?.used) Object.assign(replacements, r.replacements);
   }
   let elements = applySlots(body.map((s) => s.node), slots, replacements);
+  if (opts.photos !== false) elements = (await withLibraryPhotos(elements.map((node, i) => ({ node, role: body[i]?.role })), project)).nodes;
   elements = applySocialLinks(elements, profile.socialLinks);
   const brandIn = brandFromProject(project);
   if (brandIn) {

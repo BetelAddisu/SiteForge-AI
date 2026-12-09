@@ -8,7 +8,7 @@ export const maxDuration = 300; // big kit pages + AI text can take over a minut
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await request.json().catch(() => ({}));
-  return handleGenerate(id, { useAI: body?.useAI !== false, plan: body?.plan, replacePages: body?.replacePages === true });
+  return handleGenerate(id, { useAI: body?.useAI !== false, plan: body?.plan, replacePages: body?.replacePages === true, photos: body?.photos !== false });
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {

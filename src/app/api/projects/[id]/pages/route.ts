@@ -69,7 +69,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   let note: string | undefined;
   if (start === 'kit') {
     const match = PAGE_SUGGESTIONS.find((s) => s.kinds.test(title))?.kinds ?? new RegExp(slugify(title).replace(/-/g, '.?') || 'x^', 'i');
-    elements = await buildKitPage(r.project, title, match);
+    elements = await buildKitPage(r.project, title, match, { photos: body?.photos !== false });
     if (!elements) note = 'The kit has no page like this, so it starts with a title. Add sections from the library.';
   }
   if (!elements) {

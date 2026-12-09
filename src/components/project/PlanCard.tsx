@@ -45,6 +45,8 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
   const [keepText, setKeepText] = useState(false);
   const [keepImages, setKeepImages] = useState(false);
   const needsRights = keepText || keepImages;
+  // Library photos that fit the business instead of the kit's demo pictures.
+  const [usePhotos, setUsePhotos] = useState(true);
   const [copyLink, setCopyLink] = useState<string | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [existingPages, setExistingPages] = useState(0);
@@ -139,13 +141,13 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
     try {
       setBusy('Building the home page and writing its text…');
       const pid = await target(plan.mode === 'url' ? `rebuilt from ${host()}` : plan.mode === 'mix' ? 'mixed kits' : plan.kitName.split(' - ')[0]);
-      const r = await fetch(`/api/projects/${pid}/generate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: { mode: plan.mode, kitId: plan.kitId, sections: plan.sections.map((s) => ({ id: s.id, role: s.role })), ...(plan.siteStyle ? { siteStyle: plan.siteStyle } : {}) }, replacePages: true }) });
+      const r = await fetch(`/api/projects/${pid}/generate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: { mode: plan.mode, kitId: plan.kitId, sections: plan.sections.map((s) => ({ id: s.id, role: s.role })), ...(plan.siteStyle ? { siteStyle: plan.siteStyle } : {}) }, replacePages: true, photos: usePhotos }) });
       const j = await readJson(r);
       if (!r.ok || !j.success) throw new Error(j.error || `Error ${r.status}`);
       const list = [...pages];
       for (const [i, title] of list.entries()) {
         setBusy(`Page ${i + 1} of ${list.length}: ${title}…`);
-        const pr = await fetch(`/api/projects/${pid}/pages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, start: 'kit' }) });
+        const pr = await fetch(`/api/projects/${pid}/pages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, start: 'kit', photos: usePhotos }) });
         if (!pr.ok) { const pj = await readJson(pr); throw new Error(`Home page is done, but the page "${title}" failed: ${pj.error || pr.status}. You can add it later in the editor.`); }
       }
       setDone(true);
@@ -209,6 +211,7 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
         )}
         <div className="flex flex-wrap gap-4 text-sm">
           <label className="flex items-center gap-2"><input type="checkbox" checked={asCopy} onChange={(e) => setAsCopy(e.target.checked)} data-testid="plan-as-copy" /> Put the result in a new project (keeps this one; good for comparing versions)</label>
+          {mode !== 'url' && <label className="flex items-center gap-2"><input type="checkbox" checked={usePhotos} onChange={(e) => setUsePhotos(e.target.checked)} data-testid="plan-photos" /> Photos for my business instead of the kit&apos;s demo pictures</label>}
         </div>
 
         {!plan && !busy && <p className="text-sm text-muted-foreground">Choose how to build and which kit, then click <strong>Make a plan</strong>. Changing a choice clears the plan so the new choice is always used.</p>}

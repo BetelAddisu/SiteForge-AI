@@ -484,3 +484,26 @@ model WordPressConnection {
 //   createdAt DateTime @default(now())
 //   updatedAt DateTime @updatedAt
 // }
+
+/// Curated free photos (Unsplash) used in new websites. Only links are stored:
+/// Unsplash asks apps to hot-link their images (and it costs no storage).
+model StockPhoto {
+  id               String   @id @default(cuid())
+  provider         String   @default("unsplash")
+  providerId       String   @unique
+  topic            String   // e.g. "coffee", "office", "colourful-abstract"
+  url              String   // regular size (~1080 px)
+  thumb            String
+  width            Int
+  height           Int
+  color            String?  // dominant colour
+  alt              String?
+  photographer     String
+  photographerUrl  String?
+  downloadLocation String?  // Unsplash download tracking link
+  likes            Int      @default(0)
+  score            Float    @default(0)
+  createdAt        DateTime @default(now())
+
+  @@index([topic, score])
+}

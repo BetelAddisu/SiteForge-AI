@@ -1,6 +1,7 @@
 'use client';
 
 import { SectionLabels } from '@/components/admin/section-labels';
+import { PhotoLibrary } from '@/components/admin/photo-library';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/context';
@@ -131,6 +132,7 @@ export default function AdminPage() {
         <InviteUser />
         <LibraryImport />
         <SectionLabels />
+        <PhotoLibrary />
       </div>
 
       {/* Stats Grid */}
