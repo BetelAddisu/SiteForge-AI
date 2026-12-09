@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const SITEFORGE_FORM_TYPES = ['contact', 'booking', 'newsletter'];
+const SITEFORGE_FORM_TYPES = ['contact', 'booking', 'newsletter', 'general'];
 
 add_action('init', function () {
     register_post_type('siteforge_entry', [
@@ -60,6 +60,8 @@ function siteforge_form_fields($type) {
             return ['name' => 1, 'email' => 1, 'phone' => 0, 'service' => 0, 'date' => 1, 'time' => 0, 'message' => 0];
         case 'newsletter':
             return ['name' => 0, 'email' => 1];
+        case 'general': // forms on exact-copy pages: whatever fields the original form had
+            return ['name' => 0, 'email' => 1, 'phone' => 0, 'service' => 0, 'date' => 0, 'time' => 0, 'message' => 0];
         default:
             return ['name' => 1, 'email' => 1, 'phone' => 0, 'message' => 1];
     }
@@ -123,10 +125,14 @@ function siteforge_form_shortcode($atts) {
     echo '<p class="sf-form-status" role="status" aria-live="polite">' . ($sent ? esc_html($success) : esc_html($err)) . '</p>';
     echo '</form>';
     if ($n === 1) {
-        // Small enhancement: send without leaving the page. Without JS the form still works.
-        echo "<script>document.addEventListener('submit',function(e){var f=e.target;if(!f.classList||!f.classList.contains('sf-form'))return;e.preventDefault();var s=f.querySelector('.sf-form-status'),b=f.querySelector('button');b.disabled=true;s.textContent='Sending…';var d=new FormData(f);d.append('sf_ajax','1');fetch(f.getAttribute('action'),{method:'POST',body:d,credentials:'same-origin'}).then(function(r){return r.json().catch(function(){return null;})}).then(function(j){if(j&&j.success){f.reset();s.textContent=f.getAttribute('data-success');}else{s.textContent=(j&&j.data&&j.data.message)||'Sorry, something went wrong.';}}).catch(function(){s.textContent='Sorry, something went wrong. Please try again.';}).finally(function(){b.disabled=false;});});</script>";
+        echo siteforge_form_script();
     }
     return ob_get_clean();
+}
+
+/** Sends forms without leaving the page (without JS the form still posts normally). Runs first, so theme scripts don't take over. */
+function siteforge_form_script() {
+    return "<script>document.addEventListener('submit',function(e){var f=e.target;if(!f||!f.classList||!f.classList.contains('sf-form'))return;e.preventDefault();e.stopImmediatePropagation();var s=f.querySelector('.sf-form-status'),b=f.querySelector('button,[type=submit]');if(b)b.disabled=true;if(s)s.textContent='Sending…';var d=new FormData(f);d.append('sf_ajax','1');fetch(f.getAttribute('action'),{method:'POST',body:d,credentials:'same-origin'}).then(function(r){return r.json().catch(function(){return null;})}).then(function(j){var m=j&&j.success?f.getAttribute('data-success'):((j&&j.data&&j.data.message)||'Sorry, something went wrong.');if(j&&j.success)f.reset();if(s)s.textContent=m;else alert(m);}).catch(function(){if(s)s.textContent='Sorry, something went wrong. Please try again.';}).finally(function(){if(b)b.disabled=false;});},true);</script>";
 }
 
 function siteforge_form_fail($message, $form, $page) {
@@ -187,7 +193,7 @@ function siteforge_form_handle() {
     }
     set_transient($ip_key, $count + 1, 10 * MINUTE_IN_SECONDS);
 
-    $names = ['contact' => 'Message', 'booking' => 'Booking request', 'newsletter' => 'Newsletter sign-up'];
+    $names = ['contact' => 'Message', 'booking' => 'Booking request', 'newsletter' => 'Newsletter sign-up', 'general' => 'Message'];
     $who   = isset($values['name']) ? $values['name'] : $values['email'];
     $entry = wp_insert_post([
         'post_type'    => 'siteforge_entry',

@@ -87,6 +87,7 @@ model Project {
   aiJobs       AIJob[]
   deployments  Deployment[]
   pages        ProjectPage[]
+  copyPages    SnapshotPage[]
   
   @@index([userId])
   @@index([status])
@@ -118,6 +119,28 @@ model ProjectPage {
   updatedAt     DateTime @updatedAt
 
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, slug])
+  @@index([projectId])
+}
+
+/// "Exact copy" pages: a captured web page (own HTML/CSS/JS) plus the user's text/image edits.
+model SnapshotPage {
+  id         String   @id @default(cuid())
+  projectId  String
+  slug       String   // "" = home
+  title      String
+  position   Int      @default(0)
+  sourceUrl  String
+  html       String   // captured page with data-sf-* markers
+  texts      Json     // [{ id, text, tag, kind }]
+  images     Json     // [{ id, src, alt }]
+  edits      Json     @default("{}") // { texts: {id: text}, images: {id: {src, alt}} }
+  rightsNote String?  // what the user confirmed (own site / licence) and when
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, slug])
   @@index([projectId])

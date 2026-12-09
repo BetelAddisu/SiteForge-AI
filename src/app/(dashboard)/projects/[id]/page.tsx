@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { MessagesPanel } from '@/components/project/MessagesPanel';
 import { PlanCard } from '@/components/project/PlanCard';
+import { ExactCopyCard } from '@/components/project/ExactCopyCard';
 import { BrandCard } from '@/components/project/BrandCard';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -536,6 +537,7 @@ export default function ProjectDetailPage() {
         </TabsList>
 
         <TabsContent value="overview" className="space-y-4">
+          <ExactCopyCard projectId={projectId} />
           <PlanCard projectId={projectId} hasSite={Boolean(project.elementorData)} onDone={loadProject} />
           <BrandCard projectId={projectId} logo={(project as { logo?: string | null }).logo ?? null} onDone={loadProject} />
           <Card>

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SiteForge Connector
  * Description: Lets SiteForge AI publish Elementor pages to this site (and optionally copy their images into the Media Library).
- * Version: 1.3.0
+ * Version: 1.4.0
  * Requires at least: 5.6
  * Requires PHP: 7.4
  * Author: SiteForge AI
@@ -17,9 +17,10 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SITEFORGE_CONNECTOR_VERSION', '1.3.0');
+define('SITEFORGE_CONNECTOR_VERSION', '1.4.0');
 
 require_once __DIR__ . '/forms.php';
+require_once __DIR__ . '/raw-pages.php';
 
 add_action('rest_api_init', function () {
     register_rest_route('siteforge/v1', '/status', [
@@ -55,6 +56,7 @@ function siteforge_connector_status() {
         'canUpload'         => current_user_can('upload_files'),
         'forms'             => true,
         'menus'             => true,
+        'rawPages'          => true,
     ];
 }
 

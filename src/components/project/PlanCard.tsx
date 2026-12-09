@@ -39,6 +39,8 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
   // Put the result in a new copy of the project, to compare versions side by side.
   const [asCopy, setAsCopy] = useState(hasSite);
   const [result, setResult] = useState<{ id: string; name: string } | null>(null);
+  const [rights, setRights] = useState(false);
+  const [copyLink, setCopyLink] = useState<string | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [existingPages, setExistingPages] = useState(0);
   const [pages, setPages] = useState<Set<string>>(new Set());
@@ -105,6 +107,25 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
     }
   };
 
+  /** Exact copy: the page's own HTML/CSS/JS, edited in a separate simple editor. */
+  const exactCopy = async () => {
+    if (!url.trim() || !rights) return;
+    setError(null); setDone(false); setResult(null); setCopyLink(null);
+    try {
+      setBusy('Copying the website exactly (home + menu pages)… (up to 2 minutes)');
+      const id = await target(`exact copy of ${host()}`);
+      const r = await fetch(`/api/projects/${id}/copy`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, rights: true, pages: true }) });
+      const j = await readJson(r);
+      if (!r.ok || !j.success) throw new Error(j.error || `Error ${r.status}`);
+      setCopyLink(`/projects/${id}/copy`);
+      await onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const generate = async () => {
     if (!plan) return;
     if (!asCopy && (hasSite || existingPages > 0) && !window.confirm(`This replaces your current home page${existingPages ? ` and your ${existingPages} other page(s)` : ''} with the new plan. Continue?`)) return;
@@ -154,7 +175,14 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
           )}
           <Button size="sm" variant="outline" onClick={makePlan} disabled={busy !== null || (mode === 'url' && !url.trim())} data-testid="make-plan">{mode === 'url' ? (plan ? 'Rebuild plan again' : 'Plan: rebuild with my templates') : plan ? 'Make another plan' : 'Make a plan'}</Button>
           {mode === 'url' && <Button size="sm" variant="outline" onClick={copyDirect} disabled={busy !== null || !url.trim()} data-testid="copy-direct">Copy directly</Button>}
+          {mode === 'url' && <Button size="sm" onClick={exactCopy} disabled={busy !== null || !url.trim() || !rights} data-testid="copy-exact" title={rights ? '' : 'Tick the licence box first'}>Exact copy</Button>}
         </div>
+        {mode === 'url' && (
+          <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900">
+            <p><strong>Exact copy</strong> keeps the site&apos;s own design and code (animations included). You change the text, images and forms in a simple editor and publish it to WordPress as is.</p>
+            <label className="mt-2 flex items-start gap-2"><input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} className="mt-1" data-testid="copy-rights" /> <span>This is my own website, or a theme I have a licence for (e.g. downloaded from Envato). Copying other people&apos;s sites exactly is not allowed.</span></label>
+          </div>
+        )}
         <div className="flex flex-wrap gap-4 text-sm">
           <label className="flex items-center gap-2"><input type="checkbox" checked={asCopy} onChange={(e) => setAsCopy(e.target.checked)} data-testid="plan-as-copy" /> Put the result in a new project (keeps this one; good for comparing versions)</label>
         </div>
@@ -191,6 +219,9 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
 
         {busy && <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="h-4 w-4 animate-spin" /> {busy}</p>}
         {error && <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        {copyLink && (
+          <p className="text-sm text-green-700" data-testid="copy-done">Copied. <Link className="font-medium underline" href={copyLink}>Open the exact-copy editor</Link> to change texts, images and forms.</p>
+        )}
         {done && (
           <p className="text-sm text-green-700" data-testid="plan-done">
             Done. {result ? <><Link className="underline" href={`/projects/${result.id}`}>Open “{result.name}”</Link> (new project) · </> : null}<Link className="underline" href={`/projects/${result?.id ?? projectId}/editor`}>Open the editor</Link> to check every page, or use the Design check there.

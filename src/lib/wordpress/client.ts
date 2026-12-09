@@ -35,6 +35,8 @@ export interface ConnectorStatus {
   forms?: boolean;
   /** Connector 1.2+: site menus for multi-page sites. */
   menus?: boolean;
+  /** Connector 1.4+: exact-copy (full HTML) pages. */
+  rawPages?: boolean;
 }
 
 export interface FormEntry {
@@ -122,6 +124,11 @@ export class WordPressClient {
 
   async publishPage(page: { id?: number; title: string; slug?: string; status: 'draft' | 'publish'; elementorData: unknown[]; html?: string; importImages?: boolean; notifyEmail?: string; fullPage?: boolean; css?: string; fontsUrl?: string }): Promise<PublishResult> {
     return this.request<PublishResult>('/siteforge/v1/pages', { method: 'POST', body: JSON.stringify(page) });
+  }
+
+  /** Save an exact-copy page (Connector 1.4+). */
+  async saveRawPage(page: { id?: number; title: string; slug: string; status: 'draft' | 'publish'; html: string; group: string; key: string; notifyEmail?: string; copyAssets?: boolean }): Promise<{ id: number; status: string; link: string; stylesheetsCopied: number }> {
+    return this.request('/siteforge/v1/raw-page', { method: 'POST', body: JSON.stringify(page) });
   }
 
   /** Create/update the site menu (Connector 1.2+). Items in order. */
