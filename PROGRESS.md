@@ -308,7 +308,8 @@ Betel asked: "make sure that you have followed every step. And double check, ple
 - Cause (Verified): the plan lived only in the Plan card's memory; switching tabs unmounts the card.
 - Fix: the plan card's choices (mode, kit, URL, use photos), the plan itself and the page ticks are saved to the project (new column `Project.planDraft`, JSONB, checked with zod in `src/lib/generator/plan-draft.ts`; GET/PUT on `/api/projects/[id]/plan`, 100 KB cap, own projects only). Saved 0.6 s after each change and at once when leaving the tab. Coming back shows "Your plan from before is kept" with a "Discard this plan" button. After a successful generate the plan is cleared (the choices stay).
 - Tokens (Verified from code): "Make a plan" with a kit chosen in the list uses no AI. "AI recommendation" uses one small AI request. So re-making a plan with a chosen kit cost nothing; with the AI recommendation it cost one request.
-- Verified: tsc, lint, **524 unit tests**, `npm run build`; `scripts/e2e/preview-plan-draft.mjs` on the preview (see below).
+- Also fixed: when the kit is picked in the list, the plan no longer says "(AI was not available, so the kit was chosen by matching words)". That was wrong, because no AI is asked in that case (seen in the screenshot `docs/social/plan-kept.png`).
+- Verified: tsc, lint, **524 unit tests**, `npm run build`; `scripts/e2e/preview-plan-draft.mjs` **9/9** on the preview (commit e5d3d21): plan made with a chosen kit, a page unticked, Social tab and back → plan, kit and ticks kept, "kept" note shown; reload → still kept; Discard → gone after reload. Rerun after the note fix below.
 
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).

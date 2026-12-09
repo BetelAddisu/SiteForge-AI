@@ -38,6 +38,8 @@ export interface SitePlan {
   /** Extra pages to create after the home page. */
   pages: string[];
   aiUsed: boolean;
+  /** The user picked the kit in the list (no AI asked). */
+  kitChosen?: boolean;
   /** URL plans: the copied site's colours/fonts (used when you set no brand) and address. */
   siteStyle?: { colors: Record<string, string | undefined>; fonts: Record<string, string | undefined> };
   sourceUrl?: string;
@@ -152,7 +154,7 @@ export async function makePlan(project: Project, mode: PlanMode, chosenKitId?: s
   const chosen = chosenKitId ? await prisma.templateKit.findFirst({ where: { id: chosenKitId, importStatus: 'COMPLETE' }, select: { id: true, name: true, industry: true } }) : null;
   if (chosen) {
     const sections = mode === 'mix' ? await mixSections(profile, chosen.name, feed) : [];
-    return { mode, kitId: chosen.id, kitName: chosen.name, reason: mode === 'mix' ? `You chose this kit. Header, footer, colours and fonts come from it; the page sections are the best matches from ${new Set(sections.map((s) => s.kitName)).size} kits.${toneNote}` : 'You chose this kit.', sections, pages, aiUsed: false };
+    return { mode, kitId: chosen.id, kitName: chosen.name, reason: mode === 'mix' ? `You chose this kit. Header, footer, colours and fonts come from it; the page sections are the best matches from ${new Set(sections.map((s) => s.kitName)).size} kits.${toneNote}` : 'You chose this kit.', sections, pages, aiUsed: false, kitChosen: true };
   }
 
   const ai = await generateJson(KitChoice, `You help choose a website template kit for a small business.

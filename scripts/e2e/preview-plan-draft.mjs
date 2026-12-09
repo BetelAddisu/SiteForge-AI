@@ -35,7 +35,7 @@ try {
   await page.click('[data-testid=make-plan]');
   await page.locator('[data-testid=plan]').waitFor();
   const planText = await page.locator('[data-testid=plan]').innerText();
-  check('plan made with the chosen kit, no AI', planText.includes(kitName.split(' (')[0]) && /You chose this kit/.test(planText), planText.split('\n').slice(0, 2).join(' | '));
+  check('plan made with the chosen kit, no AI', planText.includes(kitName.split(' (')[0]) && /You chose this kit/.test(planText) && !/AI was not available/.test(planText), planText.split('\n').slice(0, 2).join(' | '));
   const saved = putDone();
   await page.locator('[data-testid=plan] input[type=checkbox]').first().uncheck();
   check('change saved to the project', Boolean(await saved));

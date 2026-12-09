@@ -22,6 +22,7 @@ export const PlanDraftSchema = z.object({
     sections: z.array(z.object({ id: str(64), role: str(30), title: str(300), kitName: str(300), matchedTo: str(300).optional() })).max(20),
     pages: z.array(str(60)).max(20),
     aiUsed: z.boolean(),
+    kitChosen: z.boolean().optional(),
     siteStyle: z.object({ colors: z.record(str(40).optional()), fonts: z.record(str(120).optional()) }).optional(),
     sourceUrl: str(500).optional(),
   }).nullable(),

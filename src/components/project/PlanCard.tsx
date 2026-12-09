@@ -24,6 +24,7 @@ interface Plan {
   sections: { id: string; role: string; title: string; kitName: string; matchedTo?: string }[];
   pages: string[];
   aiUsed: boolean;
+  kitChosen?: boolean;
 }
 
 /** Read a response as JSON; a timeout/crash page from the host becomes a clear message. */
@@ -279,7 +280,7 @@ export function PlanCard({ projectId, hasSite, onDone, language: savedLanguage }
               </p>
             )}
             <p><span className="font-medium">Template kit:</span> {plan.kitName}</p>
-            <p className="text-muted-foreground">{plan.reason}{plan.aiUsed || plan.mode === 'url' ? '' : ' (AI was not available, so the kit was chosen by matching words.)'}</p>
+            <p className="text-muted-foreground">{plan.reason}{plan.aiUsed || plan.kitChosen || plan.reason.startsWith('You chose this kit') || plan.mode === 'url' ? '' : ' (AI was not available, so the kit was chosen by matching words.)'}</p>
             {(plan.mode === 'mix' || plan.mode === 'url') && (
               <div>
                 <p className="font-medium">Home page sections</p>
