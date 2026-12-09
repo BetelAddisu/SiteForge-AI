@@ -235,6 +235,41 @@ Betel: connection OK; AI check Gemini/Groq/Cloudflare OK, OpenRouter rate-limite
   - The existing connector already saves embedded images to the Media Library (Verified in plugin code), so no plugin update is needed for this.
   - Waiting for Betel's decisions (PRD section 9).
 
+- **Phase 14a, social import: built, reviewed and fixed (9 Dec)**. New **Social** tab on each project. Plan and details: `docs/prd/06-social-import.md` (section "Built in 14a").
+  - What it does:
+    - Upload client photos, or open an Instagram "Download your information" ZIP in the browser. Private messages are never listed or uploaded, and split exports are read together.
+    - The server re-encodes every photo into three sizes in R2, which drops EXIF and GPS.
+    - The tab shows the look of the feed (light, warmth, colourfulness, mood, palette) and suggests brand colours.
+    - Three separate buttons: Use photos on the site, Use colours (website + brand guide, with undo), Save profile details.
+    - New sites use the ticked photos automatically, and in mix mode the plan prefers sections matching the feed's light/dark tone.
+    - Photos reach previews, the editor and WordPress as embedded images (the connector already saves those to the Media Library).
+  - Independent review: no security holes found (every route checks ownership; photo references can't reach another project). It found 10 defects; all are fixed, plus 3 of mine:
+    - undo colours used to turn the site purple;
+    - embedded photos could exceed the response size limit;
+    - whole ZIP loaded into memory;
+    - follower names could be read as the profile;
+    - "Use photos" overwrote pictures the user added;
+    - double image decode;
+    - duplicates not ticked again, and empty imports kept;
+    - files left behind when saving failed, and limits only checked in the browser;
+    - unstable order and stale UI state;
+    - Amharic in the app UI had no font;
+    - the brand colour was picked by area alone.
+  - Verified:
+    - tsc, lint, 494 unit tests and `npm run build` pass;
+    - `scripts/e2e/preview-social.mjs` passed 28/28 on the preview with a synthetic two-part export: import, look, details, duplicate handling, generation with the client's photos (12 embedded), Use photos (12 replaced), colours on the built site and undo back to exactly the kit's colours, editor canvas, delete, no page errors;
+    - screenshots in `docs/social/`.
+  - One earlier run of the same script stopped at step 7 (Social tab not found within 60 s, while a newer deployment was going live). The two runs after it passed. Cause not proven.
+  - **To verify:**
+    - a real Instagram export (Meta doesn't document the layout; the reader finds photos and texts by shape, not by file name);
+    - a WordPress publish with the photos;
+    - the template-demo picture check (`src/lib/photos/demo-hosts.ts`) on the full library: it scans section JSON inside the database. Speed on 147 MB not measured.
+  - **Found, not caused by this work:** in this run the generator picked the "Coffeeine" kit, and its hero renders badly in the preview and the editor (`docs/social/social-site-generated.png`):
+    - the business name goes into two overlapping headings (probably a decorative background heading);
+    - a "Featured Image" post-widget placeholder stays;
+    - one picture shows "Image unavailable" (the test blocks outside hosts, so this may only be the test).
+    - Needs its own look (Phase 13 generation quality).
+
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
 - 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.

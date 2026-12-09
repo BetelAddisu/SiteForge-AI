@@ -75,6 +75,8 @@ const page = await context.newPage(); page.setDefaultTimeout(60000);
 const errors = []; page.on('pageerror', (e) => errors.push(e.message.slice(0, 160)));
 const results = []; const check = (n, ok, d = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${d ? '  — ' + d : ''}`); };
 const get = (url) => page.evaluate(async (u) => { const r = await fetch(u); return { status: r.status, type: r.headers.get('content-type'), body: r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text() }; }, url);
+/** The app scrolls inside its own panel, so "fullPage" shows one screen: use a tall window instead. */
+const tallShot = async (path) => { await page.setViewportSize({ width: 1440, height: 2700 }); await page.waitForTimeout(600); await page.screenshot({ path }); await page.setViewportSize({ width: 1440, height: 900 }); };
 const message = async () => (await page.locator('[data-testid=social-message]').textContent({ timeout: 120000 })) ?? '';
 
 let projectId = null;
@@ -139,7 +141,7 @@ try {
   await message();
   const proj = (await get(`/api/projects/${projectId}`)).body.project ?? (await get(`/api/projects/${projectId}`)).body;
   check('details saved (phone, website, Instagram link)', proj?.businessInfo?.contact?.phone === '+251 911 223344' && proj?.businessInfo?.website === 'https://addisroastery.example' && /instagram\.com\/addis\.roastery/.test(proj?.businessInfo?.socialLinks?.instagram ?? ''), JSON.stringify(proj?.businessInfo ?? {}).slice(0, 200));
-  await page.screenshot({ path: `${shots}/social-imported.png`, fullPage: true });
+  await tallShot(`${shots}/social-imported.png`);
 
   // 5. Colours → brand guide, then undo
   const before = (await get(`/api/projects/${projectId}/brand`)).body.brand.colors;
@@ -183,7 +185,7 @@ try {
   await message();
   const s2 = await site();
   check('colours: undo on the site restores the kit colours exactly', s2.kit === s0.kit && JSON.stringify(s2.brand) === JSON.stringify(s0.brand) && s2.guide.primary === s0.guide.primary, `${s2.guide.primary} / ${JSON.stringify(s2.brand)}`);
-  await page.screenshot({ path: `${shots}/social-site-tab.png`, fullPage: true });
+  await tallShot(`${shots}/social-site-tab.png`);
 
   // 8. Editor canvas shows the photos
   await page.goto(`${origin}/projects/${projectId}/editor`); await page.waitForLoadState('networkidle').catch(() => {});
@@ -200,7 +202,7 @@ try {
   await page.click('[data-testid=tab-social]');
   await page.locator('[data-testid=social-look]').waitFor();
   await page.waitForTimeout(800);
-  await page.screenshot({ path: `${shots}/social-dark.png`, fullPage: true });
+  await tallShot(`${shots}/social-dark.png`);
   await page.emulateMedia({ colorScheme: 'light' });
 
   // 10. Delete the export import
@@ -213,6 +215,8 @@ try {
   check('no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
 } catch (e) {
   check('script ran to the end', false, String(e.message).slice(0, 300));
+  await page.screenshot({ path: join(work, 'failure.png'), fullPage: true }).catch(() => {});
+  console.log(`failure screenshot: ${join(work, 'failure.png')} at ${page.url()}`);
 } finally {
   if (projectId && !process.env.KEEP) {
     const del = await page.evaluate(async (id) => (await fetch(`/api/projects/${id}`, { method: 'DELETE' })).status, projectId).catch(() => 'error');
