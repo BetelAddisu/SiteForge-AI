@@ -269,6 +269,16 @@ Betel: connection OK; AI check Gemini/Groq/Cloudflare OK, OpenRouter rate-limite
     - a "Featured Image" post-widget placeholder stays;
     - one picture shows "Image unavailable" (the test blocks outside hosts, so this may only be the test).
     - Needs its own look (Phase 13 generation quality).
+  - Looked into it (9 Dec, Verified in code and with a rebuilt Coffeeine page; two throwaway test projects, both deleted):
+    - The cause is the fallback text fill used when AI is not used (`deterministicFill(..., { replaceAll: true })` in `src/lib/generator/fill.ts`). With no services in the profile, every heading after the first per section becomes the business name and every text the description.
+    - That hits decorative "watermark" headings (absolutely positioned, see-through colour, e.g. Coffeeine's "COFFEEINE"), year headings ("1989", "1998") and second lines of a title, so big names overlap.
+    - It also treats an option value of the animated-text widget ("underline-zigzag") as text, and turns a phone number into the description when the profile has no phone.
+    - All browser tests generate with AI off (to save the Gemini quota), so their screenshots show this worst case. With AI the texts differ (not checked today).
+    - Proposed fix, waiting for Betel's go-ahead:
+      - leave decorative/absolute headings, numbers and years as short neutral text (or as they are);
+      - only one heading per section gets the business name, the others get role-based phrases;
+      - skip option values of animated-text widgets;
+      - leave phone/email slots empty-safe instead of the description.
 
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
