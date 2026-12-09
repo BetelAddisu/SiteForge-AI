@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { LayoutDashboard, FileStack, FolderOpen, Wand2, Settings, Gauge, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
+import { LayoutDashboard, FileStack, FolderOpen, Wand2, Settings, Gauge, ChevronLeft, ChevronRight, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 const navigation = [
@@ -16,9 +16,10 @@ const navigation = [
 
 const adminNavigation = [{ name: 'Admin', href: '/admin', icon: Gauge }];
 
-export function Sidebar() {
+export function Sidebar({ mobile = false, onClose }: { mobile?: boolean; onClose?: () => void } = {}) {
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
+  const [small, setCollapsed] = useState(false);
+  const collapsed = small && !mobile;
   // Remember the choice per browser.
   useEffect(() => { try { setCollapsed(localStorage.getItem('sf-sidebar') === 'small'); } catch { /* ignore */ } }, []);
   const toggle = () => setCollapsed((c) => { try { localStorage.setItem('sf-sidebar', c ? 'wide' : 'small'); } catch { /* ignore */ } return !c; });
@@ -38,13 +39,15 @@ export function Sidebar() {
   };
 
   return (
-    <aside className={cn('flex h-screen shrink-0 flex-col bg-[#0f0d1a] text-slate-300 transition-all duration-300', collapsed ? 'w-[76px]' : 'w-64')}>
+    <aside className={cn('flex h-screen shrink-0 flex-col bg-[#0f0d1a] text-slate-300 transition-all duration-300', collapsed ? 'w-[76px]' : 'w-64', mobile && 'w-72 shadow-2xl')}>
       <div className="flex h-16 items-center justify-between px-4">
         <Link href="/dashboard" className="flex items-center gap-2.5">
           <span className="sf-gradient flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-lg shadow-violet-900/40"><Sparkles className="h-5 w-5" /></span>
           {!collapsed && <span className="text-[15px] font-bold tracking-tight text-white">SiteForge<span className="text-violet-400"> AI</span></span>}
         </Link>
-        {!collapsed && (
+        {mobile ? (
+          <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-white" aria-label="Close menu"><X className="h-5 w-5" /></button>
+        ) : !collapsed && (
           <button onClick={toggle} className="rounded-lg p-1.5 text-slate-500 hover:bg-white/5 hover:text-white" aria-label="Collapse sidebar"><ChevronLeft className="h-4 w-4" /></button>
         )}
       </div>

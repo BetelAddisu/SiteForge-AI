@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Loader2, Sparkles } from 'lucide-react';
+import { Copy, Layers, LayoutTemplate, Loader2, Sparkles } from 'lucide-react';
 
 interface Plan {
   mode: 'single' | 'mix' | 'url';
@@ -159,23 +159,33 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
         <CardDescription>See which template and sections will be used, and which pages will be made, before anything is generated. AI writes the text for every page.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex flex-wrap gap-4 text-sm" role="radiogroup" aria-label="How to build">
-          <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'single'} onChange={() => { setMode('single'); setPlan(null); }} /> One template kit</label>
-          <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'mix'} onChange={() => { setMode('mix'); setPlan(null); }} /> Mix the best sections from several kits</label>
-          <label className="flex items-center gap-2"><input type="radio" name="plan-mode" checked={mode === 'url'} onChange={() => { setMode('url'); setPlan(null); }} data-testid="plan-mode-url" /> Copy a website I like</label>
+        <div className="grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="How to build">
+          {([
+            { id: 'single', title: 'One template kit', text: 'A complete, consistent design from one kit.', icon: LayoutTemplate },
+            { id: 'mix', title: 'Mix several kits', text: 'The best section of each type, in one colour scheme.', icon: Layers },
+            { id: 'url', title: 'Copy a website I like', text: 'Rebuild it with your kits, or make an exact copy.', icon: Copy },
+          ] as const).map((o) => (
+            <label key={o.id} className={`relative flex cursor-pointer gap-3 rounded-xl border p-4 transition ${mode === o.id ? 'border-primary bg-accent/60 ring-1 ring-primary' : 'hover:border-primary/40 hover:bg-muted/40'}`}>
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${mode === o.id ? 'sf-gradient text-white' : 'bg-muted text-foreground/70'}`}><o.icon className="h-4 w-4" /></span>
+              <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{o.title}</span><span className="block text-xs text-muted-foreground">{o.text}</span></span>
+              <input type="radio" name="plan-mode" className="mt-1 accent-[hsl(var(--primary))]" checked={mode === o.id} onChange={() => { setMode(o.id); setPlan(null); }} {...(o.id === 'url' ? { 'data-testid': 'plan-mode-url' } : {})} />
+            </label>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
           {mode === 'url' ? (
-            <input className="min-w-[16rem] flex-1 rounded-md border px-2 py-1 text-sm" value={url} onChange={(e) => { setUrl(e.target.value); setPlan(null); }} placeholder="https://www.example.com" data-testid="plan-url" />
+            <input className="h-10 min-w-[16rem] flex-1 rounded-xl border bg-card px-3 text-sm" value={url} onChange={(e) => { setUrl(e.target.value); setPlan(null); }} placeholder="https://www.example.com" data-testid="plan-url" />
           ) : (
-          <label className="flex items-center gap-2">Template kit
-            <select className="max-w-[18rem] rounded-md border px-2 py-1 text-sm" value={kitChoice} onChange={(e) => { setKitChoice(e.target.value); setPlan(null); }} data-testid="plan-kit">
+          <label className="flex flex-1 items-center gap-2 text-muted-foreground">Template kit
+            <select className="h-10 max-w-[22rem] flex-1 rounded-xl border bg-card px-3 text-sm text-foreground" value={kitChoice} onChange={(e) => { setKitChoice(e.target.value); setPlan(null); }} data-testid="plan-kit">
               <option value="">AI recommendation</option>
               {kits.map((k) => <option key={k.id} value={k.id}>{k.name}{k.industry ? ` (${k.industry})` : ''}</option>)}
             </select>
           </label>
           )}
-          <Button size="sm" variant="outline" onClick={makePlan} disabled={busy !== null || (mode === 'url' && !url.trim())} data-testid="make-plan">{mode === 'url' ? (plan ? 'Rebuild plan again' : 'Plan: rebuild with my templates') : plan ? 'Make another plan' : 'Make a plan'}</Button>
-          {mode === 'url' && <Button size="sm" variant="outline" onClick={copyDirect} disabled={busy !== null || !url.trim()} data-testid="copy-direct">Copy directly</Button>}
-          {mode === 'url' && <Button size="sm" onClick={exactCopy} disabled={busy !== null || !url.trim() || !rights} data-testid="copy-exact" title={rights ? '' : 'Tick the licence box first'}>Exact copy</Button>}
+          <Button variant={mode === 'url' ? 'outline' : 'default'} onClick={makePlan} disabled={busy !== null || (mode === 'url' && !url.trim())} data-testid="make-plan">{mode === 'url' ? (plan ? 'Rebuild plan again' : 'Plan: rebuild with my templates') : plan ? 'Make another plan' : 'Make a plan'}</Button>
+          {mode === 'url' && <Button variant="outline" onClick={copyDirect} disabled={busy !== null || !url.trim()} data-testid="copy-direct">Copy directly</Button>}
+          {mode === 'url' && <Button onClick={exactCopy} disabled={busy !== null || !url.trim() || !rights} data-testid="copy-exact" title={rights ? '' : 'Tick the licence box first'}>Exact copy</Button>}
         </div>
         {mode === 'url' && (
           <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900">

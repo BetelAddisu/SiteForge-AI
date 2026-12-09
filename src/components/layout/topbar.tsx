@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Bell, User, Search, LogOut, LogIn, UserPlus } from 'lucide-react';
+import { Bell, Menu, User, Search, LogOut, LogIn, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -18,7 +18,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAuth } from '@/lib/auth/context';
 import { cn } from '@/lib/utils';
 
-export function Topbar() {
+export function Topbar({ onMenu }: { onMenu?: () => void } = {}) {
   const { user, signOut, loading } = useAuth();
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -38,7 +38,8 @@ export function Topbar() {
   };
 
   return (
-    <header className="flex h-16 items-center justify-between border-b bg-card/80 px-6 backdrop-blur">
+    <header className="flex h-16 items-center justify-between gap-3 border-b bg-card/80 px-4 backdrop-blur md:px-6">
+      {onMenu && <button onClick={onMenu} className="rounded-lg p-2 text-foreground/70 hover:bg-muted md:hidden" aria-label="Open menu" data-testid="menu-open"><Menu className="h-5 w-5" /></button>}
       {/* Search: finds projects by name */}
       <form className="flex flex-1 items-center" onSubmit={(e) => { e.preventDefault(); const q = new FormData(e.currentTarget).get('q'); router.push(`/projects${q ? `?q=${encodeURIComponent(String(q))}` : ''}`); }}>
         <div className="relative w-full max-w-md">
@@ -48,7 +49,7 @@ export function Topbar() {
       </form>
 
       {/* Actions */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 md:gap-4">
         {/* Notifications - only show if user is logged in */}
         {user && (
           <DropdownMenu>
