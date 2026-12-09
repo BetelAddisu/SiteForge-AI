@@ -1,4 +1,4 @@
-import { TEMPLATES, contrast, shade, textOn, tint, type BrandGuide, type TemplateStyle } from '@/lib/brand/guide';
+import { ETHIOPIC_SANS, ETHIOPIC_SERIF, TEMPLATES, contrast, shade, textOn, tint, type BrandGuide, type TemplateStyle } from '@/lib/brand/guide';
 
 export interface Tokens {
   style: TemplateStyle;
@@ -20,7 +20,9 @@ export interface Tokens {
   ink: string;
 }
 
-export const fontStack = (family: string, serifish = false) => `'${family.replace(/'/g, '')}', ${serifish ? 'Georgia, serif' : 'system-ui, -apple-system, Segoe UI, sans-serif'}`;
+/** Brand font first, then an Ethiopic font for Amharic letters, then the system fonts. */
+export const fontStack = (family: string, serifish = false) =>
+  `'${family.replace(/'/g, '')}', ${serifish ? `'${ETHIOPIC_SERIF}', '${ETHIOPIC_SANS}', Georgia, serif` : `'${ETHIOPIC_SANS}', system-ui, -apple-system, Segoe UI, sans-serif`}`;
 
 export function tokens(b: BrandGuide): Tokens {
   const style = TEMPLATES[b.template];

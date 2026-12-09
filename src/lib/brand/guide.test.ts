@@ -27,9 +27,12 @@ describe('brand data', () => {
     expect(b.texts.mission).toBe('Flowers');
     expect(b.name).toBe('Addis Bloom');
   });
-  it('builds a Google Fonts link only for Google fonts', () => {
+  it('builds a Google Fonts link for Google fonts plus Ethiopic letters', () => {
     const b = normalizeBrand({ fonts: { heading: { family: 'Playfair Display' }, body: { family: 'Mine', source: 'upload', key: 'brand-fonts/p1/abc.woff2' } } }, { businessName: 'X' });
-    expect(googleFontsUrl(b)).toBe('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@300;400;500;600;700;800;900&display=swap');
+    const url = googleFontsUrl(b)!;
+    expect(url).toContain('family=Playfair+Display:wght@300');
+    expect(url).toContain('family=Noto+Sans+Ethiopic:');
+    expect(url).not.toContain('Mine');
     expect(b.fonts.body.source).toBe('upload');
   });
   it('recognises font files by their first bytes', () => {

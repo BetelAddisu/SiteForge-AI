@@ -150,7 +150,7 @@ export function BrandStudio({ projectId }: { projectId: string }) {
     if (!brand) return;
     setApplyBusy(true); setApplyMsg(null);
     try {
-      const fonts = Object.fromEntries((['heading', 'body'] as const).filter((k) => brand.fonts[k].source === 'google').map((k) => [k, brand.fonts[k].family]));
+      const fonts = Object.fromEntries((['heading', 'body'] as const).map((k) => [k, brand.fonts[k].family]));
       const r = await fetch(`/api/projects/${projectId}/apply-brand`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ ...(data?.logo ? { logo: data.logo } : {}), colors: { primary: brand.colors.primary, secondary: brand.colors.secondary, accent: brand.colors.accent, text: brand.colors.dark }, fonts }),
@@ -158,7 +158,7 @@ export function BrandStudio({ projectId }: { projectId: string }) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       const uploaded = (['heading', 'body'] as const).some((k) => brand.fonts[k].source === 'upload');
-      setApplyMsg(`Done. ${data?.siteReady ? 'Your site now uses this logo, these colours and fonts. Check the Preview tab, then send the pages to WordPress again.' : 'They will be used when you build the site.'}${uploaded ? ' Uploaded fonts stay in the guideline only; the website keeps Google fonts.' : ''}`);
+      setApplyMsg(`Done. ${data?.siteReady ? 'Your site now uses this logo, these colours and fonts. Check the Preview tab, then send the pages to WordPress again.' : 'They will be used when you build the site.'}${uploaded ? ' Uploaded fonts are used too: the preview loads them, and WordPress gets the font files when you send the pages (needs SiteForge Connector 1.5).' : ''}`);
     } catch (e) { setApplyMsg(e instanceof Error ? e.message : String(e)); } finally { setApplyBusy(false); }
   };
 

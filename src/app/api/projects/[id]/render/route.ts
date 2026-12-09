@@ -4,6 +4,7 @@ import { createServerSupabaseClient } from '@/lib/database/server-supabase';
 import { renderElementorToHtml, type ElementorNode } from '@/lib/preview/render';
 import { HOME, buildMenu } from '@/lib/pages/site';
 import { getComposedPage, listPages } from '@/lib/pages/store';
+import { previewFonts } from '@/lib/fonts/server';
 
 /**
  * Renders a project's actual generated Elementor content as a live HTML
@@ -55,6 +56,8 @@ export async function GET(
       // Kit colours/fonts (with the user's brand applied) — without this the
       // page falls back to generic colours and fonts.
       globalKitPageSettings: (project.kitSettings as Record<string, unknown> | null) ?? undefined,
+      // Uploaded brand fonts + Amharic letters.
+      fonts: await previewFonts(project, elements),
     });
 
     const download = url.searchParams.get('download');

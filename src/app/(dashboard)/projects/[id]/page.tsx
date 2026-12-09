@@ -366,6 +366,7 @@ export default function ProjectDetailPage() {
       let failedImages = 0;
       let home: { link: string; editLink: string } | null = null;
       let lastStatus = '';
+      let fontsNeedUpdate = false;
       for (const [i, pg] of pages.entries()) {
         if (pages.length > 1) setPublishSuccess(`Sending page ${i + 1} of ${pages.length}: ${pg.title}…`);
         const response = await fetch(`/api/projects/${project.id}/publish`, {
@@ -378,6 +379,7 @@ export default function ProjectDetailPage() {
         images += data.page?.images?.imported ?? 0;
         failedImages += data.page?.images?.failed ?? 0;
         lastStatus = data.page?.status ?? lastStatus;
+        if (data.connector?.fontsNeedUpdate) fontsNeedUpdate = true;
         if (pg.slug === '' && data.page?.link) home = { link: data.page.link, editLink: data.page.editLink };
       }
       let menuNote = '';
@@ -388,7 +390,8 @@ export default function ProjectDetailPage() {
       }
       setPublishSuccess(
         `${lastStatus === 'publish' ? 'Published' : 'Saved as drafts'} on WordPress${pages.length > 1 ? ` (${pages.length} pages)` : ''}.` +
-        (images || failedImages ? ` Images copied to your Media Library: ${images}${failedImages ? ` (${failedImages} could not be copied)` : ''}.` : '') + menuNote
+        (images || failedImages ? ` Images copied to your Media Library: ${images}${failedImages ? ` (${failedImages} could not be copied)` : ''}.` : '') + menuNote +
+        (fontsNeedUpdate ? ' Your uploaded fonts or the Amharic font were not sent: update the SiteForge Connector plugin to 1.5 (Settings → WordPress → download, then Plugins → Add New → Upload → Replace) and send again.' : '')
       );
       if (home) setPublishLinks(home);
       void loadSendPages();
@@ -543,7 +546,7 @@ export default function ProjectDetailPage() {
 
         <TabsContent value="overview" className="space-y-4">
           <ExactCopyCard projectId={projectId} />
-          <PlanCard projectId={projectId} hasSite={Boolean(project.elementorData)} onDone={loadProject} />
+          <PlanCard projectId={projectId} hasSite={Boolean(project.elementorData)} onDone={loadProject} language={((project as { businessInfo?: { contentPreferences?: { language?: string } } | null }).businessInfo?.contentPreferences?.language) ?? undefined} />
           <BrandCard projectId={projectId} logo={(project as { logo?: string | null }).logo ?? null} onDone={loadProject} />
           <Card>
             <CardHeader>

@@ -18,6 +18,7 @@ import { profileFromProject } from '@/lib/generator/v2';
 import { HOME, asSiteParts } from '@/lib/pages/site';
 import { getComposedPage, listPages } from '@/lib/pages/store';
 import { hasOwnHeader, setNavMenus, siteMenuSlug } from '@/lib/pages/publish';
+import { publishFonts } from '@/lib/fonts/server';
 
 export const maxDuration = 120;
 
@@ -66,6 +67,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const slugOf = (d: { logs: unknown }) => ((d.logs as { slug?: string } | null)?.slug ?? HOME);
     const previous = deployments.find((d) => { try { return d.wordpressUrl && sameSite(d.wordpressUrl, connection.siteUrl) && slugOf(d) === pageSlug; } catch { return false; } });
     const wantPublish = body?.status === 'publish';
+    // Uploaded brand fonts and the Amharic font travel with the page (connector 1.5+ saves them in the site).
+    const pf = await publishFonts(project, baked);
+    const fontsNeedUpdate = pf.fonts.length > 0 && !status.fonts;
     const result = await client.publishPage({
       id: previous?.pageId ? Number(previous.pageId) || undefined : undefined,
       title: pageSlug === HOME ? project.businessName : pageInfo.title,
@@ -78,11 +82,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       // Form messages from this page go to the business email (else WordPress's admin email).
       notifyEmail: profile.contact?.email || '',
       // The kit's colours/fonts/theme styles, so the page doesn't take the WordPress site's own kit look.
-      ...(kitSettings ? kitStylesForPublish(kitSettings) : {}),
+      ...(kitSettings ? kitStylesForPublish(kitSettings, pf.families) : {}),
+      ...(status.fonts ? { fonts: pf.fonts, fontCss: pf.fontCss } : {}),
     });
     await recordDeployment(id, result.id, result.link, pageSlug);
     if (result.status === 'publish' && pageSlug === HOME) await prisma.project.update({ where: { id }, data: { status: 'PUBLISHED' } });
-    return NextResponse.json({ success: true, page: result, connector: { version: status.version, elementorPro: Boolean(status.elementorPro) }, slug: pageSlug, forms: { onPage: withForms, converted: forms.converted, notifyEmail: profile.contact?.email || null } });
+    return NextResponse.json({ success: true, page: result, connector: { version: status.version, elementorPro: Boolean(status.elementorPro), ...(fontsNeedUpdate ? { fontsNeedUpdate: true } : {}) }, slug: pageSlug, forms: { onPage: withForms, converted: forms.converted, notifyEmail: profile.contact?.email || null } });
   } catch (error) {
     if (error instanceof WordPressError) return NextResponse.json({ error: error.message, code: error.code }, { status: 502 });
     if (error instanceof UnsafeUrlError) return NextResponse.json({ error: `That site address can't be used: ${error.message}` }, { status: 400 });

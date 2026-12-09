@@ -25,7 +25,7 @@ export function buildPrompt(slots: Slot[], p: BusinessProfile, instruction = '')
     fullAddress(p.contact) && `Address: ${fullAddress(p.contact)}`,
     p.stylePreset && `Style: ${p.stylePreset}`,
     p.tone && `Tone: ${p.tone}`,
-    p.language && `Write in: ${p.language}`,
+    p.language && `Write in: ${p.language}${/amharic|tigrinya/i.test(p.language) ? ' (Ethiopic script, ፊደል; keep the business name, email, phone and web addresses as they are)' : ''}`,
   ].filter(Boolean).join('\n');
 
   const rows = slots

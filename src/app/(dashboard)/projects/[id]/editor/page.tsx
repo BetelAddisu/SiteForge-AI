@@ -12,7 +12,7 @@ import { PageBar } from '@/components/editor/PageBar';
 
 interface ProjectData {
   elementorData: ElementorData;
-  renderOptions?: { title?: string; brandTokens?: BrandTokens; globalKitPageSettings?: Record<string, unknown> };
+  renderOptions?: { title?: string; brandTokens?: BrandTokens; globalKitPageSettings?: Record<string, unknown>; fontFiles?: { family: string; url: string; format?: string }[] };
   project: {
     id: string;
     businessName: string;

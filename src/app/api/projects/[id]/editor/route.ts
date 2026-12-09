@@ -10,6 +10,7 @@ import { validateElementorJson, type ElementorNode } from '@/lib/elementor/parse
 import type { EditorNode } from '@/lib/editor/tree';
 import { FOOTER, HEADER, HOME, asSiteParts, buildMenu } from '@/lib/pages/site';
 import { getPageElements, listPages, savePageElements } from '@/lib/pages/store';
+import { brandFontLinks } from '@/lib/fonts/server';
 
 async function load(id: string) {
   const auth = await requireUser();
@@ -47,6 +48,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         title: project.businessName,
         brandTokens: project.brandTokens ?? undefined,
         globalKitPageSettings: project.kitSettings ?? undefined,
+        fontFiles: brandFontLinks(project),
       },
     });
   } catch (error) {

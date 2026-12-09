@@ -26,6 +26,7 @@ import {
 import { collectResponsiveCss, type ResponsiveNode } from '../responsive';
 import { esc, upgradeAssetUrls } from './values';
 import { resolvedStylesFromKit } from './widgets';
+import { ethiopicFaces, fontFamiliesInCss, fontFamiliesInElementor, googleFontsHref, hasEthiopic, uploadedFaces, type FontFace } from '../../fonts/web-fonts';
 
 export interface BrandTokens {
   colors?: { primary?: string; secondary?: string; accent?: string };
@@ -45,6 +46,11 @@ export interface RenderDocumentOptions {
   resolveTemplate?: (templateId: string) => ElementorNode[] | null;
   /** The site's pages for navigation menus. */
   menu?: { label: string; href: string; active?: boolean }[];
+  /**
+   * Uploaded brand fonts (@font-face; never sent to Google Fonts) and where the Amharic font is.
+   * ethiopicSrc is only used when the page contains Ethiopic letters (a function: read lazily).
+   */
+  fonts?: { faces?: FontFace[]; ethiopicSrc?: string | (() => string | null) };
 }
 
 /**
@@ -67,17 +73,15 @@ export function renderDocument(elements: ElementorNode[], options: RenderDocumen
   const headingFont = resolved.defaultFonts.heading || brandTokens?.typography?.headingFont || 'system-ui, sans-serif';
   const bodyFont = resolved.defaultFonts.body || brandTokens?.typography?.bodyFont || 'system-ui, sans-serif';
 
-  // Build a Google Fonts link from the kit's actual font families
+  // Build a Google Fonts link from the kit's and the widgets' font families (uploaded fonts left out).
   const kitFonts = new Set<string>();
-  Object.values(resolved.typography).forEach(t => {
-    if (t.fontFamily && !t.fontFamily.includes(',') && !t.fontFamily.includes(' ')) {
-      kitFonts.add(t.fontFamily);
-    }
-  });
-  if (headingFont && !headingFont.includes(',') && !headingFont.includes(' ')) kitFonts.add(headingFont);
-  if (bodyFont && !bodyFont.includes(',') && !bodyFont.includes(' ')) kitFonts.add(bodyFont);
+  Object.values(resolved.typography).forEach(t => { if (t.fontFamily) kitFonts.add(t.fontFamily); });
+  kitFonts.add(headingFont); kitFonts.add(bodyFont);
+  fontFamiliesInElementor(elements, kitFonts);
   kitFonts.add('Roboto');
-  const googleFontsLink = `<link href="https://fonts.googleapis.com/css2?family=${Array.from(kitFonts).map(f => `${encodeURIComponent(f)}:wght@400;500;600;700`).join('&family=')}&display=swap" rel="stylesheet" />`;
+  const uploaded = (options.fonts?.faces ?? []).map((f) => f.family);
+  const fontsHref = googleFontsHref(kitFonts, uploaded);
+  const googleFontsLink = fontsHref ? `<link href="${esc(fontsHref)}" rel="stylesheet" />` : '';
 
   // ---- Engine stylesheet (per-element rules, wrapper-scoped selectors) ----
   const ss = new Stylesheet();
@@ -114,6 +118,14 @@ export function renderDocument(elements: ElementorNode[], options: RenderDocumen
 
   const cssVars = buildKitCssVars(resolved, kitStyles.defaultGenericFonts || 'Sans-serif');
 
+  // Uploaded brand fonts, and Amharic letters for every font on the page (only when it has Amharic).
+  let fontFaceCss = uploadedFaces(options.fonts?.faces ?? []);
+  const ethSrc = options.fonts?.ethiopicSrc;
+  if (ethSrc && hasEthiopic(body)) {
+    const src = typeof ethSrc === 'function' ? ethSrc() : ethSrc;
+    if (src) fontFaceCss += '\n' + ethiopicFaces([...kitFonts, ...fontFamiliesInCss(generatedCss), ...fontFamiliesInCss(staticCss), 'Roboto'], src);
+  }
+
   return upgradeAssetUrls(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -121,6 +133,7 @@ export function renderDocument(elements: ElementorNode[], options: RenderDocumen
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${esc(options?.title || 'Website Preview')}</title>
 ${googleFontsLink}
+${fontFaceCss ? `<style id="sf-font-faces">${guardCss(fontFaceCss)}</style>` : ''}
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js" defer></script>
 <style>${guardCss(`
@@ -770,7 +783,8 @@ function buildStaticCss(
 export function kitSiteCss(
   globalKitPageSettings: Record<string, unknown> | undefined,
   extractKit: RenderDocumentOptions['extractKit'],
-  scope = 'body.siteforge-page'
+  scope = 'body.siteforge-page',
+  uploadedFamilies: string[] = []
 ): { css: string; fontsUrl: string } {
   const kitStyles = extractKit([], globalKitPageSettings);
   const resolved = resolveKitStyles(kitStyles);
@@ -778,7 +792,7 @@ export function kitSiteCss(
   Object.values(resolved.typography).forEach((t) => { if (t.fontFamily && /^[A-Za-z0-9 ]+$/.test(t.fontFamily)) fonts.add(t.fontFamily); });
   if (resolved.defaultFonts.heading && /^[A-Za-z0-9 ]+$/.test(resolved.defaultFonts.heading)) fonts.add(resolved.defaultFonts.heading);
   if (resolved.defaultFonts.body && /^[A-Za-z0-9 ]+$/.test(resolved.defaultFonts.body)) fonts.add(resolved.defaultFonts.body);
-  const fontsUrl = fonts.size ? `https://fonts.googleapis.com/css2?${[...fonts].map((f) => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:wght@400;500;600;700`).join('&')}&display=swap` : '';
+  const fontsUrl = googleFontsHref(fonts, uploadedFamilies);
   const ss = new Stylesheet();
   buildKitThemeCss(globalKitPageSettings || {}, resolved.colors, ss, scope);
   const vars = buildKitCssVars(resolved, kitStyles.defaultGenericFonts || 'Sans-serif');

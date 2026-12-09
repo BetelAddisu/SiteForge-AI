@@ -23,6 +23,7 @@ import { FORM_TYPES, buildShortcode, formLabel, formSection, parseShortcode, typ
 import { Field, sanitizeRichText } from './fields';
 import { SectionLibrary } from './SectionLibrary';
 import { livePatchFor } from '@/lib/editor/live-patch';
+import { useCanvasFonts, type FontLink } from './useCanvasFonts';
 
 export type ElementorElement = EditorNode;
 
@@ -51,7 +52,7 @@ export default function ElementorEditor({
   projectId?: string;
   initialData: ElementorData;
   onSave: (data: ElementorData) => Promise<void>;
-  renderOptions?: { title?: string; brandTokens?: BrandTokens; globalKitPageSettings?: Record<string, unknown> };
+  renderOptions?: { title?: string; brandTokens?: BrandTokens; globalKitPageSettings?: Record<string, unknown>; fontFiles?: FontLink[] };
   /** Multi-page sites: the shared header/footer, shown around the page but edited separately. */
   frame?: { before: EditorNode[]; after: EditorNode[] };
   /** The site's pages, for navigation menus on the canvas. */
@@ -249,11 +250,12 @@ export default function ElementorEditor({
   // Text edits are shown instantly via sf-patch, so the full redraw can wait.
   const quickEdit = useRef(false);
 
+  const canvasFonts = useCanvasFonts(renderOptions?.fontFiles, tree);
   useEffect(() => {
     const run = () => {
       try {
         const all = frame ? [...frame.before, ...tree, ...frame.after] : tree;
-        const html = renderElementorToHtml(all as ElementorNode[], { ...renderOptions, menu });
+        const html = renderElementorToHtml(all as ElementorNode[], { ...renderOptions, menu, fonts: canvasFonts });
         const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
         pendingNonce.current = nonce;
         retries.current = 0;
@@ -273,7 +275,7 @@ export default function ElementorEditor({
     quickEdit.current = false;
     const t = setTimeout(run, delay);
     return () => clearTimeout(t);
-  }, [tree, renderOptions, frame, menu]);
+  }, [tree, renderOptions, frame, menu, canvasFonts]);
 
   // Chrome occasionally ignores a srcdoc set while the iframe is still doing
   // its first (blank) load, leaving the canvas empty. The iframe is only

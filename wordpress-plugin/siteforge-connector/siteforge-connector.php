@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SiteForge Connector
  * Description: Lets SiteForge AI publish Elementor pages to this site (and optionally copy their images into the Media Library).
- * Version: 1.4.1
+ * Version: 1.5.0
  * Requires at least: 5.6
  * Requires PHP: 7.4
  * Author: SiteForge AI
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SITEFORGE_CONNECTOR_VERSION', '1.4.1');
+define('SITEFORGE_CONNECTOR_VERSION', '1.5.0');
 
 require_once __DIR__ . '/forms.php';
 require_once __DIR__ . '/raw-pages.php';
@@ -57,6 +57,7 @@ function siteforge_connector_status() {
         'forms'             => true,
         'menus'             => true,
         'rawPages'          => true,
+        'fonts'             => true,
     ];
 }
 
@@ -133,6 +134,15 @@ function siteforge_connector_save_page(WP_REST_Request $request) {
             update_post_meta($page_id, '_siteforge_fonts', esc_url_raw($fonts));
         } else {
             delete_post_meta($page_id, '_siteforge_fonts');
+        }
+    }
+    // Font files sent with the page (uploaded brand fonts, the Amharic font), saved in this site.
+    if (isset($params['fontCss'])) {
+        $faces = siteforge_connector_save_fonts(isset($params['fonts']) && is_array($params['fonts']) ? $params['fonts'] : [], (string) $params['fontCss']);
+        if ($faces !== '') {
+            update_post_meta($page_id, '_siteforge_fontfaces', wp_slash($faces));
+        } else {
+            delete_post_meta($page_id, '_siteforge_fontfaces');
         }
     }
     // Where this page's form messages are emailed (set by an editor, never by visitors).
@@ -309,13 +319,76 @@ add_action('wp_head', function () {
     $id    = get_queried_object_id();
     $fonts = get_post_meta($id, '_siteforge_fonts', true);
     $css   = get_post_meta($id, '_siteforge_css', true);
+    $faces = get_post_meta($id, '_siteforge_fontfaces', true);
     if ($fonts) {
         echo '<link rel="stylesheet" id="siteforge-fonts" href="' . esc_url($fonts) . '">' . "\n";
+    }
+    if ($faces) {
+        echo '<style id="siteforge-font-faces">' . str_replace('<', '\\3c ', $faces) . "</style>\n";
     }
     if ($css) {
         echo '<style id="siteforge-kit">' . str_replace('<', '\\3c ', $css) . "</style>\n";
     }
 }, 100);
+
+/**
+ * Save font files (base64, max 4 files of 3 MB) in uploads/siteforge-fonts/ (same file = same name,
+ * so it is stored once) and return the @font-face CSS with each "siteforge-font:<name>" link
+ * replaced by the saved file's address. Only @font-face rules are kept.
+ */
+function siteforge_connector_save_fonts($fonts, $font_css) {
+    if (!current_user_can('upload_files')) {
+        return '';
+    }
+    $up = wp_upload_dir();
+    if (!empty($up['error'])) {
+        return '';
+    }
+    $dir     = trailingslashit($up['basedir']) . 'siteforge-fonts';
+    $dir_url = trailingslashit($up['baseurl']) . 'siteforge-fonts';
+    $urls    = [];
+    foreach (array_slice($fonts, 0, 4) as $font) {
+        $name   = isset($font['name']) ? preg_replace('/[^a-z0-9\-]/', '', strtolower((string) $font['name'])) : '';
+        $format = isset($font['format']) ? (string) $font['format'] : '';
+        $raw    = isset($font['data']) ? base64_decode((string) $font['data'], true) : false;
+        if ($name === '' || $raw === false || strlen($raw) > 3000000 || !in_array($format, ['woff2', 'woff', 'ttf', 'otf'], true)) {
+            continue;
+        }
+        // Must really be a font file of that type (first bytes).
+        $sig = substr($raw, 0, 4);
+        $ok  = ($format === 'woff2' && $sig === 'wOF2') || ($format === 'woff' && $sig === 'wOFF')
+            || ($format === 'ttf' && ($sig === "\x00\x01\x00\x00" || $sig === 'true')) || ($format === 'otf' && $sig === 'OTTO');
+        if (!$ok) {
+            continue;
+        }
+        if (!wp_mkdir_p($dir)) {
+            return '';
+        }
+        $file = sha1($raw) . '.' . $format;
+        if (!file_exists($dir . '/' . $file) && file_put_contents($dir . '/' . $file, $raw) === false) {
+            continue;
+        }
+        $urls[$name] = $dir_url . '/' . $file;
+    }
+    $out = [];
+    if (preg_match_all('/@font-face\s*\{[^{}<]*\}/i', $font_css, $m)) {
+        foreach ($m[0] as $rule) {
+            $missing = false;
+            $rule    = preg_replace_callback('/url\(\s*"siteforge-font:([a-z0-9\-]+)"\s*\)/', function ($x) use ($urls, &$missing) {
+                if (!isset($urls[$x[1]])) {
+                    $missing = true;
+                    return 'url("")';
+                }
+                return 'url("' . esc_url_raw($urls[$x[1]]) . '")';
+            }, $rule);
+            // Rules may only point at the files saved here.
+            if (!$missing && !preg_match('/url\(\s*(?!["\']?' . preg_quote($dir_url, '/') . ')/i', $rule)) {
+                $out[] = $rule;
+            }
+        }
+    }
+    return mb_substr(implode("\n", $out), 0, 200000);
+}
 
 /** Save a base64 PNG/JPEG/WebP (max 1.5 MB) to the Media Library; the same image is reused. */
 function siteforge_connector_save_data_image($data_url, $type) {

@@ -7,7 +7,7 @@
  * column widths, section backgrounds/overlays, and shape dividers.
  */
 
-import { renderDocument, kitSiteCss } from './engine/document';
+import { renderDocument, kitSiteCss, type RenderDocumentOptions } from './engine/document';
 
 export interface ElementorNode {
   id: string;
@@ -362,9 +362,11 @@ export function renderElementorToHtml(
     globalKitPageSettings?: Record<string, unknown>;
     resolveTemplate?: (templateId: string) => ElementorNode[] | null;
     menu?: { label: string; href: string; active?: boolean }[];
+    fonts?: RenderDocumentOptions['fonts'];
   }
 ): string {
   return renderDocument(elements, {
+    fonts: options?.fonts,
     title: options?.title,
     brandTokens: options?.brandTokens,
     globalKitPageSettings: options?.globalKitPageSettings,
@@ -375,6 +377,6 @@ export function renderElementorToHtml(
 }
 
 /** Kit-wide styles (colours, fonts, theme styles) to send along when publishing to WordPress. */
-export function kitStylesForPublish(globalKitPageSettings: Record<string, unknown> | undefined): { css: string; fontsUrl: string } {
-  return kitSiteCss(globalKitPageSettings, extractKitStyles);
+export function kitStylesForPublish(globalKitPageSettings: Record<string, unknown> | undefined, uploadedFamilies: string[] = []): { css: string; fontsUrl: string } {
+  return kitSiteCss(globalKitPageSettings, extractKitStyles, 'body.siteforge-page', uploadedFamilies);
 }

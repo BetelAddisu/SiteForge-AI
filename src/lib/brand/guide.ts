@@ -152,9 +152,13 @@ export function normalizeBrand(raw: unknown, project: { businessName: string; br
 }
 
 /** Google Fonts stylesheet for the brand's Google fonts (uploaded fonts are loaded separately). */
+/** Ethiopic (Amharic, Tigrinya) letters: Google serves these with a unicode-range, so English-only
+ *  pages never download them. Used as the fallback after every brand font. */
+export const ETHIOPIC_SANS = 'Noto Sans Ethiopic';
+export const ETHIOPIC_SERIF = 'Noto Serif Ethiopic';
+
 export function googleFontsUrl(b: Pick<BrandGuide, 'fonts'>): string | null {
-  const fams = [...new Set([b.fonts.heading, b.fonts.body].filter((x) => x.source === 'google').map((x) => x.family))];
-  if (!fams.length) return null;
+  const fams = [...new Set([...[b.fonts.heading, b.fonts.body].filter((x) => x.source === 'google').map((x) => x.family), ETHIOPIC_SANS, ETHIOPIC_SERIF])];
   return `https://fonts.googleapis.com/css2?${fams.map((f) => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:wght@300;400;500;600;700;800;900`).join('&')}&display=swap`;
 }
 

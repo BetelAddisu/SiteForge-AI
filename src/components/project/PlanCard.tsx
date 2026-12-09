@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Copy, Layers, LayoutTemplate, Loader2, Sparkles } from 'lucide-react';
+import { SITE_LANGUAGES } from '@/lib/fonts/web-fonts';
 
 interface Plan {
   mode: 'single' | 'mix' | 'url';
@@ -33,7 +34,7 @@ async function readJson(r: Response): Promise<Record<string, unknown> & { error?
 
 const ROLE: Record<string, string> = { hero: 'Hero', about: 'About', services: 'Services', features: 'Features', stats: 'Numbers', testimonials: 'Testimonials', cta: 'Call to action', contact: 'Contact' };
 
-export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; hasSite: boolean; onDone: () => void | Promise<void> }) {
+export function PlanCard({ projectId, hasSite, onDone, language: savedLanguage }: { projectId: string; hasSite: boolean; onDone: () => void | Promise<void>; language?: string }) {
   const [mode, setMode] = useState<'single' | 'mix' | 'url'>('single');
   const [url, setUrl] = useState('');
   // Put the result in a new copy of the project, to compare versions side by side.
@@ -47,6 +48,12 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
   const needsRights = keepText || keepImages;
   // Library photos that fit the business instead of the kit's demo pictures.
   const [usePhotos, setUsePhotos] = useState(true);
+  const [language, setLanguage] = useState(savedLanguage || 'English');
+  useEffect(() => { if (savedLanguage) setLanguage(savedLanguage); }, [savedLanguage]);
+  const changeLanguage = (v: string) => {
+    setLanguage(v);
+    void fetch(`/api/projects/${projectId}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ language: v }) });
+  };
   const [copyLink, setCopyLink] = useState<string | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [existingPages, setExistingPages] = useState(0);
@@ -212,6 +219,11 @@ export function PlanCard({ projectId, hasSite, onDone }: { projectId: string; ha
         <div className="flex flex-wrap gap-4 text-sm">
           <label className="flex items-center gap-2"><input type="checkbox" checked={asCopy} onChange={(e) => setAsCopy(e.target.checked)} data-testid="plan-as-copy" /> Put the result in a new project (keeps this one; good for comparing versions)</label>
           {mode !== 'url' && <label className="flex items-center gap-2"><input type="checkbox" checked={usePhotos} onChange={(e) => setUsePhotos(e.target.checked)} data-testid="plan-photos" /> Photos for my business instead of the kit&apos;s demo pictures</label>}
+          <label className="flex items-center gap-2">Texts in
+            <select className="h-8 rounded-md border bg-card px-2 text-sm text-foreground" value={language} onChange={(e) => changeLanguage(e.target.value)} data-testid="plan-language">
+              {SITE_LANGUAGES.map((l) => <option key={l} value={l}>{l === 'Amharic' ? 'Amharic (አማርኛ)' : l === 'Tigrinya' ? 'Tigrinya (ትግርኛ)' : l}</option>)}
+            </select>
+          </label>
         </div>
 
         {!plan && !busy && <p className="text-sm text-muted-foreground">Choose how to build and which kit, then click <strong>Make a plan</strong>. Changing a choice clears the plan so the new choice is always used.</p>}

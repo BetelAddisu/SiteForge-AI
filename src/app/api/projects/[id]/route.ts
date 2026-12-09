@@ -2,6 +2,7 @@ import { validLogo } from '@/lib/brand/logo';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createServerSupabaseClient } from '@/lib/database/server-supabase';
+import { SITE_LANGUAGES } from '@/lib/fonts/web-fonts';
 
 export async function GET(
   request: Request,
@@ -81,7 +82,10 @@ export async function PATCH(
       generatedContent,
       elementorData,
       logo,
+      language,
     } = body;
+    // Language of the website texts (AI writes in it): merged into businessInfo.contentPreferences.
+    if (language !== undefined && !(typeof language === 'string' && SITE_LANGUAGES.includes(language))) return NextResponse.json({ error: 'Unknown language' }, { status: 400 });
     const logoValue = validLogo(logo);
     if (logo !== undefined && logoValue === undefined) return NextResponse.json({ error: 'The logo must be a PNG, JPG or WebP image under 500 KB.' }, { status: 400 });
 
@@ -89,6 +93,12 @@ export async function PATCH(
       where: { id, userId: appUser.id },
     });
     if (!existing) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+
+    let info = businessInfo !== undefined ? (typeof businessInfo === 'string' ? JSON.parse(businessInfo) : businessInfo) : undefined;
+    if (language !== undefined) {
+      const base = (info ?? existing.businessInfo ?? {}) as Record<string, unknown>;
+      info = { ...base, contentPreferences: { ...((base.contentPreferences as Record<string, unknown> | undefined) ?? {}), language } };
+    }
 
     const project = await prisma.project.update({
       where: { id },
@@ -100,7 +110,7 @@ export async function PATCH(
         ...(status !== undefined && { status }),
         ...(stylePreset !== undefined && { stylePreset }),
         ...(brandColors !== undefined && { brandColors: typeof brandColors === 'string' ? JSON.parse(brandColors) : brandColors }),
-        ...(businessInfo !== undefined && { businessInfo: typeof businessInfo === 'string' ? JSON.parse(businessInfo) : businessInfo }),
+        ...(info !== undefined && { businessInfo: info }),
         ...(checkpoint !== undefined && { checkpoint }),
         ...(previewImage !== undefined && { previewImage }),
         ...(generatedContent !== undefined && { generatedContent: typeof generatedContent === 'string' ? JSON.parse(generatedContent) : generatedContent }),

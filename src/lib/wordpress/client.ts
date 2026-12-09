@@ -33,6 +33,8 @@ export interface ConnectorStatus {
   canUpload: boolean;
   /** Connector 1.1+: working forms (contact, booking, newsletter). */
   forms?: boolean;
+  /** Connector 1.5+: saves font files sent with a page (uploaded brand fonts, Amharic). */
+  fonts?: boolean;
   /** Connector 1.2+: site menus for multi-page sites. */
   menus?: boolean;
   /** Connector 1.4+: exact-copy (full HTML) pages. */
@@ -122,7 +124,7 @@ export class WordPressClient {
     }
   }
 
-  async publishPage(page: { id?: number; title: string; slug?: string; status: 'draft' | 'publish'; elementorData: unknown[]; html?: string; importImages?: boolean; notifyEmail?: string; fullPage?: boolean; css?: string; fontsUrl?: string }): Promise<PublishResult> {
+  async publishPage(page: { id?: number; title: string; slug?: string; status: 'draft' | 'publish'; elementorData: unknown[]; html?: string; importImages?: boolean; notifyEmail?: string; fullPage?: boolean; css?: string; fontsUrl?: string; fonts?: { name: string; format: string; data: string }[]; fontCss?: string }): Promise<PublishResult> {
     return this.request<PublishResult>('/siteforge/v1/pages', { method: 'POST', body: JSON.stringify(page) });
   }
 
