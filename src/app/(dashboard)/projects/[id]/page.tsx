@@ -434,16 +434,16 @@ export default function ProjectDetailPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-4">
           <Button variant="ghost" size="icon" asChild>
             <Link href="/projects">
               <ArrowLeft className="h-4 w-4" />
             </Link>
           </Button>
           <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-3xl font-bold">{project.businessName}</h1>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl font-bold tracking-tight md:text-3xl">{project.businessName}</h1>
               {getStatusBadge(project.status)}
             </div>
             <p className="text-muted-foreground capitalize">
@@ -451,7 +451,7 @@ export default function ProjectDetailPage() {
             </p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setIsEditing(!isEditing)}>
             <Edit className="mr-2 h-4 w-4" />
             {isEditing ? 'Cancel Edit' : 'Edit'}
