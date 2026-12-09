@@ -37,15 +37,19 @@ export function replacePhotos(
     typeof u === 'string' && (opts.canReplace ? opts.canReplace(u) : isDemoImageUrl(u) || Boolean(opts.alsoReplace?.(u)));
   const landscape = photos.filter((p) => p.width >= p.height);
   const portrait = photos.filter((p) => p.width < p.height);
-  let li = 0, pi = 0, replaced = 0;
-  const next = (wide: boolean): LibraryPhoto => {
-    const pool = wide || !portrait.length ? (landscape.length ? landscape : photos) : portrait;
-    const p = pool === portrait ? portrait[pi++ % portrait.length] : pool[li++ % pool.length];
+  // Galleries are grids of (mostly) square tiles: near-square photos crop best there.
+  const square = photos.filter((p) => p.width / p.height >= 0.8 && p.width / p.height <= 1.25);
+  let li = 0, pi = 0, si = 0, replaced = 0;
+  /** wide: banners, backgrounds, carousels · tall: image boxes · square: gallery tiles. */
+  const next = (shape: 'wide' | 'tall' | 'square'): LibraryPhoto => {
     replaced++;
-    return p;
+    if (shape === 'square' && square.length) return square[si++ % square.length];
+    if (shape === 'tall' && portrait.length) return portrait[pi++ % portrait.length];
+    const pool = landscape.length ? landscape : photos;
+    return pool[li++ % pool.length];
   };
-  const swap = (img: unknown, wide: boolean) => {
-    const p = next(wide);
+  const swap = (img: unknown, wide: boolean | 'square') => {
+    const p = next(wide === 'square' ? 'square' : wide ? 'wide' : 'tall');
     return { ...(img && typeof img === 'object' ? img : {}), url: p.url, id: '', alt: p.alt };
   };
 
@@ -59,7 +63,7 @@ export function replacePhotos(
       s = { ...s, carousel: (s.carousel as { url?: string }[]).map((c) => (isImageUrl(c?.url) ? swap(c, true) : c)) };
     }
     if ((n.widgetType === 'image-gallery' || n.widgetType === 'basic-gallery') && Array.isArray(s.wp_gallery)) {
-      s = { ...s, wp_gallery: (s.wp_gallery as { url?: string }[]).map((c) => (isImageUrl(c?.url) ? swap(c, false) : c)) };
+      s = { ...s, wp_gallery: (s.wp_gallery as { url?: string }[]).map((c) => (isImageUrl(c?.url) ? swap(c, 'square') : c)) };
     }
     // Section / container background photos.
     const bg = s.background_image as { url?: string } | undefined;

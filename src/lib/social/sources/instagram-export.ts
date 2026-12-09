@@ -107,7 +107,9 @@ export function fixMojibake(s: string): string {
 const text = (v: unknown, max: number) => (typeof v === 'string' ? fixMojibake(v).trim().slice(0, max) : undefined);
 const isoFromSeconds = (v: unknown) => (typeof v === 'number' && v > 946684800 && v < 4102444800 ? new Date(v * 1000).toISOString() : undefined);
 
-const PROFILE_KEYS: Record<string, keyof ImportedProfile> = {
+/** Profile fields that hold one text (not the lists). */
+type TextProfileField = Exclude<keyof ImportedProfile, 'services' | 'links'>;
+const PROFILE_KEYS: Record<string, TextProfileField> = {
   username: 'username',
   name: 'name',
   bio: 'bio',

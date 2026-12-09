@@ -8,8 +8,10 @@
 export const SOCIAL_PLATFORMS = ['instagram', 'tiktok', 'linkedin', 'facebook', 'upload'] as const;
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 
-export const SOCIAL_METHODS = ['export', 'manual', 'login', 'discovery', 'oembed'] as const;
+export const SOCIAL_METHODS = ['export', 'manual', 'login', 'discovery', 'oembed', 'captions'] as const;
 export type SocialMethod = (typeof SOCIAL_METHODS)[number];
+
+export type SocialLinkPlatform = 'instagram' | 'tiktok' | 'linkedin' | 'facebook';
 
 /** What a source tells us about the account. Every field is optional: sources differ. */
 export interface ImportedProfile {
@@ -19,6 +21,10 @@ export interface ImportedProfile {
   website?: string;
   email?: string;
   phone?: string;
+  /** What the business offers (from a pasted list, or read from captions). */
+  services?: string[];
+  /** Links to the business's social profiles. */
+  links?: Partial<Record<SocialLinkPlatform, string>>;
 }
 
 /** One photo as a source describes it (before it is stored). */

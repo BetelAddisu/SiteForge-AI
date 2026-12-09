@@ -56,12 +56,33 @@ export function defaultPages(profile: BusinessProfile): string[] {
 
 const KitChoice = z.object({ kit: z.string(), reason: z.string(), pages: z.array(z.string()).max(6).optional() });
 
-/** Rank kits by word match; ties shuffled so repeated plans can differ. */
-async function candidateKits(profile: BusinessProfile, limit = 40) {
+/** A kit's tone from its home page sections' labels: clearly more light than dark sections → light, and the other way round. */
+export function kitToneFrom(counts: { light: number; dark: number } | undefined): 'light' | 'dark' | null {
+  if (!counts || counts.light + counts.dark < 2) return null;
+  if (counts.light >= counts.dark * 2) return 'light';
+  if (counts.dark >= counts.light * 2) return 'dark';
+  return null;
+}
+
+/** Light/dark section counts of each kit's home page (one small grouped query; labels from the library import). */
+async function kitTones(): Promise<Map<string, 'light' | 'dark' | null>> {
+  const rows = await prisma.$queryRaw<{ kitId: string; light: number; dark: number }[]>`
+    SELECT t."kitId" AS "kitId",
+      COUNT(*) FILTER (WHERE ts.metadata->'features'->>'tone' = 'light')::int AS light,
+      COUNT(*) FILTER (WHERE ts.metadata->'features'->>'tone' = 'dark')::int AS dark
+    FROM "TemplateSection" ts JOIN "Template" t ON t.id = ts."templateId"
+    WHERE t.category = 'home' AND t."kitId" IS NOT NULL
+    GROUP BY t."kitId"`;
+  return new Map(rows.map((r) => [r.kitId, kitToneFrom(r)]));
+}
+
+/** Rank kits by word match (and, with client photos, by matching tone); ties shuffled so repeated plans can differ. */
+async function candidateKits(profile: BusinessProfile, feed: 'light' | 'dark' | null = null, limit = 40) {
   const kits = await prisma.templateKit.findMany({ where: { importStatus: 'COMPLETE', templates: { some: { category: 'home' } } }, select: { id: true, name: true, industry: true } });
+  const tones = feed ? await kitTones().catch(() => new Map<string, 'light' | 'dark' | null>()) : new Map<string, 'light' | 'dark' | null>();
   return kits
     // the kit's category (industry) counts too, when the kit has one
-    .map((k) => ({ ...k, score: scoreKit(`${k.name} ${k.industry ?? ''}`, profile) + Math.random() * 0.5 }))
+    .map((k) => ({ ...k, tone: tones.get(k.id) ?? null, score: scoreKit(`${k.name} ${k.industry ?? ''}`, profile) + toneBonus(feed, tones.get(k.id)) + Math.random() * 0.5 }))
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 }
@@ -111,10 +132,12 @@ async function mixSections(profile: BusinessProfile, baseKitName: string, feed: 
 
 export async function makePlan(project: Project, mode: PlanMode, chosenKitId?: string): Promise<SitePlan | null> {
   const profile = profileFromProject(project);
-  const kits = await candidateKits(profile);
+  // The client's photos (Social tab): mostly light or dark → kits and sections of that tone are preferred.
+  const feed = mode === 'url' ? null : await feedTone(project.id).catch(() => null);
+  const kits = await candidateKits(profile, feed);
   if (!kits.length) return null;
-  const feed = mode === 'mix' ? await feedTone(project.id).catch(() => null) : null;
   const toneNote = feed ? ` Sections with ${feed} backgrounds are preferred, to match the client's photos.` : '';
+  const toneKits = feed ? kits.filter((k) => k.tone === feed).map((k) => k.name) : [];
 
   let kit = kits[0];
   let reason = kit.score >= 1 ? `Its name matches your business (${profile.industry || profile.mainService || 'your details'}).` : 'A well-structured kit from the library (no kit name matched your business closely).';
@@ -131,7 +154,7 @@ export async function makePlan(project: Project, mode: PlanMode, chosenKitId?: s
   const ai = await generateJson(KitChoice, `You help choose a website template kit for a small business.
 Business: ${profile.businessName}${profile.industry ? `, industry: ${profile.industry}` : ''}${profile.mainService ? `, main service: ${profile.mainService}` : ''}.
 ${profile.description ? `Description: ${profile.description.slice(0, 400)}` : ''}
-Kits (choose exactly one name from this list; prefer a kit made for this kind of business, else a general business/agency kit whose style suits it — never a kit for an unrelated industry): ${kits.map((k) => k.name).join(' | ')}
+Kits (choose exactly one name from this list; prefer a kit made for this kind of business, else a general business/agency kit whose style suits it — never a kit for an unrelated industry): ${kits.map((k) => k.name).join(' | ')}${toneKits.length ? `\nThe client's own photos are mostly ${feed}. Kits with mostly ${feed} pages (prefer one of these when it suits the business equally well): ${toneKits.slice(0, 20).join(' | ')}` : ''}
 Also suggest 2–5 extra pages this business needs (short names like About, Services, Menu, Booking, Gallery, Contact).
 Answer as JSON: {"kit": "<exact kit name>", "reason": "<one short sentence for the business owner>", "pages": ["..."]}`, { timeoutMs: 20_000 }).catch(() => null);
   if (ai?.success && ai.data) {
@@ -145,6 +168,7 @@ Answer as JSON: {"kit": "<exact kit name>", "reason": "<one short sentence for t
     if (aiPages.length) pages = [...new Set(aiPages)].slice(0, 5);
   }
 
+  if (feed && kit.tone === feed) reason = `${reason} Its pages are mostly ${feed}, like the client's photos.`;
   const sections = mode === 'mix' ? await mixSections(profile, kit.name, feed) : [];
   if (mode === 'mix') reason = `${reason} Header, footer, colours and fonts come from this kit; the page sections are the best matches from ${new Set(sections.map((s) => s.kitName)).size} kits.${toneNote}`;
   return { mode, kitId: kit.id, kitName: kit.name, reason, sections, pages, aiUsed };

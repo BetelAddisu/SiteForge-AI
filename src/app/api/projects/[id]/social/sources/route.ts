@@ -13,7 +13,11 @@ const Body = z.object({
   platform: z.enum(['instagram', 'tiktok', 'linkedin', 'facebook', 'upload']),
   method: z.enum(['export', 'manual']),
   handle: z.string().trim().regex(/^@?[\w.]{1,40}$/).optional(),
-  profile: z.object({ name: text(120), username: text(60), bio: text(600), website: text(300), email: text(200), phone: text(60) }).optional(),
+  profile: z.object({
+    name: text(120), username: text(60), bio: text(600), website: text(300), email: text(200), phone: text(60),
+    services: z.array(z.string().trim().min(1).max(80)).max(8).optional(),
+    links: z.object({ instagram: text(300), tiktok: text(300), linkedin: text(300), facebook: text(300) }).optional(),
+  }).optional(),
   rightsConfirmed: z.literal(true, { errorMap: () => ({ message: 'Please confirm that the client agreed to use their photos and texts.' }) }),
 });
 

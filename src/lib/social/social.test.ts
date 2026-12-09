@@ -261,7 +261,7 @@ describe('using an import on the site', () => {
     expect(urlsOf(placeSocialPhotos([{ node: body }], photos, 'Addis', { replaceOwn: true }).nodes[0]).every((u) => u.startsWith('siteforge-media:'))).toBe(true);
   });
   it('suggests only valid, changed details and merges accepted ones', () => {
-    const s = profileSuggestions({ bio: 'Fresh roasts', email: 'not-an-email', phone: '+251 911 000000', website: 'addiscoffee.et', username: 'addis.coffee' }, { description: 'Fresh roasts', phone: '' }, 'instagram');
+    const s = profileSuggestions({ bio: 'Fresh roasts', email: 'not-an-email', phone: '+251 911 000000', website: 'addiscoffee.et', links: { instagram: 'https://www.instagram.com/addis.coffee/' } }, { description: 'Fresh roasts', phone: '' });
     expect(s.map((x) => x.field)).toEqual(['phone', 'website', 'instagram']);
     expect(s.find((x) => x.field === 'website')!.value).toBe('https://addiscoffee.et');
     const merged = mergeDetails({ contact: { email: 'a@b.co' }, services: ['x'] }, [{ field: 'phone', value: '+251 911 000000' }, { field: 'instagram', value: 'https://www.instagram.com/addis.coffee/' }, { field: 'description', value: 'Hi' }]);

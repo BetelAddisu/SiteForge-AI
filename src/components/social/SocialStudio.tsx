@@ -12,11 +12,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { openInstagramExport, ExportError, type OpenedExport } from '@/lib/social/sources/instagram-export';
 import { uploadPhotos, type UploadItem, type UploadOutcome } from '@/lib/social/browser-upload';
 import type { ColorSnapshot } from '@/lib/social/types';
+import type { ValueChange } from '@/lib/social/undo';
+import type { DetailChange } from '@/lib/social/apply';
 import { SOCIAL_LIMITS } from '@/lib/social/limits';
 import { ExportPicker } from './ExportPicker';
 import { PhotoGrid } from './PhotoGrid';
 import { LookPanel } from './LookPanel';
 import { DetailsPanel } from './DetailsPanel';
+import { PastePanel } from './PastePanel';
+import type { ImportedProfile, SocialLinkPlatform } from '@/lib/social/types';
 import { api, json, type SocialOverview } from './types';
 
 const MAX_UPLOAD_AT_ONCE = SOCIAL_LIMITS.maxPhotosPerSource;
@@ -39,10 +43,13 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
   /** New key per opened export, so the picker starts fresh (its ticks belong to one export). */
   const [openedKey, setOpenedKey] = useState(0);
   const [replaceOwn, setReplaceOwn] = useState(false);
-  const [busy, setBusy] = useState<null | 'open' | 'upload' | 'photos' | 'colors' | 'texts' | 'grid'>(null);
+  const [busy, setBusy] = useState<null | 'open' | 'upload' | 'photos' | 'colors' | 'texts' | 'grid' | 'captions'>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const [previousColors, setPreviousColors] = useState<ColorSnapshot | null>(null);
+  /** What the last "Use photos" / "Save details" changed, so each can be undone. */
+  const [photoChanges, setPhotoChanges] = useState<ValueChange[] | null>(null);
+  const [detailChanges, setDetailChanges] = useState<DetailChange[] | null>(null);
   const zipInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const base = `/api/projects/${projectId}/social`;
@@ -121,6 +128,18 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
     void run('upload', () => importItems({ platform: 'upload', method: 'manual' }, list.map((f) => ({ name: f.name, meta: {}, load: async () => f }))));
   };
 
+  /** Pasted profile text → an import without photos; its details appear under "Business details". */
+  const addPasted = async (platform: SocialLinkPlatform, profile: ImportedProfile): Promise<boolean> => {
+    let ok = false;
+    await run('texts', async () => {
+      await api(`${base}/sources`, json('POST', { platform, method: 'manual', profile, rightsConfirmed: true }));
+      await load();
+      ok = true;
+      return 'Text read. Tick the details to use under “Business details from the profile”.';
+    });
+    return ok;
+  };
+
   const setSelected = (changes: Record<string, boolean>) => {
     if (!data) return;
     // Show the change at once; the look is recomputed by the server.
@@ -133,8 +152,18 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
     void run('grid', async () => { await api(`${base}/sources/${id}`, { method: 'DELETE' }); await load(); return 'Import deleted.'; });
   };
 
+  const readCaptions = () => run('captions', async () => {
+    const r = await api<{ services: number; about: boolean }>(`${base}/captions`, json('POST', {}));
+    await load();
+    const found = [r.services ? `${r.services} service${r.services === 1 ? '' : 's'}` : '', r.about ? 'a short about text' : ''].filter(Boolean).join(' and ');
+    return `Found ${found}. Tick what to use under “Business details from the profile”.`;
+  });
+
+  const removeText = (id: string) => void run('texts', async () => { await api(`${base}/sources/${id}`, { method: 'DELETE' }); await load(); return 'Removed (details already saved stay).'; });
+
   const applyPhotos = () => run('photos', async () => {
-    const r = await api<{ replaced: number; photos: number }>(`${base}/apply`, json('POST', { what: 'photos', replaceOwn }));
+    const r = await api<{ replaced: number; photos: number; changes: ValueChange[] }>(`${base}/apply`, json('POST', { what: 'photos', replaceOwn }));
+    setPhotoChanges(r.changes?.length ? r.changes : null);
     await onSiteChanged?.();
     return r.replaced
       ? `${r.replaced} picture${r.replaced === 1 ? '' : 's'} on the site now show the client's photos (best photos first; logos, icons, header and footer unchanged). Check the Preview tab; any photo can be changed in the editor.`
@@ -150,6 +179,13 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
     return r.siteUpdated ? 'The brand guide and the website now use the colours from the photos.' : 'The brand guide now uses the colours from the photos (the website will use them once it is built).';
   });
 
+  const undoPhotos = () => photoChanges && run('photos', async () => {
+    const r = await api<{ undone: number; skipped: number }>(`${base}/apply`, json('POST', { what: 'restore-photos', changes: photoChanges }));
+    setPhotoChanges(null);
+    await onSiteChanged?.();
+    return r.skipped ? `Pictures put back. ${r.skipped} change${r.skipped === 1 ? ' was' : 's were'} kept because ${r.skipped === 1 ? 'it was' : 'they were'} edited since.` : 'Pictures put back as they were.';
+  });
+
   const undoColors = () => previousColors && run('colors', async () => {
     await api(`${base}/apply`, json('POST', { what: 'restore-colors', previous: previousColors }));
     setPreviousColors(null);
@@ -158,16 +194,27 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
   });
 
   const saveDetails = (accepted: { field: string; value: string }[]) => run('texts', async () => {
-    await api(`${base}/apply`, json('POST', { what: 'texts', accepted }));
+    const r = await api<{ changes: DetailChange[] }>(`${base}/apply`, json('POST', { what: 'texts', accepted }));
+    setDetailChanges(r.changes?.length ? r.changes : null);
     await load();
     await onSiteChanged?.();
     return 'Business details saved.';
+  });
+
+  const undoDetails = () => detailChanges && run('texts', async () => {
+    const r = await api<{ restored: number; skipped: number }>(`${base}/apply`, json('POST', { what: 'restore-texts', changes: detailChanges }));
+    setDetailChanges(null);
+    await load();
+    await onSiteChanged?.();
+    return r.skipped ? `Details put back. ${r.skipped} edited since ${r.skipped === 1 ? 'was' : 'were'} kept.` : 'Business details put back as they were.';
   });
 
   if (loadError) return <Card><CardContent className="py-6 text-sm text-destructive">{loadError}</CardContent></Card>;
   if (!data) return <Card><CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</CardContent></Card>;
 
   const working = busy === 'open' || busy === 'upload';
+  /** Imports made from pasted text (no photos): listed with the details so they can be removed. */
+  const textOnly = data.sources.filter((src) => (src.method === 'manual' || src.method === 'captions') && src.platform !== 'upload' && src.photoCount === 0);
   return (
     <div className="space-y-4" data-testid="social-studio">
       <Card>
@@ -201,6 +248,7 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
               <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={(e) => uploadFiles(e.target.files)} data-testid="social-files" />
             </div>
           </div>
+          <PastePanel disabled={!rights || busy !== null} onAdd={addPasted} />
           {!rights && <p className="text-xs text-muted-foreground">Tick the box above to import.</p>}
           <p className="text-xs text-muted-foreground">Coming later: connect a client&apos;s Instagram business account directly, or type an @handle.</p>
           {opened && <ExportPicker key={openedKey} opened={opened} busy={busy === 'upload'} progress={progress} onImport={importExport} onCancel={() => setOpened(null)} />}
@@ -229,6 +277,7 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
                 <Button onClick={() => void applyPhotos()} disabled={busy !== null || !data.siteReady || !data.photos.some((p) => p.selected)} data-testid="social-use-photos">
                   {busy === 'photos' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Use these photos on my site
                 </Button>
+                {photoChanges && <Button variant="outline" onClick={() => void undoPhotos()} disabled={busy !== null} data-testid="social-undo-photos">Undo</Button>}
                 {data.siteReady && (
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     <input type="checkbox" checked={replaceOwn} onChange={(e) => setReplaceOwn(e.target.checked)} data-testid="social-replace-own" />
@@ -237,6 +286,14 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
                 )}
                 {!data.siteReady && <span className="text-xs text-muted-foreground">Build the website first (Overview → Plan my website). New sites use the ticked photos automatically.</span>}
               </div>
+              {data.photos.some((p) => p.selected && p.caption) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" onClick={() => void readCaptions()} disabled={busy !== null} data-testid="social-read-captions">
+                    {busy === 'captions' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Read the captions with AI
+                  </Button>
+                  <span className="text-xs text-muted-foreground">Finds what the business offers from the ticked photos&apos; captions. Sends the captions (not the photos) to the AI; uses one AI request.</span>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -261,14 +318,27 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
         </>
       )}
 
-      {data.suggestions.length > 0 && (
+      {(data.suggestions.length > 0 || detailChanges || textOnly.length > 0) && (
         <Card>
           <CardHeader>
             <CardTitle>Business details from the profile</CardTitle>
             <CardDescription>Tick what to save. Details you already have are shown but not ticked.</CardDescription>
           </CardHeader>
-          <CardContent>
-            <DetailsPanel suggestions={data.suggestions} busy={busy !== null} onSave={(a) => void saveDetails(a)} />
+          <CardContent className="space-y-3">
+            {data.suggestions.length > 0
+              ? <DetailsPanel suggestions={data.suggestions} busy={busy !== null} onSave={(a) => void saveDetails(a)} />
+              : <p className="text-sm text-muted-foreground">All details from the profile are saved.</p>}
+            {detailChanges && <Button variant="outline" onClick={() => void undoDetails()} disabled={busy !== null} data-testid="social-undo-details">Undo saved details</Button>}
+            {textOnly.length > 0 && (
+              <ul className="space-y-1 border-t pt-3 text-xs text-muted-foreground">
+                {textOnly.map((src) => (
+                  <li key={src.id} className="flex items-center gap-2">
+                    <span>{src.method === 'captions' ? 'Read from the captions' : `Pasted ${src.platform === 'linkedin' ? 'LinkedIn' : src.platform === 'tiktok' ? 'TikTok' : src.platform === 'facebook' ? 'Facebook' : 'Instagram'} text`}, {new Date(src.createdAt).toLocaleDateString()}</span>
+                    <button type="button" className="underline disabled:opacity-50" disabled={busy !== null} onClick={() => removeText(src.id)} data-testid="social-remove-text">Remove</button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
       )}

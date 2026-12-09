@@ -103,7 +103,11 @@ export function placeSocialPhotos(sections: { node: EditorNode; role?: string }[
 // Profile → business details
 // ---------------------------------------------------------------------------
 
-export type SuggestionField = 'description' | 'email' | 'phone' | 'website' | 'instagram';
+export const SUGGESTION_FIELDS = ['description', 'services', 'email', 'phone', 'website', 'instagram', 'tiktok', 'linkedin', 'facebook'] as const;
+export type SuggestionField = (typeof SUGGESTION_FIELDS)[number];
+const LINK_FIELDS = ['instagram', 'tiktok', 'linkedin', 'facebook'] as const;
+type LinkField = (typeof LINK_FIELDS)[number];
+const isLink = (f: SuggestionField): f is LinkField => (LINK_FIELDS as readonly string[]).includes(f);
 
 export interface TextSuggestion {
   field: SuggestionField;
@@ -113,21 +117,20 @@ export interface TextSuggestion {
   current: string;
 }
 
-export interface CurrentDetails {
-  description?: string | null;
-  email?: string;
-  phone?: string;
-  website?: string;
-  instagram?: string;
-}
+/** The project's business details as the suggestions compare them (services: one per line). */
+export type CurrentDetails = Partial<Record<SuggestionField, string | null>>;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LABELS: Record<SuggestionField, string> = {
   description: 'About the business (from the bio)',
+  services: 'Services (one per line)',
   email: 'Email',
   phone: 'Phone',
   website: 'Website',
   instagram: 'Instagram link',
+  tiktok: 'TikTok link',
+  linkedin: 'LinkedIn link',
+  facebook: 'Facebook link',
 };
 
 function cleanWebsite(v: string | undefined): string | undefined {
@@ -143,7 +146,7 @@ function cleanWebsite(v: string | undefined): string | undefined {
 }
 
 /** Suggestions from an imported profile, compared with what the project already has. */
-export function profileSuggestions(profile: ImportedProfile, current: CurrentDetails, platform: string): TextSuggestion[] {
+export function profileSuggestions(profile: ImportedProfile, current: CurrentDetails): TextSuggestion[] {
   const out: TextSuggestion[] = [];
   const add = (field: SuggestionField, value: string | undefined) => {
     const v = value?.trim();
@@ -151,12 +154,16 @@ export function profileSuggestions(profile: ImportedProfile, current: CurrentDet
     if (v && v !== now) out.push({ field, label: LABELS[field], value: v, current: now });
   };
   add('description', profile.bio?.replace(/\s+\n/g, '\n').slice(0, 600));
+  add('services', profile.services?.map((x) => x.trim()).filter(Boolean).slice(0, 8).join('\n'));
   add('email', profile.email && EMAIL.test(profile.email.trim()) ? profile.email.trim() : undefined);
   add('phone', profile.phone && /\d{6,}/.test(profile.phone.replace(/\D/g, '')) ? profile.phone.trim() : undefined);
   add('website', cleanWebsite(profile.website));
-  if (platform === 'instagram' && profile.username && /^[\w.]{1,30}$/.test(profile.username)) add('instagram', `https://www.instagram.com/${profile.username}/`);
+  for (const f of LINK_FIELDS) add(f, cleanWebsite(profile.links?.[f]));
   return out;
 }
+
+/** "A\nB" → ['A', 'B'] (at most 8, each ≤ 80 characters). */
+export const servicesList = (v: string) => [...new Set(v.split('\n').map((x) => x.trim().slice(0, 80)).filter(Boolean))].slice(0, 8);
 
 /**
  * Merge accepted suggestions into businessInfo (contact, website, socialLinks) and the project
@@ -166,12 +173,57 @@ export function mergeDetails(info: Record<string, unknown>, accepted: { field: S
   const next: Record<string, unknown> = { ...info };
   let description: string | undefined;
   for (const { field, value } of accepted) {
-    const v = value.trim().slice(0, field === 'description' ? 600 : 300);
+    const v = value.trim().slice(0, field === 'description' || field === 'services' ? 600 : 300);
     if (!v) continue;
     if (field === 'description') description = v;
+    else if (field === 'services') next.services = servicesList(v);
     else if (field === 'email' || field === 'phone') next.contact = { ...((next.contact as object | null) ?? {}), [field]: v };
     else if (field === 'website') next.website = v;
-    else if (field === 'instagram') next.socialLinks = { ...((next.socialLinks as object | null) ?? {}), instagram: v };
+    else if (isLink(field)) next.socialLinks = { ...((next.socialLinks as object | null) ?? {}), [field]: v };
   }
   return { businessInfo: next, ...(description ? { description } : {}) };
+}
+
+/** What "Save details" changed: per field, the value before and the value saved. */
+export interface DetailChange { field: SuggestionField; before: string; after: string }
+
+export function detailChanges(current: CurrentDetails, accepted: { field: SuggestionField; value: string }[]): DetailChange[] {
+  const merged = mergeDetails({}, accepted); // same trimming as the save
+  const info = merged.businessInfo as { contact?: Record<string, string>; website?: string; services?: string[]; socialLinks?: Record<string, string> };
+  const saved = (field: SuggestionField): string => {
+    if (field === 'description') return merged.description ?? '';
+    if (field === 'services') return (info.services ?? []).join('\n');
+    if (field === 'email' || field === 'phone') return info.contact?.[field] ?? '';
+    if (field === 'website') return info.website ?? '';
+    return info.socialLinks?.[field] ?? '';
+  };
+  return accepted.map(({ field }) => ({ field, before: (current[field] ?? '').trim(), after: saved(field) })).filter((c) => c.after && c.before !== c.after);
+}
+
+/**
+ * Undo "Save details": put back the earlier values, only for fields that still hold what was
+ * saved (a field edited since is kept). An earlier empty value removes the field again.
+ */
+export function restoreDetails(info: Record<string, unknown>, current: CurrentDetails, changes: DetailChange[]): { businessInfo: Record<string, unknown>; description?: string | null; restored: number; skipped: number } {
+  const next: Record<string, unknown> = { ...info };
+  let description: string | null | undefined;
+  let restored = 0;
+  let skipped = 0;
+  const setIn = (key: 'contact' | 'socialLinks', field: string, value: string) => {
+    const obj = { ...((next[key] as Record<string, unknown> | null) ?? {}) };
+    if (value) obj[field] = value;
+    else delete obj[field];
+    next[key] = obj;
+  };
+  for (const c of changes) {
+    if ((current[c.field] ?? '').trim() !== c.after) { skipped++; continue; }
+    restored++;
+    if (c.field === 'description') description = c.before || null;
+    else if (c.field === 'email' || c.field === 'phone') setIn('contact', c.field, c.before);
+    else if (isLink(c.field)) setIn('socialLinks', c.field, c.before);
+    else if (c.field === 'services') { if (c.before) next.services = servicesList(c.before); else delete next.services; }
+    else if (c.before) next.website = c.before;
+    else delete next.website;
+  }
+  return { businessInfo: next, ...(description !== undefined ? { description } : {}), restored, skipped };
 }

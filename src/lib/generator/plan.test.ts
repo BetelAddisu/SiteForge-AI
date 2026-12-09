@@ -41,3 +41,14 @@ describe('toneBonus (client photos steer section choice)', () => {
     expect(toneBonus(null, 'dark')).toBe(0);
   });
 });
+
+describe('kitToneFrom (client photos steer the kit choice)', () => {
+  it('needs a clear majority', async () => {
+    const { kitToneFrom } = await import('./plan');
+    expect(kitToneFrom({ light: 6, dark: 1 })).toBe('light');
+    expect(kitToneFrom({ light: 1, dark: 4 })).toBe('dark');
+    expect(kitToneFrom({ light: 3, dark: 2 })).toBeNull();
+    expect(kitToneFrom({ light: 1, dark: 0 })).toBeNull();
+    expect(kitToneFrom(undefined)).toBeNull();
+  });
+});
