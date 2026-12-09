@@ -6,7 +6,7 @@
  */
 
 /** Make the plain background transparent (the colour of the corners, if they agree). */
-export function removeBackground(rgba: Uint8ClampedArray, width: number, height: number, tolerance = 40): { pixels: Uint8ClampedArray; removed: boolean } {
+export function removeBackground(rgba: Uint8ClampedArray, width: number, height: number, tolerance = 40): { pixels: Uint8ClampedArray; removed: boolean; background?: [number, number, number] } {
   const out = new Uint8ClampedArray(rgba);
   const at = (x: number, y: number) => (y * width + x) * 4;
   const corners = [at(0, 0), at(width - 1, 0), at(0, height - 1), at(width - 1, height - 1)];
@@ -35,7 +35,24 @@ export function removeBackground(rgba: Uint8ClampedArray, width: number, height:
     if (y > 0) stack.push(p - width);
     if (y < height - 1) stack.push(p + width);
   }
-  return { pixels: out, removed: true };
+  return { pixels: out, removed: true, background: [r, g, b] };
+}
+
+/**
+ * For one-colour versions: parts in the "paper" colour (the removed background,
+ * or white) become see-through, so holes inside letters and shapes stay open
+ * instead of being filled. Skipped when that colour is most of the logo
+ * (e.g. a logo that is already white).
+ */
+export function knockout(rgba: Uint8ClampedArray, paper: [number, number, number] = [255, 255, 255], tolerance = 40): Uint8ClampedArray {
+  const [r, g, b] = paper;
+  let visible = 0, near = 0;
+  const hit = (i: number) => Math.abs(rgba[i] - r) + Math.abs(rgba[i + 1] - g) + Math.abs(rgba[i + 2] - b) <= tolerance;
+  for (let i = 0; i < rgba.length; i += 4) if (rgba[i + 3] > 16) { visible++; if (hit(i)) near++; }
+  if (!visible || near / visible > 0.6) return new Uint8ClampedArray(rgba);
+  const out = new Uint8ClampedArray(rgba);
+  for (let i = 0; i < out.length; i += 4) if (hit(i)) out[i + 3] = 0;
+  return out;
 }
 
 /** One-colour version: every visible pixel becomes `hex`, transparency kept. */
@@ -84,7 +101,8 @@ export async function makeLogoSet(src: string, brandColor: string): Promise<Logo
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const ctx = cv.getContext('2d')!;
   ctx.drawImage(im, 0, 0, w, h);
-  const { pixels, removed } = removeBackground(ctx.getImageData(0, 0, w, h).data, w, h);
+  const { pixels, removed, background } = removeBackground(ctx.getImageData(0, 0, w, h).data, w, h);
+  const mono = knockout(pixels, background ?? [255, 255, 255]);
   const box = visibleBox(pixels, w, h) ?? { x: 0, y: 0, w, h };
   const toUrl = (px: Uint8ClampedArray) => {
     const c = document.createElement('canvas'); c.width = box.w; c.height = box.h;
@@ -94,7 +112,7 @@ export async function makeLogoSet(src: string, brandColor: string): Promise<Logo
     return c.toDataURL('image/png');
   };
   return {
-    original: src, clean: toUrl(pixels), white: toUrl(recolor(pixels, '#ffffff')), black: toUrl(recolor(pixels, '#111111')), brand: toUrl(recolor(pixels, brandColor)),
+    original: src, clean: toUrl(pixels), white: toUrl(recolor(mono, '#ffffff')), black: toUrl(recolor(mono, '#111111')), brand: toUrl(recolor(mono, brandColor)),
     width: box.w, height: box.h, backgroundRemoved: removed,
   };
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { contrast, fontFormat, googleFontsUrl, hexToCmyk, normalizeBrand, rating, textOn, tint } from './guide';
-import { recolor, removeBackground, visibleBox } from './logo-variants';
+import { knockout, recolor, removeBackground, visibleBox } from './logo-variants';
 
 describe('brand colours', () => {
   it('converts to CMYK', () => {
@@ -56,5 +56,18 @@ describe('logo versions', () => {
   it('recolours keeping transparency', () => {
     const out = recolor(new Uint8ClampedArray([10, 20, 30, 128, 0, 0, 0, 0]), '#ffffff');
     expect([...out]).toEqual([255, 255, 255, 128, 255, 255, 255, 0]);
+  });
+});
+
+describe('one-colour logo knockout', () => {
+  const px = (list: number[][]) => new Uint8ClampedArray(list.flat());
+  it('opens holes in the paper colour so a one-colour logo is not a solid blob', () => {
+    // brown, brown, white hole, transparent
+    const out = knockout(px([[124, 45, 18, 255], [124, 45, 18, 255], [255, 255, 255, 255], [0, 0, 0, 0]]));
+    expect([out[3], out[7], out[11], out[15]]).toEqual([255, 255, 0, 0]);
+  });
+  it('keeps a logo that is mostly white (already a white logo)', () => {
+    const out = knockout(px([[255, 255, 255, 255], [250, 250, 250, 255], [124, 45, 18, 255]]));
+    expect([out[3], out[7], out[11]]).toEqual([255, 255, 255]);
   });
 });
