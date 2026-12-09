@@ -78,7 +78,7 @@ export default function AdminPage() {
         let templateCount = 0;
         if (templatesRes.ok) {
           const data = await templatesRes.json();
-          templateCount = data.templates?.length || 0;
+          templateCount = data.totalTemplates ?? data.templates?.length ?? 0;
         }
 
         setStats({

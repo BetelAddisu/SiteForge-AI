@@ -201,9 +201,11 @@ export async function GET(request: Request) {
       templateCount: filteredTemplates.filter((t: any) => t.kitSlug === kit.slug).length,
     })).filter(kit => kit.templateCount > 0);
     
+    // The flat list repeats every template already inside its kit: only sent when asked for.
+    const flat = searchParams.get('flat') === '1';
     return NextResponse.json({ 
       kits: filteredKits, 
-      templates: filteredTemplates,
+      ...(flat ? { templates: filteredTemplates } : {}),
       totalKits: filteredKits.length,
       totalTemplates: filteredTemplates.length,
       source,

@@ -65,7 +65,8 @@ function convertForm(form: HTMLElement, n: string, mode: ApplyContext['mode']) {
 }
 
 /** Opaque-origin previews can't use localStorage; theme scripts that touch it would stop. */
-const STORAGE_SHIM = `<script>(function(){function m(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}['localStorage','sessionStorage'].forEach(function(s){try{window[s].getItem('x')}catch(e){try{Object.defineProperty(window,s,{value:m(),configurable:true})}catch(_){}}});})();</script>`;
+/** The preview frame is sandboxed (no own origin): storage and cookies throw there, so theme scripts get in-memory stand-ins. */
+const STORAGE_SHIM = `<script>(function(){function m(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}['localStorage','sessionStorage'].forEach(function(s){try{window[s].getItem('x')}catch(e){try{Object.defineProperty(window,s,{value:m(),configurable:true})}catch(_){}}});try{document.cookie}catch(e){var c={};try{Object.defineProperty(document,'cookie',{configurable:true,get:function(){return Object.keys(c).map(function(k){return k+'='+c[k]}).join('; ')},set:function(v){var p=String(v).split(';')[0],i=p.indexOf('=');if(i>0)c[p.slice(0,i).trim()]=p.slice(i+1).trim()}})}catch(_){}}})();</script>`;
 
 function editBridge(nonce: string): string {
   return `<style>[data-sf-t]:hover,[data-sf-i]:hover{outline:2px dashed #7c3aed!important;outline-offset:2px;cursor:pointer}.sfs-on{outline:3px solid #7c3aed!important;outline-offset:2px}</style>

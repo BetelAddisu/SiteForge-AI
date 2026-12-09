@@ -98,7 +98,7 @@ export default function GeneratorPage() {
       if (state.industry) params.set('industry', state.industry);
       params.set('refresh', 'true');
       
-      const response = await fetch(`/api/templates?${params}`);
+      const response = await fetch(`/api/templates?flat=1&${params}`);
       if (response.ok) {
         const data = await response.json();
         setTemplates(data.templates || []);
