@@ -1,6 +1,6 @@
 # PRD 06: Social import (Instagram first, then TikTok, LinkedIn, Facebook)
 
-Status: **14a approved, in progress** (9 Dec 2026). Betel's answers to section 9: (1) client Instagram login later, keep the option; (2) yes, she will set up her professional account + Facebook Page for @handle import; (3) start with 14a; (4) embed photos in previews now, public bucket later.
+Status: **14a built** (9 Dec 2026), waiting for Betel's check on the preview. Betel's answers to section 9: (1) client Instagram login later, keep the option; (2) yes, she will set up her professional account + Facebook Page for @handle import; (3) start with 14a; (4) embed photos in previews now, public bucket later.
 
 ## 1. Goal (Stated, Betel 9 Dec)
 > "Extract information, pictures from their Instagram, their LinkedIn, their TikTok… For Instagram, I basically want to bring the picture, the aesthetics back to the website that they want, because that's usually what they ask. … Facebook replicated … as an idea."
@@ -126,12 +126,18 @@ Deleting a project deletes its sources and photo rows. A cleanup step deletes th
 
 ### Built in 14a, and how it differs from this plan (9 Dec)
 - **The look is computed, not stored.** It is worked out from the ticked photos each time, so ticking or unticking changes it at once. The `aesthetic` column was dropped. Each photo stores its own colours and measurements.
-- **Undo exists for colours only.** "Use these colours" returns a snapshot of the brand colours and the brand guide's own colours from before; "Undo colours" puts that snapshot back on the site and in the guide in one transaction (a site that had no brand colours goes back to exactly the kit's colours). "Use these photos" has no undo yet; any photo can still be changed in the editor. A real undo needs page version history (ROADMAP "Later").
+- **Each of the three buttons has Undo** (added 9 Dec after checking 14a against this plan):
+  - "Undo colours" puts back a snapshot of the brand colours and the guide's own colours, on the site and in the guide, in one transaction (a site with no brand colours goes back to exactly the kit's colours).
+  - "Undo" for photos puts back only the picture values that "Use these photos" changed (link, id, alt), and only where they are still unchanged: a picture edited or moved since is kept. The changes are held in the page until it is reloaded; there is no page history yet (ROADMAP "Later").
+  - "Undo saved details" puts back the earlier value of each saved field, unless it was edited since.
 - **"Use these photos" is careful by default.** It replaces template demo pictures (their web hosts are looked up in the template library, inside the database), stock photos, placeholders and photos from an earlier import. Pictures Betel added herself or copied from a website stay, unless she ticks "Also replace pictures I added myself or copied from a website".
 - **The export is never loaded whole.** zip.js reads only the ZIP's directory (at the end of the file), then the small JSON files, then each ticked photo when it is uploaded. Exports that Instagram splits into several ZIPs are chosen together. Profile fields come only from the export's `personal_information` / `profile_information` files (follower and search files have the same shape).
 - **Photos are processed once.** The header is checked first (at most 25 megapixels, at least 200 px a side), then one decode makes all three sizes. The same photo again is not stored twice: it is ticked again. An import that adds nothing new is removed.
 - **Embedded photo budget.** Previews embed up to about 2.5 MB of photos (counted as encoded text, once per use); WordPress publishes get full-size photos up to about 3 MB, then the smaller size, about 4.5 MB in all. Photos past the budget show as a grey box in the preview.
-- **Captions are not read by AI yet.** Bio, website, phone, email and the Instagram link come from the profile without AI. Services and tone from captions are left for later, to save the free AI quota.
+- **Captions are read by AI only on request.** Bio, website, phone, email and the Instagram link come from the profile without AI. "Read the captions with AI" (one request, only when clicked) suggests services and a short about text from the ticked photos' captions; the captions are cleaned (no hashtags, mentions, links) and treated as data, and the answer is filtered (no links, emails, long numbers). Tone is not read yet.
+- **Text from LinkedIn, TikTok or Facebook is pasted.** Their APIs are closed to us (section 2), so the Social tab has a box for the "About"/bio text and the profile link. The browser picks out the about text, services (lines starting with a dash or bullet), email, phone, website and social links; they show as suggestions, ticked and saved like the Instagram profile. Services and TikTok/LinkedIn/Facebook links are new business-detail fields. TikTok video links (oEmbed) stay in 14d.
+- **Galleries take square photos** (near-square, 4:5 to 5:4); wide spots take landscape photos, image boxes portrait ones.
+- **The plan uses the feed's tone for the kit too**, not only for mixed sections: a kit whose home page sections are clearly light (or dark) ranks a little higher when the ticked photos are, and the AI that picks the kit is told which kits match. Whether every kit's sections carry a tone label is **To verify** (kits without labels are simply not affected).
 - **Limits:** 120 photos and 12 imports per project; 60 photos per import (also enforced on the server); the export picker ticks the 30 newest posts.
 
 ## 6. Phases

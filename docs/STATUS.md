@@ -19,6 +19,7 @@ Tags: **Verified** means I saw it work: a unit test, a real browser run on the V
 | Brand guidelines | 10 original templates, logo versions, colours with contrast checks, type scale, 8 mock-ups, present mode, PDF, logo pack, share link, "Use for my website" | Verified (`preview-brand-guide` 15/15). The share link is blocked by Vercel login on vercel.app URLs (see 4) |
 | Look of the app | Graphite + deep blue, real dark mode | Verified (`preview-theme-copy` 14/14) |
 | Amharic and own fonts | Noto Sans Ethiopic is bundled and loads only on pages with Amharic letters. Uploaded brand fonts are used in the preview, editor and WordPress. A language choice tells the AI to write in Amharic, Tigrinya and others. | Preview and editor Verified. WordPress fonts **To verify** (connector 1.5.0). AI Amharic text **To verify** (saves Gemini quota) |
+| Social import (14a) | Social tab: client photos from an Instagram export ZIP (read in the browser, private messages never uploaded) or plain upload; the look of the feed (palette, light, warmth, mood); Use photos / colours / details, each with Undo; pasted LinkedIn, TikTok or Facebook text; captions read by AI on request; new sites use the client's photos | Verified on the preview with a synthetic export (`preview-social`). **To verify**: a real Instagram export, a WordPress publish with the photos |
 | Photo library | Unsplash links stored in the database by topic, used instead of kit demo photos | Code and unit tests done. **To verify**: needs Betel's admin click "Collect photos" |
 
 ## 2. Code health (measured 9 Dec)

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** Social import (PRD 06, 14a) on the preview: Instagram export ZIP (built here from generated
  *  photos, no real client data), photo upload, look of the feed, details, generation with the
- *  client's photos, Use photos / colours (+ undo), editor canvas, delete. Uses no AI requests.
+ *  client's photos, Use photos / colours / details (+ undo each), pasted LinkedIn text, editor
+ *  canvas, delete. Uses no AI requests (the "Read the captions with AI" button is not clicked).
  *   BASE_URL=... E2E_CREDENTIALS=... SHOTS_DIR=docs/social node scripts/e2e/preview-social.mjs */
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -141,6 +142,28 @@ try {
   await message();
   const proj = (await get(`/api/projects/${projectId}`)).body.project ?? (await get(`/api/projects/${projectId}`)).body;
   check('details saved (phone, website, Instagram link)', proj?.businessInfo?.contact?.phone === '+251 911 223344' && proj?.businessInfo?.website === 'https://addisroastery.example' && /instagram\.com\/addis\.roastery/.test(proj?.businessInfo?.socialLinks?.instagram ?? ''), JSON.stringify(proj?.businessInfo ?? {}).slice(0, 200));
+  // 4b. Undo the saved details, then save them again
+  await page.click('[data-testid=social-undo-details]');
+  await message();
+  const projU = (await get(`/api/projects/${projectId}`)).body; const pu = projU.project ?? projU;
+  check('details: undo removes what was saved', !pu?.businessInfo?.contact?.phone && !pu?.businessInfo?.website && !pu?.businessInfo?.socialLinks?.instagram, JSON.stringify(pu?.businessInfo ?? {}).slice(0, 160));
+  await page.click('[data-testid=social-save-details]');
+  await message();
+
+  // 4c. Pasted LinkedIn text: services, email and the LinkedIn link picked out
+  await page.fill('[data-testid=social-paste-text]', 'Speciality coffee roasted daily in Bole.\nWhat we offer:\n- Espresso bar\n- Beans to take home\nWrite to hello@addisroastery.example');
+  await page.fill('[data-testid=social-paste-url]', 'https://www.linkedin.com/company/addis-roastery/');
+  const found = (await page.locator('[data-testid=social-paste]').textContent()) ?? '';
+  check('paste: services, email and link found in the browser', /2 services/.test(found) && /email/.test(found) && /LinkedIn link/.test(found), found.slice(-120));
+  await page.click('[data-testid=social-paste-add]');
+  await message();
+  const pastedFields = (await get(api)).body.suggestions.map((x) => x.field).join(',');
+  check('paste: suggestions for services, email, LinkedIn', ['services', 'email', 'linkedin'].every((f) => pastedFields.includes(f)), pastedFields);
+  await tallShot(`${shots}/social-pasted.png`);
+  await page.click('[data-testid=social-save-details]');
+  await message();
+  const projP = (await get(`/api/projects/${projectId}`)).body; const pp = projP.project ?? projP;
+  check('paste: services and LinkedIn link saved', JSON.stringify(pp?.businessInfo?.services) === '["Espresso bar","Beans to take home"]' && /linkedin\.com\/company\/addis-roastery/.test(pp?.businessInfo?.socialLinks?.linkedin ?? ''), JSON.stringify(pp?.businessInfo ?? {}).slice(0, 200));
   await tallShot(`${shots}/social-imported.png`);
 
   // 5. Colours → brand guide, then undo
@@ -170,9 +193,21 @@ try {
   await page.goto(`${origin}/projects/${projectId}`); await page.waitForLoadState('networkidle').catch(() => {});
   await page.click('[data-testid=tab-social]');
   await page.locator('[data-testid=social-use-photos]').waitFor();
+  // Tick the photo unticked in step 3 again, so this placement differs from the generated one.
+  await page.locator('[data-testid=social-photo]').first().click();
+  await page.waitForResponse((r) => r.url().endsWith('/social') && r.request().method() === 'GET');
+  const homeOf = async () => { const b = (await get(`/api/projects/${projectId}`)).body; return JSON.stringify((b.project ?? b).elementorData?.elements ?? null); };
+  const h0 = await homeOf();
   await page.click('[data-testid=social-use-photos]');
   const m4 = await message();
   check('use photos: pictures replaced', /show the client's photos/.test(m4), m4);
+  const h1 = await homeOf();
+  check('use photos: the page changed', h1 !== h0);
+  await page.click('[data-testid=social-undo-photos]');
+  const m4b = await message();
+  check('use photos: undo puts the pictures back exactly', (await homeOf()) === h0, m4b);
+  await page.click('[data-testid=social-use-photos]');
+  await message();
 
   // 7b. Colours on the built site, then undo: back to exactly the kit's own colours
   const site = async () => { const b = (await get(`/api/projects/${projectId}`)).body; const p = b.project ?? b; return { kit: JSON.stringify(p.kitSettings), brand: p.brandColors ?? null, guide: (await get(`/api/projects/${projectId}/brand`)).body.brand.colors }; };
