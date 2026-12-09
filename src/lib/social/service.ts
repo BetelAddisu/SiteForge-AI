@@ -6,12 +6,13 @@
 import { Prisma, type Project } from '@prisma/client';
 import { prisma } from '../prisma';
 import { applyBrandToSite } from '../brand/apply-site';
+import { kitDemoHosts } from '../photos/demo-hosts';
 import { brandOf } from '../brand/server';
 import { asSiteParts, splitSiteParts } from '../pages/site';
 import type { EditorNode } from '../editor/tree';
-import { mergeDetails, placeSocialPhotos, profileSuggestions, type CurrentDetails, type SuggestionField } from './apply';
+import { mergeDetails, otherImageHosts, placeSocialPhotos, profileSuggestions, type CurrentDetails, type SuggestionField } from './apply';
 import { listSocial, lookOf, selectedPhotos } from './store';
-import type { BrandColors, ImportedProfile } from './types';
+import type { BrandColors, ColorSnapshot, ImportedProfile } from './types';
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
@@ -51,7 +52,7 @@ const elementsOf = (data: unknown): EditorNode[] => ((data as { elements?: Edito
  * best photos go to the first sections and are not repeated on every page. Shared header/footer
  * (and, on single-page sites, the first/last block when it is a header/footer) are left alone.
  */
-export async function applyPhotosToSite(project: Project): Promise<{ replaced: number; photos: number }> {
+export async function applyPhotosToSite(project: Project, opts: { replaceOwn?: boolean } = {}): Promise<{ replaced: number; photos: number }> {
   const photos = await selectedPhotos(project.id);
   if (!photos.length) return { replaced: 0, photos: 0 };
   const pages = await prisma.projectPage.findMany({ where: { projectId: project.id }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, elementorData: true } });
@@ -65,7 +66,10 @@ export async function applyPhotosToSite(project: Project): Promise<{ replaced: n
     ...home.map((node) => ({ node, role: roleOf(node), page: -1 })),
     ...pages.flatMap((p, i) => elementsOf(p.elementorData).map((node) => ({ node, page: i }))),
   ];
-  const result = placeSocialPhotos(all, photos, project.businessName);
+  // Unless asked, only template demo pictures are replaced: find which of the site's picture hosts are the templates'.
+  const candidates = opts.replaceOwn ? [] : otherImageHosts(all.filter((s) => !s.role).map((s) => s.node));
+  const demoHosts = candidates.length ? await kitDemoHosts(candidates) : new Set<string>();
+  const result = placeSocialPhotos(all, photos, project.businessName, { replaceOwn: opts.replaceOwn, demoHosts });
   if (!result.replaced) return { replaced: 0, photos: photos.length };
   const placed = all.map((s, i) => ({ ...s, node: result.nodes[i] }));
   const nodesOf = (page: number) => placed.filter((s) => s.page === page).map((s) => s.node);
@@ -77,13 +81,50 @@ export async function applyPhotosToSite(project: Project): Promise<{ replaced: n
   return { replaced: result.replaced, photos: photos.length };
 }
 
-/** Feed colours → brand guide colours, and onto the site when it exists. */
-export async function applyColors(project: Project, colors: BrandColors): Promise<{ siteUpdated: boolean }> {
-  const brand = brandOf(project);
-  await prisma.project.update({ where: { id: project.id }, data: { brand: { ...brand, colors, updatedAt: new Date().toISOString() } as unknown as Prisma.InputJsonValue } });
-  const fresh = await prisma.project.findUniqueOrThrow({ where: { id: project.id } });
-  const r = await applyBrandToSite(fresh, { colors: { primary: colors.primary, secondary: colors.secondary, accent: colors.accent, text: colors.dark } });
-  return { siteUpdated: r.ok && r.coloursApplied };
+const HEX = /^#[0-9a-f]{6}$/i;
+const hexOnly = <T extends string>(o: unknown, keys: readonly T[]): Partial<Record<T, string>> | null => {
+  if (!o || typeof o !== 'object') return null;
+  const out = Object.fromEntries(keys.filter((k) => HEX.test(String((o as Record<string, unknown>)[k] ?? ''))).map((k) => [k, (o as Record<string, string>)[k]]));
+  return Object.keys(out).length ? (out as Partial<Record<T, string>>) : null;
+};
+
+export function colorSnapshot(project: Pick<Project, 'brandColors' | 'brand'>): ColorSnapshot {
+  return {
+    brandColors: hexOnly(project.brandColors, ['primary', 'secondary', 'accent', 'text'] as const),
+    guideColors: hexOnly((project.brand as Record<string, unknown> | null)?.colors, ['primary', 'secondary', 'accent', 'dark', 'light'] as const),
+  };
+}
+
+/** The stored brand guide JSON with its colours replaced (null = no colours of its own: they follow the site's). */
+function guideWith(project: Project, colors: Partial<BrandColors> | null): Prisma.InputJsonValue {
+  const raw = { ...((project.brand as Record<string, unknown> | null) ?? (brandOf(project) as unknown as Record<string, unknown>)) };
+  if (colors) raw.colors = colors;
+  else delete raw.colors;
+  return { ...raw, updatedAt: new Date().toISOString() } as Prisma.InputJsonValue;
+}
+
+/**
+ * Feed colours → brand guide colours, and onto the site when it exists, in one transaction.
+ * Returns what was there before so the Social tab can undo it exactly.
+ */
+export async function applyColors(project: Project, colors: BrandColors): Promise<{ siteUpdated: boolean; previous: ColorSnapshot }> {
+  const previous = colorSnapshot(project);
+  const r = await applyBrandToSite(project, {
+    colors: { primary: colors.primary, secondary: colors.secondary, accent: colors.accent, text: colors.dark },
+    alsoSave: { brand: guideWith(project, colors) },
+  });
+  if (!r.ok) throw new Error(r.error);
+  return { siteUpdated: r.coloursApplied, previous };
+}
+
+/** Undo "Use these colours": put back the snapshot (no brand colours before → back to the kit's own colours). */
+export async function restoreColors(project: Project, previous: ColorSnapshot): Promise<{ siteUpdated: boolean }> {
+  const r = await applyBrandToSite(project, {
+    colors: previous.brandColors,
+    alsoSave: { brand: guideWith(project, previous.guideColors) },
+  });
+  if (!r.ok) throw new Error(r.error);
+  return { siteUpdated: r.coloursApplied };
 }
 
 /** Accepted profile suggestions → business details (used by the AI and the page texts). */

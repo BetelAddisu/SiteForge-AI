@@ -32,7 +32,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       permalink: field(form, 'permalink', 500),
       position: Math.max(0, Math.min(10_000, Number(field(form, 'position', 6) ?? 0) || 0)),
     });
-    if ('error' in res) return NextResponse.json({ error: `A project can keep up to ${SOCIAL_LIMITS.maxPhotosPerProject} photos. Delete an import first.` }, { status: 400 });
+    if ('error' in res) {
+      const error = res.error === 'project-limit'
+        ? `A project can keep up to ${SOCIAL_LIMITS.maxPhotosPerProject} photos. Delete an import first.`
+        : `One import can hold up to ${SOCIAL_LIMITS.maxPhotosPerSource} photos. Import the rest separately.`;
+      return NextResponse.json({ error }, { status: 400 });
+    }
     return NextResponse.json({ photo: { id: res.photo.id, duplicate: res.duplicate } }, { status: res.duplicate ? 200 : 201 });
   } catch (err) {
     if (err instanceof ImageError) return NextResponse.json({ error: err.message }, { status: 400 });

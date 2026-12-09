@@ -11,14 +11,15 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { openInstagramExport, ExportError, type OpenedExport } from '@/lib/social/sources/instagram-export';
 import { uploadPhotos, type UploadItem, type UploadOutcome } from '@/lib/social/browser-upload';
-import type { BrandColors } from '@/lib/social/types';
+import type { ColorSnapshot } from '@/lib/social/types';
+import { SOCIAL_LIMITS } from '@/lib/social/limits';
 import { ExportPicker } from './ExportPicker';
 import { PhotoGrid } from './PhotoGrid';
 import { LookPanel } from './LookPanel';
 import { DetailsPanel } from './DetailsPanel';
 import { api, json, type SocialOverview } from './types';
 
-const MAX_UPLOAD_AT_ONCE = 60;
+const MAX_UPLOAD_AT_ONCE = SOCIAL_LIMITS.maxPhotosPerSource;
 
 function summary(results: UploadOutcome[]): string {
   const added = results.filter((r) => r.ok && !r.duplicate).length;
@@ -35,20 +36,28 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rights, setRights] = useState(false);
   const [opened, setOpened] = useState<OpenedExport | null>(null);
+  /** New key per opened export, so the picker starts fresh (its ticks belong to one export). */
+  const [openedKey, setOpenedKey] = useState(0);
+  const [replaceOwn, setReplaceOwn] = useState(false);
   const [busy, setBusy] = useState<null | 'open' | 'upload' | 'photos' | 'colors' | 'texts' | 'grid'>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
-  const [previousColors, setPreviousColors] = useState<BrandColors | null>(null);
+  const [previousColors, setPreviousColors] = useState<ColorSnapshot | null>(null);
   const zipInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const base = `/api/projects/${projectId}/social`;
 
+  // Only the newest load() may set the data (a slow older response must not undo a newer one).
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     try {
-      setData(await api<SocialOverview>(base));
+      const fresh = await api<SocialOverview>(base);
+      if (seq !== loadSeq.current) return;
+      setData(fresh);
       setLoadError(null);
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : String(e));
+      if (seq === loadSeq.current) setLoadError(e instanceof Error ? e.message : String(e));
     }
   }, [base]);
   useEffect(() => { void load(); }, [load]);
@@ -71,15 +80,19 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
     const { source: created } = await api<{ source: { id: string } }>(`${base}/sources`, json('POST', { ...source, rightsConfirmed: true }));
     setProgress({ done: 0, total: items.length });
     const results = await uploadPhotos(projectId, created.id, items, (done, total) => setProgress({ done, total }));
+    // Nothing new (all already there, or all failed): don't keep an empty import in the list.
+    if (!results.some((r) => r.ok && !r.duplicate)) await api(`${base}/sources/${created.id}`, { method: 'DELETE' }).catch(() => undefined);
     await load();
     return summary(results);
   };
 
-  const openZip = (file?: File) => {
-    if (!file) return;
+  const openZip = (files: FileList | null) => {
+    const list = Array.from(files ?? []);
+    if (!list.length) return;
     void run('open', async () => {
       try {
-        setOpened(await openInstagramExport(file));
+        setOpened(await openInstagramExport(list));
+        setOpenedKey((k) => k + 1);
       } catch (e) {
         throw e instanceof ExportError ? e : new Error('This ZIP could not be read.');
       } finally {
@@ -121,25 +134,27 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
   };
 
   const applyPhotos = () => run('photos', async () => {
-    const r = await api<{ replaced: number; photos: number }>(`${base}/apply`, json('POST', { what: 'photos' }));
+    const r = await api<{ replaced: number; photos: number }>(`${base}/apply`, json('POST', { what: 'photos', replaceOwn }));
     await onSiteChanged?.();
     return r.replaced
       ? `${r.replaced} picture${r.replaced === 1 ? '' : 's'} on the site now show the client's photos (best photos first; logos, icons, header and footer unchanged). Check the Preview tab; any photo can be changed in the editor.`
-      : 'No demo or stock pictures were found to replace. Photos can still be set one by one in the editor.';
+      : replaceOwn
+        ? 'No pictures were found to replace. Photos can still be set one by one in the editor.'
+        : 'No template demo or stock pictures were found to replace. Tick "Also replace pictures I added myself" to replace those too, or set photos one by one in the editor.';
   });
 
-  const applyColors = (colors?: BrandColors, undo = false) => run('colors', async () => {
-    if (!undo) {
-      // Remember the current brand colours so this can be undone.
-      const current = await api<{ brand: { colors: BrandColors } }>(`/api/projects/${projectId}/brand`).catch(() => null);
-      if (current?.brand?.colors) setPreviousColors(current.brand.colors);
-    } else {
-      setPreviousColors(null);
-    }
-    const r = await api<{ siteUpdated: boolean }>(`${base}/apply`, json('POST', { what: 'colors', ...(colors ? { colors } : {}) }));
+  const applyColors = () => run('colors', async () => {
+    const r = await api<{ siteUpdated: boolean; previous: ColorSnapshot }>(`${base}/apply`, json('POST', { what: 'colors' }));
+    setPreviousColors(r.previous);
     await onSiteChanged?.();
-    if (undo) return 'Colours restored.';
     return r.siteUpdated ? 'The brand guide and the website now use the colours from the photos.' : 'The brand guide now uses the colours from the photos (the website will use them once it is built).';
+  });
+
+  const undoColors = () => previousColors && run('colors', async () => {
+    await api(`${base}/apply`, json('POST', { what: 'restore-colors', previous: previousColors }));
+    setPreviousColors(null);
+    await onSiteChanged?.();
+    return 'Colours restored.';
   });
 
   const saveDetails = (accepted: { field: string; value: string }[]) => run('texts', async () => {
@@ -169,12 +184,12 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
             <div className="space-y-2 rounded-lg border p-3">
               <div className="flex items-center gap-2 font-medium"><Instagram className="h-4 w-4" /> Instagram export (ZIP)</div>
               <p className="text-xs text-muted-foreground">
-                Works for every account, also personal ones. The client opens Instagram → Accounts Center → Your information and permissions → Download your information, chooses JSON, and sends you the ZIP. It is opened here in your browser: private messages are never uploaded.
+                Works for every account, also personal ones. The client opens Instagram → Accounts Center → Your information and permissions → Download your information, chooses JSON, and sends you the ZIP (big accounts get several ZIPs: choose them all together). It is opened here in your browser: private messages are never uploaded.
               </p>
               <Button variant="outline" disabled={!rights || working} onClick={() => zipInput.current?.click()} data-testid="social-zip-button">
                 {busy === 'open' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Choose the ZIP
               </Button>
-              <input ref={zipInput} type="file" accept=".zip,application/zip" className="hidden" onChange={(e) => openZip(e.target.files?.[0])} data-testid="social-zip" />
+              <input ref={zipInput} type="file" accept=".zip,application/zip" multiple className="hidden" onChange={(e) => openZip(e.target.files)} data-testid="social-zip" />
             </div>
             <div className="space-y-2 rounded-lg border p-3">
               <div className="flex items-center gap-2 font-medium"><ImagePlus className="h-4 w-4" /> Photos</div>
@@ -188,7 +203,7 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
           </div>
           {!rights && <p className="text-xs text-muted-foreground">Tick the box above to import.</p>}
           <p className="text-xs text-muted-foreground">Coming later: connect a client&apos;s Instagram business account directly, or type an @handle.</p>
-          {opened && <ExportPicker opened={opened} busy={busy === 'upload'} progress={progress} onImport={importExport} onCancel={() => setOpened(null)} />}
+          {opened && <ExportPicker key={openedKey} opened={opened} busy={busy === 'upload'} progress={progress} onImport={importExport} onCancel={() => setOpened(null)} />}
           {msg && <p className={`text-sm ${msg.error ? 'text-destructive' : 'text-muted-foreground'}`} role="status" data-testid="social-message">{msg.text}</p>}
         </CardContent>
       </Card>
@@ -214,6 +229,12 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
                 <Button onClick={() => void applyPhotos()} disabled={busy !== null || !data.siteReady || !data.photos.some((p) => p.selected)} data-testid="social-use-photos">
                   {busy === 'photos' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Use these photos on my site
                 </Button>
+                {data.siteReady && (
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <input type="checkbox" checked={replaceOwn} onChange={(e) => setReplaceOwn(e.target.checked)} data-testid="social-replace-own" />
+                    Also replace pictures I added myself or copied from a website
+                  </label>
+                )}
                 {!data.siteReady && <span className="text-xs text-muted-foreground">Build the website first (Overview → Plan my website). New sites use the ticked photos automatically.</span>}
               </div>
             </CardContent>
@@ -232,7 +253,7 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
                   busy={busy !== null}
                   onUseColors={() => void applyColors()}
                   canUndo={Boolean(previousColors)}
-                  onUndo={() => previousColors && void applyColors(previousColors, true)}
+                  onUndo={() => void undoColors()}
                 />
               </CardContent>
             </Card>

@@ -7,15 +7,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collectMediaRefs } from '@/lib/social/media-ref';
 
+/** Loaded photos are kept for the session; a failed load is forgotten so it is tried again later. */
 const cache = new Map<string, Promise<string | null>>();
 function load(url: string): Promise<string | null> {
-  if (!cache.has(url)) {
-    cache.set(url, fetch(url)
-      .then((r) => (r.ok ? r.blob() : null))
-      .then((b) => b && new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = rej; fr.readAsDataURL(b); }))
-      .catch(() => { cache.delete(url); return null; }));
+  let p = cache.get(url);
+  if (!p) {
+    p = fetch(url)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.blob();
+      })
+      .then((b) => new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = rej; fr.readAsDataURL(b); }))
+      .catch(() => { cache.delete(url); return null; });
+    cache.set(url, p);
   }
-  return cache.get(url)!;
+  return p;
 }
 
 export const mediaUrl = (projectId: string, id: string, size: 'thumb' | 'preview' | 'full' = 'preview') =>

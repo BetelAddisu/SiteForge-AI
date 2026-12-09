@@ -44,5 +44,14 @@ describe('processImage', () => {
     await expect(processImage(new Uint8Array([0xff, 0xd8, 0xff, 0, 1, 2, 3]))).rejects.toMatchObject({ code: 'decode' });
     await expect(processImage(await photo(150, 150))).rejects.toMatchObject({ code: 'small' });
     await expect(processImage(new Uint8Array(8_000_001))).rejects.toMatchObject({ code: 'size' });
+    // Small file, huge picture (a "decompression bomb"): refused from the header, before decoding.
+    await expect(processImage(await photo(5100, 5100, 'png'))).rejects.toMatchObject({ code: 'size' });
+  });
+
+  it('handles black-and-white photos', async () => {
+    const grey = await sharp({ create: { width: 400, height: 400, channels: 3, background: '#777777' } }).toColourspace('b-w').jpeg().toBuffer();
+    expect((await sharp(grey).metadata()).channels).toBe(1);
+    const r = await processImage(grey);
+    expect(r.analysis.stats.colourfulness).toBeLessThan(3);
   });
 });

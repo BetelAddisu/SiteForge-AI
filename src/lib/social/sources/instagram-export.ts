@@ -8,9 +8,13 @@
  * Meta doesn't document the layout and it changes, so the reader is tolerant: photos are found by
  * file type under a "media/" folder at any depth, and captions/dates/profile fields by their
  * JSON shape (objects with "media":[{uri,…}] or "string_map_data"), not by fixed file names.
- * The pure parts are exported for tests; openInstagramExport is the JSZip glue.
+ * The pure parts are exported for tests; openInstagramExport is the zip.js glue.
+ *
+ * Exports can be several GB (and Instagram splits big ones into parts), so the ZIP is never read
+ * whole: zip.js reads only the central directory from the end of the file, then each ticked
+ * photo's bytes on demand. Sizes are checked from the directory before anything is unpacked.
  */
-import type JSZip from 'jszip';
+import type { Entry, FileEntry } from '@zip.js/zip.js';
 import type { ImportedMediaMeta, ImportedProfile } from '../types';
 
 export type ExportFolder = 'posts' | 'profile' | 'stories' | 'reels' | 'other';
@@ -46,6 +50,9 @@ const IMAGE = /\.(jpe?g|png|webp)$/i;
 const PRIVATE = /(^|\/)(messages|inbox|message_requests|archived_threads|direct)(\/|$)/i;
 /** JSON worth reading: posts/content/profile files (names vary by export version). */
 const USEFUL_JSON = /(posts?|content|profile|personal_information|stories|reels)[^/]*\.json$/i;
+/** Files that describe the account owner: the only place profile fields are taken from. */
+const PROFILE_FILE = /(^|\/)(personal_information|profile_information)[^/]*\.json$/i;
+export const isProfileFile = (path: string) => PROFILE_FILE.test(path.replace(/\\/g, '/'));
 
 export function folderOf(key: string): ExportFolder {
   const m = /^media\/([^/]+)\//i.exec(key);
@@ -120,9 +127,10 @@ export interface ExportJsonFindings {
 /**
  * Collect captions/dates (by media key) and profile fields from one parsed JSON file.
  * A post looks like { media: [{ uri, creation_timestamp, title }], title?, creation_timestamp? }.
- * Profile files hold { string_map_data: { "Username": { value }, "Bio": { value }, … } }.
+ * Profile files hold { string_map_data: { "Username": { value }, "Bio": { value }, … } }; pass
+ * `profile: true` only for those (see isProfileFile).
  */
-export function readExportJson(json: unknown, into: ExportJsonFindings): void {
+export function readExportJson(json: unknown, into: ExportJsonFindings, opts: { profile?: boolean } = {}): void {
   const walk = (v: unknown, depth: number): void => {
     if (depth > 12 || !v || typeof v !== 'object') return;
     if (Array.isArray(v)) { v.forEach((x) => walk(x, depth + 1)); return; }
@@ -140,7 +148,8 @@ export function readExportJson(json: unknown, into: ExportJsonFindings): void {
         into.meta.set(key.toLowerCase(), { ...(caption ? { caption } : {}), ...(takenAt ? { takenAt } : {}) });
       }
     }
-    if (o.string_map_data && typeof o.string_map_data === 'object') {
+    // Other files also use string_map_data (followers, searches, ads…): profile fields only from profile files.
+    if (opts.profile && o.string_map_data && typeof o.string_map_data === 'object') {
       for (const [label, cell] of Object.entries(o.string_map_data as Record<string, unknown>)) {
         const field = PROFILE_KEYS[label.toLowerCase().trim()];
         const value = cell && typeof cell === 'object' ? text((cell as Record<string, unknown>).value, field === 'bio' ? 600 : 200) : undefined;
@@ -173,34 +182,51 @@ export class ExportError extends Error {
   }
 }
 
-/** Open an export ZIP (a File in the browser; any JSZip input in tests). */
-export async function openInstagramExport(input: Blob | ArrayBuffer | Uint8Array, JSZipCtor?: typeof JSZip): Promise<OpenedExport> {
-  const Zip = JSZipCtor ?? (await import('jszip')).default;
-  let zip: JSZip;
-  try {
-    zip = await Zip.loadAsync(input);
-  } catch {
-    throw new ExportError('not-zip', 'This is not a ZIP file. Download the export from Instagram (Accounts Center → Download your information) and choose the ZIP.');
+const NOT_ZIP = 'This is not a ZIP file. Download the export from Instagram (Accounts Center → Download your information) and choose the ZIP.';
+
+/**
+ * Open an export: one ZIP, or all the parts Instagram split it into (any order). Only the
+ * central directories and the small JSON files are read now; photos are read when loaded.
+ */
+export async function openInstagramExport(input: Blob | Blob[]): Promise<OpenedExport> {
+  const { ZipReader, BlobReader, BlobWriter, TextWriter, configure } = await import('@zip.js/zip.js');
+  // Built-in DecompressionStream, no worker or WebAssembly files to serve.
+  configure({ useWebWorkers: false, useCompressionStream: true });
+  const entries = new Map<string, FileEntry>();
+  for (const blob of Array.isArray(input) ? input : [input]) {
+    let list: Entry[];
+    try {
+      list = await new ZipReader(new BlobReader(blob)).getEntries();
+    } catch {
+      throw new ExportError('not-zip', NOT_ZIP);
+    }
+    for (const e of list) {
+      if (e.directory || entries.size >= EXPORT_LIMITS.maxEntries) continue;
+      const path = e.filename.replace(/\\/g, '/');
+      if (!entries.has(path)) entries.set(path, e);
+    }
   }
-  const plan = planExport(Object.keys(zip.files));
+  const plan = planExport([...entries.keys()]);
   const found: ExportJsonFindings = { meta: new Map(), profile: {} };
   for (const path of plan.jsonPaths) {
-    const file = zip.file(path);
-    if (!file) continue;
-    const raw = await file.async('string');
-    if (raw.length > EXPORT_LIMITS.maxJsonBytes) continue;
-    try { readExportJson(JSON.parse(raw), found); } catch { /* not JSON (HTML export): photos still work */ }
+    const entry = entries.get(path);
+    if (!entry || entry.uncompressedSize > EXPORT_LIMITS.maxJsonBytes || entry.encrypted) continue;
+    try {
+      readExportJson(JSON.parse(await entry.getData(new TextWriter())), found, { profile: isProfileFile(path) });
+    } catch { /* not JSON (HTML export) or damaged: photos still work */ }
   }
-  const photos = finishPlan(plan, found).map((p) => ({
-    ...p,
-    load: async () => {
-      const blob = await zip.file(p.path)!.async('blob');
-      if (blob.size > EXPORT_LIMITS.maxPhotoBytes) throw new ExportError('too-big', 'This photo is too large.');
-      return blob;
-    },
-  }));
+  const photos = finishPlan(plan, found)
+    .filter((p) => (entries.get(p.path)?.uncompressedSize ?? 0) <= EXPORT_LIMITS.maxPhotoBytes)
+    .map((p) => ({
+      ...p,
+      load: async () => {
+        const entry = entries.get(p.path);
+        if (!entry) throw new ExportError('not-zip', 'This photo could not be read from the ZIP.');
+        return entry.getData(new BlobWriter(/\.png$/i.test(p.path) ? 'image/png' : /\.webp$/i.test(p.path) ? 'image/webp' : 'image/jpeg'));
+      },
+    }));
   if (!photos.length) {
-    throw new ExportError('no-photos', 'No photos found in this ZIP. Make sure the export includes "Content" (posts) and is the whole ZIP from Instagram.');
+    throw new ExportError('no-photos', 'No photos found in this ZIP. Make sure the export includes "Content" (posts); if Instagram split it into several ZIPs, choose all of them together.');
   }
   return { profile: found.profile, photos, skippedPrivate: plan.skippedPrivate };
 }

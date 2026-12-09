@@ -23,8 +23,11 @@ export function cleanColors(raw: unknown): SiteColors | undefined {
 
 export interface ApplyBrandInput {
   logo?: string | null;
-  colors?: SiteColors;
+  /** New brand colours; null = no brand colours any more (back to the kit's own colours). */
+  colors?: SiteColors | null;
   fonts?: { heading?: string; body?: string };
+  /** More project fields to save in the same transaction (e.g. the brand guide). */
+  alsoSave?: Prisma.ProjectUpdateInput;
 }
 
 export type ApplyBrandResult = { ok: false; error: string } | { ok: true; logoApplied: boolean; coloursApplied: boolean; pagesRecoloured: number };
@@ -32,9 +35,11 @@ export type ApplyBrandResult = { ok: false; error: string } | { ok: true; logoAp
 export async function applyBrandToSite(project: Project, input: ApplyBrandInput): Promise<ApplyBrandResult> {
   const { logo, colors, fonts } = input;
   const id = project.id;
-  const data: Prisma.ProjectUpdateInput = {};
+  const data: Prisma.ProjectUpdateInput = { ...(input.alsoSave ?? {}) };
+  const clearColors = colors === null;
   if (logo !== undefined) data.logo = logo;
-  if (colors && Object.keys(colors).length) data.brandColors = { ...((project.brandColors as object | null) ?? {}), ...colors };
+  if (clearColors) data.brandColors = Prisma.DbNull;
+  else if (colors && Object.keys(colors).length) data.brandColors = { ...((project.brandColors as object | null) ?? {}), ...colors };
   const info = (project.businessInfo as Record<string, unknown> | null) ?? {};
   if (fonts && Object.keys(fonts).length) data.businessInfo = { ...info, fonts: { ...((info.fonts as object | null) ?? {}), ...fonts } } as Prisma.InputJsonValue;
 
@@ -48,16 +53,19 @@ export async function applyBrandToSite(project: Project, input: ApplyBrandInput)
   }
   let pagesRecoloured = 0;
   const pageUpdates: { id: string; elementorData: Prisma.InputJsonValue }[] = [];
-  if (data.brandColors || data.businessInfo) {
+  if (clearColors || data.brandColors || data.businessInfo) {
     // Kit sites start from the kit's styles; copied layouts (no kit) from their own saved styles.
     const kit = project.kitId ? await prisma.templateKit.findUnique({ where: { id: project.kitId }, select: { globalStyles: true } }) : { globalStyles: project.kitSettings };
     if (kit?.globalStyles) {
-      const brand = brandFromProject({ brandColors: (data.brandColors ?? project.brandColors) as Prisma.JsonValue, businessInfo: (data.businessInfo ?? project.businessInfo) as Prisma.JsonValue });
+      const kitColors = kitMainColors(kit.globalStyles as Record<string, unknown>);
+      const brand = brandFromProject({ brandColors: (clearColors ? null : (data.brandColors ?? project.brandColors)) as Prisma.JsonValue, businessInfo: (data.businessInfo ?? project.businessInfo) as Prisma.JsonValue });
       data.kitSettings = applyBrandToKitSettings(kit.globalStyles as Record<string, unknown>, brand) as Prisma.InputJsonValue;
-      // Colours typed into sections: swap the colours now on the page (kit's, or an earlier brand) for the new ones.
-      if (brand) {
-        const from = { ...kitMainColors(kit.globalStyles as Record<string, unknown>), ...((project.brandColors as Record<string, string> | null) ?? {}) };
-        const recolor = (els: EditorNode[]) => recolorLiterals(els, from, brand).tree;
+      // Colours typed into sections: swap the colours now on the page (kit's, or an earlier brand) for the new ones
+      // (or back to the kit's own colours when the brand colours are removed).
+      const target = clearColors ? kitColors : brand;
+      if (target) {
+        const from = { ...kitColors, ...((project.brandColors as Record<string, string> | null) ?? {}) };
+        const recolor = (els: EditorNode[]) => recolorLiterals(els, from, target).tree;
         const home = (data.elementorData as { elements?: EditorNode[] } | undefined) ?? elementor;
         if (home?.elements?.length) data.elementorData = { ...home, elements: recolor(home.elements) } as unknown as Prisma.InputJsonValue;
         const parts = asSiteParts(data.siteParts ?? project.siteParts);

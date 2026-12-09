@@ -11,8 +11,8 @@ import type { PhotoAnalysis } from './types';
 export const IMAGE_LIMITS = {
   /** Upload size before our own downsizing. */
   maxBytes: 8_000_000,
-  /** Decoded size (width × height) we agree to open: blocks "decompression bombs". */
-  maxPixels: 60_000_000,
+  /** Decoded size (width × height) we agree to open: blocks "decompression bombs" (25 MP ≈ 100 MB of pixels). */
+  maxPixels: 25_000_000,
   minSide: 200,
 } as const;
 
@@ -49,30 +49,46 @@ export interface ProcessedImage {
 export async function processImage(input: Uint8Array): Promise<ProcessedImage> {
   if (input.length > IMAGE_LIMITS.maxBytes) throw new ImageError('size', 'The photo is larger than 8 MB.');
   if (!sniffImage(input)) throw new ImageError('type', 'Only JPG, PNG and WebP photos can be used.');
-  let base: sharp.Sharp;
-  let width = 0, height = 0;
+  // Dimensions from the header first: too-big or too-small photos are refused before decoding.
+  let meta: sharp.Metadata;
   try {
-    // rotate() applies the EXIF orientation; output never carries metadata unless asked.
-    const upright = await sharp(input, { limitInputPixels: IMAGE_LIMITS.maxPixels, failOn: 'error' }).rotate().toBuffer({ resolveWithObject: true });
-    base = sharp(upright.data, { limitInputPixels: IMAGE_LIMITS.maxPixels });
-    ({ width, height } = upright.info);
+    meta = await sharp(input).metadata();
   } catch {
     throw new ImageError('decode', 'This photo could not be read. Try saving it again as JPG.');
   }
-  if (Math.min(width, height) < IMAGE_LIMITS.minSide) throw new ImageError('small', `The photo is too small (at least ${IMAGE_LIMITS.minSide} px on each side).`);
+  if (!meta.width || !meta.height) throw new ImageError('decode', 'This photo could not be read. Try saving it again as JPG.');
+  if (meta.width * meta.height > IMAGE_LIMITS.maxPixels) throw new ImageError('size', 'The photo has too many pixels (at most 25 megapixels).');
+  if (Math.min(meta.width, meta.height) < IMAGE_LIMITS.minSide) throw new ImageError('small', `The photo is too small (at least ${IMAGE_LIMITS.minSide} px on each side).`);
+
+  // One decode: upright (EXIF orientation), on white, at the largest size we keep, as raw pixels.
+  // Every size below is made from these pixels; output never carries metadata (EXIF/GPS) unless asked.
+  let pixels: { data: Buffer; info: sharp.OutputInfo };
+  try {
+    pixels = await sharp(input, { limitInputPixels: IMAGE_LIMITS.maxPixels, failOn: 'error' })
+      .rotate()
+      .resize({ width: VARIANTS.full.side, height: VARIANTS.full.side, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .toColourspace('srgb')
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+  } catch {
+    throw new ImageError('decode', 'This photo could not be read. Try saving it again as JPG.');
+  }
+  const { width, height } = pixels.info;
+  const channels = pixels.info.channels === 4 ? 4 : 3;
+  const base = () => sharp(pixels.data, { raw: { width, height, channels } });
 
   const out = {} as Record<Variant, Buffer>;
   for (const [name, v] of Object.entries(VARIANTS) as [Variant, (typeof VARIANTS)[Variant]][]) {
-    const img = base.clone().resize({ width: v.side, height: v.side, fit: 'inside', withoutEnlargement: true });
-    out[name] = v.format === 'jpeg' ? await img.flatten({ background: '#ffffff' }).jpeg({ quality: v.quality, mozjpeg: true }).toBuffer() : await img.webp({ quality: v.quality }).toBuffer();
+    const img = base().resize({ width: v.side, height: v.side, fit: 'inside', withoutEnlargement: true });
+    out[name] = v.format === 'jpeg' ? await img.jpeg({ quality: v.quality, mozjpeg: true }).toBuffer() : await img.webp({ quality: v.quality }).toBuffer();
   }
-  const fullMeta = await sharp(out.full).metadata();
-  const small = await base.clone().resize(48, 48, { fit: 'inside' }).removeAlpha().raw().toBuffer();
+  const small = await base().resize(48, 48, { fit: 'inside' }).raw().toBuffer();
   return {
     sha256: createHash('sha256').update(out.full).digest('hex'),
-    width: fullMeta.width ?? width,
-    height: fullMeta.height ?? height,
+    width,
+    height,
     files: out,
-    analysis: analysePixels(small, 3),
+    analysis: analysePixels(small, channels),
   };
 }

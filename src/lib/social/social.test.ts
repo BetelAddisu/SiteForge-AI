@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { analysePixels, chroma, deltaE, hexToLab, kMeans, labToHex, moodOf, paletteToBrand, rgbToLab, summariseFeed } from './aesthetic';
 import { collectMediaRefs, mediaRef, MISSING_PHOTO, parseMediaRef, resolveMediaRefs } from './media-ref';
-import { finishPlan, fixMojibake, mediaKey, openInstagramExport, planExport, readExportJson, type ExportJsonFindings } from './sources/instagram-export';
-import { altFromCaption, asLibraryPhotos, mergeDetails, photoQuality, placeSocialPhotos, profileSuggestions } from './apply';
+import { finishPlan, fixMojibake, isProfileFile, mediaKey, openInstagramExport, planExport, readExportJson, type ExportJsonFindings } from './sources/instagram-export';
+import { altFromCaption, asLibraryPhotos, mergeDetails, otherImageHosts, photoQuality, placeSocialPhotos, profileSuggestions } from './apply';
 import { contrast } from '../brand/guide';
 import type { EditorNode } from '../editor/tree';
 
@@ -109,6 +109,16 @@ describe('paletteToBrand', () => {
     expect(chroma(hexToLab(b.accent))).toBeLessThan(10);
     expect(paletteToBrand([])).toBeNull();
   });
+  it('takes the colour that stands out, not just the most common one', () => {
+    const b = paletteToBrand([
+      { hex: '#f3eee6', weight: 0.4 },
+      { hex: '#b9a27f', weight: 0.35 }, // muted beige: common, but not what the brand looks like
+      { hex: '#d22630', weight: 0.15 }, // strong red
+      { hex: '#20e0ff', weight: 0.02 }, // a speck: ignored
+      { hex: '#1a1a1a', weight: 0.08 },
+    ])!;
+    expect(deltaE(hexToLab(b.primary), hexToLab('#d22630'))).toBeLessThan(15);
+  });
 });
 
 describe('media references', () => {
@@ -162,31 +172,56 @@ describe('Instagram export reader', () => {
   it('reads captions, dates and profile fields by shape', () => {
     const found: ExportJsonFindings = { meta: new Map(), profile: {} };
     readExportJson([{ media: [{ uri: 'media/posts/202601/a.jpg', creation_timestamp: 1767225600, title: '' }], title: 'New menu! #coffee', creation_timestamp: 1767225600 }], found);
-    readExportJson({ profile_user: [{ string_map_data: { Username: { value: 'addis.coffee' }, Name: { value: 'Addis Coffee' }, Bio: { value: 'Fresh roasts daily' }, Website: { value: 'addiscoffee.et' }, 'Phone Number': { value: '+251 911 000000' } } }] }, found);
+    const profileJson = { profile_user: [{ string_map_data: { Username: { value: 'addis.coffee' }, Name: { value: 'Addis Coffee' }, Bio: { value: 'Fresh roasts daily' }, Website: { value: 'addiscoffee.et' }, 'Phone Number': { value: '+251 911 000000' } } }] };
+    // Not a profile file (followers, searches… use the same shape): no profile fields from it.
+    readExportJson(profileJson, found);
+    expect(found.profile).toEqual({});
+    readExportJson(profileJson, found, { profile: true });
     expect(found.meta.get('media/posts/202601/a.jpg')).toEqual({ caption: 'New menu! #coffee', takenAt: '2026-01-01T00:00:00.000Z' });
     expect(found.profile).toMatchObject({ username: 'addis.coffee', name: 'Addis Coffee', bio: 'Fresh roasts daily', website: 'addiscoffee.et', phone: '+251 911 000000' });
     const sorted = finishPlan(planExport(['x/media/stories/1/s.jpg', 'x/media/posts/1/old.jpg', 'x/media/posts/2/a.jpg']), { meta: new Map([['media/posts/2/a.jpg', { takenAt: '2026-01-01T00:00:00.000Z' }], ['media/posts/1/old.jpg', { takenAt: '2020-01-01T00:00:00.000Z' }]]), profile: {} });
     expect(sorted.map((p) => p.key)).toEqual(['media/posts/2/a.jpg', 'media/posts/1/old.jpg', 'media/stories/1/s.jpg']);
+    expect(isProfileFile('x/personal_information/personal_information/personal_information.json')).toBe(true);
+    expect(isProfileFile('x/connections/followers_and_following/followers_1.json')).toBe(false);
   });
+
+  const blobOf = async (zip: JSZip) => new Blob([await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' })]);
 
   it('opens a real ZIP (built here) and loads photos lazily', async () => {
     const zip = new JSZip();
     zip.file('export/media/posts/202601/a.jpg', new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
     zip.file('export/your_instagram_activity/messages/inbox/x/photos/p.jpg', new Uint8Array([0xff, 0xd8, 0xff]));
     zip.file('export/your_instagram_activity/content/posts_1.json', JSON.stringify([{ media: [{ uri: 'media/posts/202601/a.jpg', creation_timestamp: 1767225600, title: 'Hello' }] }]));
-    const data = await zip.generateAsync({ type: 'uint8array' });
-    const opened = await openInstagramExport(data, JSZip);
+    zip.file('export/personal_information/personal_information/personal_information.json', JSON.stringify({ profile_user: [{ string_map_data: { Username: { value: 'addis.coffee' } } }] }));
+    zip.file('export/connections/followers_and_following/followers_1.json', JSON.stringify([{ string_map_data: { Username: { value: 'someone.else' } } }]));
+    const opened = await openInstagramExport(await blobOf(zip));
     expect(opened.photos).toHaveLength(1);
     expect(opened.skippedPrivate).toBe(1);
     expect(opened.photos[0].meta.caption).toBe('Hello');
-    expect((await opened.photos[0].load()).size).toBe(7);
+    expect(opened.profile).toEqual({ username: 'addis.coffee' });
+    const photo = await opened.photos[0].load();
+    expect(photo.size).toBe(7);
+    expect(photo.type).toBe('image/jpeg');
+  });
+
+  it('opens an export split into several ZIPs', async () => {
+    const part1 = new JSZip();
+    part1.file('export/your_instagram_activity/content/posts_1.json', JSON.stringify([{ media: [{ uri: 'media/posts/202601/b.png', creation_timestamp: 1767225600, title: 'From part 2' }] }]));
+    part1.file('export/media/posts/202601/a.jpg', new Uint8Array([0xff, 0xd8, 0xff, 0xe0]));
+    const part2 = new JSZip();
+    part2.file('export/media/posts/202601/b.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    const opened = await openInstagramExport([await blobOf(part2), await blobOf(part1)]);
+    expect(opened.photos.map((p) => p.key).sort()).toEqual(['media/posts/202601/a.jpg', 'media/posts/202601/b.png']);
+    const b = opened.photos.find((p) => p.key.endsWith('b.png'))!;
+    expect(b.meta.caption).toBe('From part 2');
+    expect((await b.load()).type).toBe('image/png');
   });
 
   it('explains what went wrong', async () => {
-    await expect(openInstagramExport(new Uint8Array([1, 2, 3]), JSZip)).rejects.toMatchObject({ code: 'not-zip' });
+    await expect(openInstagramExport(new Blob([new Uint8Array([1, 2, 3])]))).rejects.toMatchObject({ code: 'not-zip' });
     const empty = new JSZip();
     empty.file('export/readme.txt', 'x');
-    await expect(openInstagramExport(await empty.generateAsync({ type: 'uint8array' }), JSZip)).rejects.toMatchObject({ code: 'no-photos' });
+    await expect(openInstagramExport(await blobOf(empty))).rejects.toMatchObject({ code: 'no-photos' });
   });
 });
 
@@ -206,17 +241,24 @@ describe('using an import on the site', () => {
     expect(altFromCaption('#only #tags', 'Addis Coffee')).toBe('Addis Coffee');
     expect(altFromCaption('a'.repeat(200), 'X')).toHaveLength(118);
   });
-  it('replaces demo and stock photos but keeps headers, logos and other links', () => {
-    const img = (id: string, url: string): EditorNode => ({ id, elType: 'widget', widgetType: 'image', settings: { image: { url } } } as EditorNode);
-    const body: EditorNode = { id: 's', elType: 'section', settings: {}, elements: [img('demo', 'https://kit.test/demo.jpg'), img('stock', 'https://images.unsplash.com/photo-1?w=1080'), img('old', 'siteforge-media:oldphoto123'), img('logo', 'https://kit.test/logo.png'), img('page', 'https://example.com/page')] } as EditorNode;
+  const img = (id: string, url: string): EditorNode => ({ id, elType: 'widget', widgetType: 'image', settings: { image: { url } } } as EditorNode);
+  const urlsOf = (n: EditorNode) => (n.elements ?? []).map((x) => (x.settings?.image as { url: string }).url);
+  it('replaces template demo, stock and placeholder pictures but keeps headers, logos, own pictures and other links', () => {
+    const body: EditorNode = { id: 's', elType: 'section', settings: {}, elements: [img('demo', 'https://kit.test/demo.jpg'), img('stock', 'https://images.unsplash.com/photo-1?w=1080'), img('old', 'siteforge-media:oldphoto123'), img('logo', 'https://kit.test/logo.png'), img('page', 'https://example.com/page'), img('own', 'https://client.example/shop.jpg')] } as EditorNode;
     const header: EditorNode = { id: 'h', elType: 'section', settings: {}, elements: [img('hdr', 'https://kit.test/hero.jpg')] } as EditorNode;
-    const r = placeSocialPhotos([{ node: header, role: 'header' }, { node: body, role: 'hero' }], photos, 'Addis');
-    const urls = (r.nodes[1].elements ?? []).map((n) => (n.settings?.image as { url: string }).url);
+    expect(otherImageHosts([body])).toEqual(['kit.test', 'client.example']);
+    const r = placeSocialPhotos([{ node: header, role: 'header' }, { node: body, role: 'hero' }], photos, 'Addis', { demoHosts: new Set(['kit.test']) });
+    const urls = urlsOf(r.nodes[1]);
     expect(urls.slice(0, 3).every((u) => u.startsWith('siteforge-media:p'))).toBe(true);
-    expect(urls[3]).toBe('https://kit.test/logo.png');
-    expect(urls[4]).toBe('https://example.com/page');
+    expect(urls.slice(3)).toEqual(['https://kit.test/logo.png', 'https://example.com/page', 'https://client.example/shop.jpg']);
     expect(r.nodes[0]).toBe(header);
     expect(r.replaced).toBe(3);
+  });
+  it('replaces the user\'s own pictures too only when asked', () => {
+    const body: EditorNode = { id: 's', elType: 'section', settings: {}, elements: [img('own', 'https://client.example/shop.jpg'), img('ph', 'https://via.placeholder.com/600')] } as EditorNode;
+    expect(urlsOf(placeSocialPhotos([{ node: body }], photos, 'Addis').nodes[0])[0]).toBe('https://client.example/shop.jpg');
+    expect(urlsOf(placeSocialPhotos([{ node: body }], photos, 'Addis').nodes[0])[1]).toMatch(/^siteforge-media:/);
+    expect(urlsOf(placeSocialPhotos([{ node: body }], photos, 'Addis', { replaceOwn: true }).nodes[0]).every((u) => u.startsWith('siteforge-media:'))).toBe(true);
   });
   it('suggests only valid, changed details and merges accepted ones', () => {
     const s = profileSuggestions({ bio: 'Fresh roasts', email: 'not-an-email', phone: '+251 911 000000', website: 'addiscoffee.et', username: 'addis.coffee' }, { description: 'Fresh roasts', phone: '' }, 'instagram');

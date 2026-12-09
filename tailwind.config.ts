@@ -10,6 +10,10 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        // Inter for Latin; Noto Sans Ethiopic picks up Amharic letters (see src/app/layout.tsx).
+        sans: ['var(--font-inter)', 'var(--font-ethiopic)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+      },
       colors: {
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',

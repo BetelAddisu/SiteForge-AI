@@ -20,6 +20,18 @@ export function parseMediaRef(url: unknown): string | null {
 export const MISSING_PHOTO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3"><rect width="4" height="3" fill="#e5e7eb"/></svg>');
 
 /** Every media id used anywhere in a value (elements, a page, a whole site). */
+/** How many times each photo is referenced, in order of first appearance. */
+export function countMediaRefs(value: unknown, out: Map<string, number> = new Map()): Map<string, number> {
+  if (Array.isArray(value)) value.forEach((v) => countMediaRefs(v, out));
+  else if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      if (k === 'url') { const id = parseMediaRef(v); if (id) out.set(id, (out.get(id) ?? 0) + 1); }
+      else countMediaRefs(v, out);
+    }
+  }
+  return out;
+}
+
 export function collectMediaRefs(value: unknown, out: Set<string> = new Set()): Set<string> {
   if (Array.isArray(value)) value.forEach((v) => collectMediaRefs(v, out));
   else if (value && typeof value === 'object') {

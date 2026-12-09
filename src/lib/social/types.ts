@@ -74,3 +74,9 @@ export interface BrandColors {
   dark: string;
   light: string;
 }
+
+/** What "Undo colours" puts back: the site's brand colours and the brand guide's own colours, as they were. */
+export interface ColorSnapshot {
+  brandColors: Partial<Record<'primary' | 'secondary' | 'accent' | 'text', string>> | null;
+  guideColors: Partial<BrandColors> | null;
+}

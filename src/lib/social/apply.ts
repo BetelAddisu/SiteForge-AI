@@ -3,7 +3,7 @@
  * profile into empty business details. Pure, unit-tested; the API route does the saving.
  */
 import type { EditorNode } from '../editor/tree';
-import { replacePhotos, type LibraryPhoto } from '../photos/replace';
+import { isDemoImageUrl, replacePhotos, type LibraryPhoto } from '../photos/replace';
 import { mediaRef, parseMediaRef } from './media-ref';
 import type { ImportedProfile, PhotoStats } from './types';
 
@@ -46,15 +46,57 @@ export function asLibraryPhotos(photos: StoredPhoto[], businessName: string): Li
     .map(({ p }) => ({ url: mediaRef(p.id), alt: altFromCaption(p.caption, businessName), width: p.width, height: p.height }));
 }
 
-/** Stock photos and photos from an earlier import may be swapped for the client's own. */
-const replaceableToo = (url: string) => Boolean(parseMediaRef(url)) || /^https:\/\/images\.unsplash\.com\//i.test(url);
+/** Stock photos and photos from an earlier import may always be swapped for the client's own. */
+const isStockOrImported = (url: string) => Boolean(parseMediaRef(url)) || /^https:\/\/images\.unsplash\.com\//i.test(url);
+const isPlaceholder = (url: string) => url.startsWith('data:image/svg+xml') || /placeholder/i.test(url);
+
+/** Host of a web link, lower case; null for anything else. */
+export function imageHost(url: string): string | null {
+  const m = /^https?:\/\/([^/?#:]+)/i.exec(url);
+  return m ? m[1].toLowerCase() : null;
+}
+
+/**
+ * Hosts of the web pictures in these trees that are neither stock nor imported photos: the ones
+ * that are either the template's demo pictures or pictures the user added or copied (the server
+ * checks which against the template library).
+ */
+export function otherImageHosts(nodes: unknown): string[] {
+  const hosts = new Set<string>();
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        if (k === 'url' && isDemoImageUrl(x) && !isStockOrImported(x) && !isPlaceholder(x)) { const h = imageHost(x); if (h) hosts.add(h); }
+        else walk(x);
+      }
+    }
+  };
+  walk(nodes);
+  return [...hosts];
+}
+
+export interface PlaceOptions {
+  /** Also replace pictures the user added or copied (default: only template demo pictures, stock and placeholders). */
+  replaceOwn?: boolean;
+  /** Hosts known to serve template demo pictures (from the template library). */
+  demoHosts?: Set<string>;
+}
 
 /**
  * Put the client's photos into the site's sections (header/footer, logos and icons stay; see
- * photos/replace.ts). Kit demo photos, stock photos and photos from an earlier import are replaced.
+ * photos/replace.ts). Template demo pictures, stock photos, placeholders and photos from an earlier
+ * import are replaced; other pictures (added or copied by the user) only with `replaceOwn`.
  */
-export function placeSocialPhotos(sections: { node: EditorNode; role?: string }[], photos: StoredPhoto[], businessName: string) {
-  return replacePhotos(sections, asLibraryPhotos(photos, businessName), { alsoReplace: replaceableToo });
+export function placeSocialPhotos(sections: { node: EditorNode; role?: string }[], photos: StoredPhoto[], businessName: string, opts: PlaceOptions = {}) {
+  const canReplace = (url: string) => {
+    if (isStockOrImported(url) || isPlaceholder(url)) return true;
+    if (!isDemoImageUrl(url)) return false;
+    if (opts.replaceOwn) return true;
+    const host = imageHost(url);
+    return Boolean(host && opts.demoHosts?.has(host));
+  };
+  return replacePhotos(sections, asLibraryPhotos(photos, businessName), { canReplace });
 }
 
 // ---------------------------------------------------------------------------

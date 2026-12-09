@@ -211,7 +211,11 @@ function readableWithWhite(hex: string): string {
 export function paletteToBrand(palette: Swatch[]): BrandColors | null {
   if (!palette.length) return null;
   const labs = palette.map((s) => ({ ...s, lab: hexToLab(s.hex) }));
-  const colourful = labs.filter((s) => chroma(s.lab) >= 18).sort((a, b) => b.weight - a.weight);
+  // The brand colour is the one that stands out in the feed, not merely the most common colourful
+  // one: a feed of muted beige with a strong red reads as "red". Score = √share × colourfulness,
+  // ignoring specks (under 4% of the pixels).
+  const standout = (s: { weight: number; lab: Lab }) => Math.sqrt(s.weight) * chroma(s.lab);
+  const colourful = labs.filter((s) => chroma(s.lab) >= 18 && s.weight >= 0.04).sort((a, b) => standout(b) - standout(a));
   const byL = [...labs].sort((a, b) => a.lab[0] - b.lab[0]);
 
   const primaryLab = (colourful[0] ?? byL[0]).lab;

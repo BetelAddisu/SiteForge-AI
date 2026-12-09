@@ -8,7 +8,7 @@ import type { EditorNode } from '../editor/tree';
 
 export interface LibraryPhoto { url: string; alt: string; width: number; height: number }
 
-const isDemoImageUrl = (u: unknown): u is string => typeof u === 'string' && (/^https?:\/\/.+\.(jpe?g|png|webp|avif)(\?|$)/i.test(u) || u.startsWith('data:image/svg+xml') || /placeholder/i.test(u));
+export const isDemoImageUrl = (u: unknown): u is string => typeof u === 'string' && (/^https?:\/\/.+\.(jpe?g|png|webp|avif)(\?|$)/i.test(u) || u.startsWith('data:image/svg+xml') || /placeholder/i.test(u));
 const looksLikeLogo = (s: Record<string, unknown>, url: string) => /logo|icon|favicon|badge|sign(ature)?|avatar/i.test(url) || /logo/i.test(String((s as { _css_classes?: string })._css_classes ?? ''));
 /** Images shown small on purpose (e.g. 60 px icons) aren't photos. */
 const isSmall = (s: Record<string, unknown>) => {
@@ -28,10 +28,13 @@ export function replacePhotos(
   opts: {
     /** Extra pictures that may be replaced (e.g. earlier stock photos, whose links have no file extension). */
     alsoReplace?: (url: string) => boolean;
+    /** Decide alone which pictures may be replaced (instead of "any picture link" + alsoReplace). */
+    canReplace?: (url: string) => boolean;
   } = {},
 ): ReplaceResult & { nodes: EditorNode[] } {
   if (!photos.length) return { tree: sections.map((s) => s.node), nodes: sections.map((s) => s.node), replaced: 0 };
-  const isImageUrl = (u: unknown): u is string => isDemoImageUrl(u) || (typeof u === 'string' && Boolean(opts.alsoReplace?.(u)));
+  const isImageUrl = (u: unknown): u is string =>
+    typeof u === 'string' && (opts.canReplace ? opts.canReplace(u) : isDemoImageUrl(u) || Boolean(opts.alsoReplace?.(u)));
   const landscape = photos.filter((p) => p.width >= p.height);
   const portrait = photos.filter((p) => p.width < p.height);
   let li = 0, pi = 0, replaced = 0;

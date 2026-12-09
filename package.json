@@ -46,6 +46,7 @@
     "@supabase/supabase-js": "^2.45.0",
     "@tanstack/react-query": "^5.56.0",
     "@types/dompurify": "^3.0.5",
+    "@zip.js/zip.js": "2.25.0",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
     "dompurify": "^3.4.12",
