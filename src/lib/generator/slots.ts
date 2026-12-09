@@ -23,6 +23,27 @@ export interface Slot {
   sectionIndex: number;
   role: SectionRole;
   widgetType: string;
+  /**
+   * Decorative text, not content: e.g. a huge see-through word placed over the design
+   * ("COFFEEINE" behind a hero). It gets a short word, never a sentence, and is not sent to AI.
+   */
+  decorative?: boolean;
+}
+
+/** A colour that is mostly see-through (#rrggbbaa / rgba with alpha ≤ 50%). */
+function faint(v: unknown): boolean {
+  if (typeof v !== 'string') return false;
+  const hex = /^#[0-9a-f]{6}([0-9a-f]{2})$/i.exec(v.trim());
+  if (hex) return parseInt(hex[1], 16) <= 0x80;
+  const rgba = /^rgba?\([^)]*,\s*([\d.]+)\s*\)$/i.exec(v.trim());
+  return Boolean(rgba && v.trim().toLowerCase().startsWith('rgba') && Number(rgba[1]) <= 0.5);
+}
+
+/** Headings laid over the layout (absolute/fixed) or drawn in a faint colour are decoration. */
+export function isDecorative(settings: Record<string, unknown>): boolean {
+  const pos = settings._position;
+  if (pos === 'absolute' || pos === 'fixed') return true;
+  return ['title_color', 'color', 'text_color', 'heading_color'].some((k) => faint(settings[k]));
 }
 
 const strip = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -78,11 +99,13 @@ export function collectSlots(sections: { node: EditorNode; role: SectionRole }[]
         const widgetType = n.widgetType;
         const s = n.settings ?? {};
         const testimonialWidget = /testimonial/.test(n.widgetType);
+        const deco = isDecorative(s);
+        const mark = (slot: Slot): Slot => (deco && (slot.kind === 'heading' || slot.kind === 'subheading' || slot.kind === 'label') ? { ...slot, decorative: true } : slot);
         for (const r of RULES[n.widgetType] ?? []) {
           const v = s[r.path];
           if (typeof v === 'string' && strip(v)) {
             const kind = testimonialWidget || role !== 'testimonials' ? r.kind : r.kind === 'text' || r.kind === 'item-text' ? 'testimonial' : r.kind;
-            slots.push({ key: `${n.id}:${r.path}`, nodeId: n.id, path: r.path, kind, html: !!r.html, original: v, plain: strip(v), sectionIndex, role, widgetType });
+            slots.push(mark({ key: `${n.id}:${r.path}`, nodeId: n.id, path: r.path, kind, html: !!r.html, original: v, plain: strip(v), sectionIndex, role, widgetType }));
           }
         }
         if (!RULES[widgetType] && !LIST_RULES[widgetType]) {
@@ -90,7 +113,7 @@ export function collectSlots(sections: { node: EditorNode; role: SectionRole }[]
           for (const f of guessTextFields(s)) {
             const v = s[f.path];
             if (typeof v !== 'string' || !strip(v)) continue;
-            slots.push({ key: `${n.id}:${f.path}`, nodeId: n.id, path: f.path, kind: guessKind(f.path, strip(v)), html: f.kind === 'richtext', original: v, plain: strip(v), sectionIndex, role, widgetType });
+            slots.push(mark({ key: `${n.id}:${f.path}`, nodeId: n.id, path: f.path, kind: guessKind(f.path, strip(v)), html: f.kind === 'richtext', original: v, plain: strip(v), sectionIndex, role, widgetType }));
           }
           // …including inside their repeater lists (e.g. list[].list_title).
           for (const [listKey, list] of Object.entries(s)) {

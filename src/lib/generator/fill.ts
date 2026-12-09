@@ -8,6 +8,7 @@
 import type { EditorNode } from '../editor/tree';
 import { setSettingPath } from '../editor/tree';
 import type { Slot } from './slots';
+import type { SectionRole } from '../library/sections';
 
 export interface BusinessProfile {
   businessName: string;
@@ -28,7 +29,55 @@ export const PLACEHOLDER = {
   name: 'Customer name',
   role: 'Customer role',
   member: 'Team member name',
+  phone: 'Add your phone number',
+  year: 'Year',
+  email: 'Add your email address',
 };
+
+/**
+ * Headings for sections when there is nothing specific to say (no services, no AI): short,
+ * neutral phrases per kind of section, so the business name isn't repeated in every heading.
+ */
+const ROLE_HEADINGS: Record<SectionRole, string[]> = {
+  header: [],
+  hero: ['Welcome', 'Made with care'],
+  about: ['Our story', 'Who we are', 'What we believe'],
+  services: ['What we offer', 'How we work', 'Why choose us'],
+  features: ['Why choose us', 'What makes us different', 'How we work'],
+  stats: ['In numbers', 'Our journey'],
+  team: ['Meet the team', 'The people behind it'],
+  testimonials: ['What our customers say', 'Kind words'],
+  pricing: ['Prices', 'Choose what suits you'],
+  faq: ['Questions and answers', 'Good to know'],
+  cta: ['Ready when you are', 'Get in touch'],
+  contact: ['Get in touch', 'Visit us', 'Opening hours'],
+  gallery: ['Gallery', 'A closer look'],
+  blog: ['Latest news', 'From our blog'],
+  footer: ['Quick links', 'Contact', 'Follow us'],
+  other: ['Our approach', 'What we do', 'Why choose us', 'Our promise', 'Get to know us'],
+};
+/** Card titles (icon boxes etc.) when there are no services to list. */
+const ITEM_TITLES = ['Quality', 'Care', 'Experience', 'Value', 'Service', 'Trust', 'Reliability', 'Support'];
+
+/** Numbers, years and prices ("1989", "$13.35", "100+"): layout, not words (see neutralNumber). */
+const NUMBERISH = /^[\s\d.,:%+\-–$€£¥₹/]*\d[\s\d.,:%+\-–$€£¥₹/kKmM]*$/;
+
+/**
+ * Numbers in headings keep the layout but are not the template's facts: a year (someone else's
+ * history) becomes "Year", a price keeps its currency with 0; counts like "100+" or "24/7" stay.
+ */
+export function neutralNumber(text: string): string {
+  if (/^\s*(1[89]|20)\d\d\s*$/.test(text)) return PLACEHOLDER.year;
+  if (/[$€£¥₹]/.test(text) && /\d/.test(text)) return text.replace(/\d+([.,]\d+)*/g, '0').replace(/\s+/g, ' ').trim();
+  return text;
+}
+
+/** A short word for decorative text: the first word of the business name, cased like the original. */
+export function decorativeWord(original: string, businessName: string): string {
+  const word = (businessName.split(/\s+/).find((w) => /[\p{L}\p{N}]/u.test(w)) ?? businessName).replace(/[^\p{L}\p{N}&'-]/gu, '').slice(0, 14) || businessName.slice(0, 14);
+  const letters = original.replace(/[^\p{L}]/gu, '');
+  return letters && letters === letters.toUpperCase() ? word.toUpperCase() : word;
+}
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const PHONE_RE = /(?:\+?\d[\d\s().-]{7,}\d)/g;
@@ -49,6 +98,17 @@ function shorten(text: string, max: number): string {
   const cut = text.slice(0, max);
   const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
   return (end > max * 0.5 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, '') + '…').trim();
+}
+
+/**
+ * After enforceFacts: phone numbers / emails still there are the template's (the user gave none).
+ * They become a clear "add yours" instead of a stranger's details.
+ */
+export function withContactPlaceholders(text: string, p: BusinessProfile): string {
+  let out = text;
+  if (!p.contact?.email) out = out.replace(EMAIL_RE, PLACEHOLDER.email);
+  if (!p.contact?.phone) out = out.replace(PHONE_RE, (m) => (m.replace(/\D/g, '').length >= 7 ? PLACEHOLDER.phone : m));
+  return out;
 }
 
 /** Replace any email/phone-looking text with the real ones (or leave as is if none given). */
@@ -72,11 +132,12 @@ export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new 
   const seenText = new Set<string>();
   let serviceIdx = 0;
 
+  /** Slots that keep their text (numbers, years, prices). */
+  const keep = new Set<string>();
+
   for (const s of slots) {
-    const firstHeadingInSection = (s.kind === 'heading' || s.kind === 'subheading') && !seenHeading.has(`${s.sectionIndex}`);
-    if (s.kind === 'heading') seenHeading.add(`${s.sectionIndex}`);
-    const firstTextInSection = s.kind === 'text' && !seenText.has(`${s.sectionIndex}`);
-    if (s.kind === 'text') seenText.add(`${s.sectionIndex}`);
+    // Decoration (huge see-through words over the design): one short word, never a sentence.
+    if (s.decorative) { out[s.key] = NUMBERISH.test(s.plain) || !/\p{L}/u.test(s.plain) ? neutralNumber(s.plain) : decorativeWord(s.plain, p.businessName); continue; }
 
     // Never invent reviews.
     if (s.kind === 'testimonial') { out[s.key] = PLACEHOLDER.quote; continue; }
@@ -88,13 +149,24 @@ export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new 
     // Footer copyright line
     if (/©|copyright|all rights reserved/i.test(s.plain)) { out[s.key] = `© ${year} ${p.businessName}. All rights reserved.`; continue; }
 
-    // Contact details anywhere
+    // Contact details anywhere: the real ones, or a clear "add yours" (never someone else's details,
+    // and never the description in place of a phone number).
     if (EMAIL_RE.test(s.plain) || PHONE_RE.test(s.plain)) {
       EMAIL_RE.lastIndex = 0; PHONE_RE.lastIndex = 0;
-      const fixed = enforceFacts(s.plain, p);
+      const fixed = withContactPlaceholders(enforceFacts(s.plain, p), p);
       if (fixed !== s.plain) { out[s.key] = fixed; continue; }
     }
     EMAIL_RE.lastIndex = 0; PHONE_RE.lastIndex = 0;
+    // Numbers, years and prices are layout, not words: kept.
+    if ((s.kind === 'heading' || s.kind === 'subheading' || s.kind === 'label' || s.kind === 'item-title' || s.kind === 'number') && (NUMBERISH.test(s.plain) || !/\p{L}/u.test(s.plain))) {
+      const n = neutralNumber(s.plain);
+      if (n !== s.plain) out[s.key] = n; else keep.add(s.key);
+      continue;
+    }
+    const firstHeadingInSection = (s.kind === 'heading' || s.kind === 'subheading') && !seenHeading.has(`${s.sectionIndex}`);
+    if (s.kind === 'heading') seenHeading.add(`${s.sectionIndex}`);
+    const firstTextInSection = s.kind === 'text' && !seenText.has(`${s.sectionIndex}`);
+    if (s.kind === 'text') seenText.add(`${s.sectionIndex}`);
     if ((s.role === 'contact' || s.role === 'footer') && address && /\d+.*(street|st\.|avenue|ave|road|rd|blvd|parkway|lane|ln|drive|dr)\b|,\s*[A-Z]{2}\b|\b\d{5}\b/i.test(s.plain) && s.plain.length < 140) {
       out[s.key] = address; continue;
     }
@@ -128,25 +200,58 @@ export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new 
     }
   }
   if (opts.replaceAll) {
+    // The business name at most once per section; other headings get services, or neutral
+    // phrases for that kind of section.
+    const named = new Set<number>(slots.filter((s) => out[s.key]?.includes(p.businessName)).map((s) => s.sectionIndex));
+    const phraseIdx = new Map<string, number>();
+    const phrase = (role: SectionRole, list: string[]) => {
+      const pool = list.length ? list : ROLE_HEADINGS.other;
+      const i = phraseIdx.get(role) ?? 0;
+      phraseIdx.set(role, i + 1);
+      return pool[i % pool.length];
+    };
+    // Texts take turns through the description's sentences, so the same paragraph isn't
+    // repeated in every section.
+    const sentences = desc.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) ?? [];
+    let sentence = 0;
+    const nextText = (len: number) => {
+      if (!sentences.length) return `${p.businessName}.`;
+      const start = sentence++ % sentences.length;
+      const rotated = [...sentences.slice(start), ...sentences.slice(0, start)].join(' ');
+      return shorten(rotated, Math.max(60, len * 1.2));
+    };
+    const labelled = new Set<number>();
     let i = 0;
+    let item = 0;
     const firstHeadingOfHeader = new Set<number>();
     for (const s of slots) {
-      if (out[s.key]) continue;
-      const svc = services.length ? services[i++ % services.length] : undefined;
+      if (out[s.key] || keep.has(s.key)) continue;
+      // Services only where services belong (not as the heading of "about" or the footer).
+      const svc = services.length && (s.role === 'services' || s.role === 'features' || s.role === 'pricing' || s.kind === 'item-title' || s.kind === 'text' || s.kind === 'item-text')
+        ? services[i++ % services.length] : undefined;
       if (s.role === 'header' && (s.kind === 'heading' || s.kind === 'item-title') && !firstHeadingOfHeader.has(s.sectionIndex)) {
         firstHeadingOfHeader.add(s.sectionIndex);
         out[s.key] = p.businessName;
       } else if (s.kind === 'button') out[s.key] = s.role === 'contact' || s.role === 'cta' ? 'Contact us' : 'Learn more';
-      else if (s.kind === 'heading' || s.kind === 'item-title') out[s.key] = svc ?? p.businessName;
-      else if (s.kind === 'subheading' || s.kind === 'label') out[s.key] = svc ?? p.industry ?? p.businessName;
-      else out[s.key] = desc ? shorten(desc, Math.max(60, s.plain.length * 1.2)) : `${p.businessName}${svc ? ` — ${svc}` : ''}.`;
+      else if (s.kind === 'heading') {
+        if (svc) out[s.key] = svc;
+        else if (!named.has(s.sectionIndex)) { named.add(s.sectionIndex); out[s.key] = p.businessName; }
+        else out[s.key] = phrase(s.role, ROLE_HEADINGS[s.role]);
+      } else if (s.kind === 'item-title') out[s.key] = svc ?? ITEM_TITLES[item++ % ITEM_TITLES.length];
+      else if (s.kind === 'subheading' || s.kind === 'label') {
+        if (svc) out[s.key] = svc;
+        else if (p.industry && !labelled.has(s.sectionIndex)) { labelled.add(s.sectionIndex); out[s.key] = p.industry; }
+        else out[s.key] = phrase(s.role, ROLE_HEADINGS[s.role]);
+      } else if (s.plain.length <= 20 && !s.html) out[s.key] = ITEM_TITLES[item++ % ITEM_TITLES.length]; // badges, tiny labels: a word, not a paragraph
+      else if (s.kind === 'item-text' && svc) out[s.key] = `${svc} from ${p.businessName}.`;
+      else out[s.key] = nextText(s.plain.length);
     }
   }
   // Never leave template filler text: anything still "lorem ipsum" gets
   // neutral text from the user's own facts (AI may overwrite it later).
   let loremIdx = 0;
   for (const s of slots) {
-    if (out[s.key] || !/lorem ipsum|dolor sit|consectetur adipiscing/i.test(s.plain)) continue;
+    if (out[s.key] || keep.has(s.key) || !/lorem ipsum|dolor sit|consectetur adipiscing/i.test(s.plain)) continue;
     const svc = services.length ? services[loremIdx++ % services.length] : undefined;
     if (s.kind === 'heading' || s.kind === 'item-title') out[s.key] = svc ?? p.businessName;
     else if (s.kind === 'subheading' || s.kind === 'label' || s.kind === 'button') out[s.key] = svc ?? p.industry ?? p.businessName;

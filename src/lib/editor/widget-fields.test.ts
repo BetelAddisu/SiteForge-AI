@@ -9,3 +9,11 @@ describe('guessRepeater (add-on widgets)', () => {
     expect(repeater?.items[0].fields.map((f) => f.path)).toEqual(['accordion_list.0.list_title', 'accordion_list.0.list_content']);
   });
 });
+
+describe('guessTextFields option values', () => {
+  it('skips option slugs and shape settings', async () => {
+    const { guessTextFields } = await import('./widget-fields');
+    const fields = guessTextFields({ title_text: 'Our menu', highlight_title: 'underline-zigzag', marker_shape: 'circle', before_text: 'fade_in_up', rotating_list_text: 'dummy' }).map((f) => f.path);
+    expect(fields).toEqual(['title_text', 'rotating_list_text']);
+  });
+});

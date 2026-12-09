@@ -97,7 +97,7 @@ const REPEATERS: Record<string, { path: string; itemFields: { key: string; label
 };
 
 const TEXTY_KEY = /(title|text|name|desc|heading|subtitle|label|caption|content|editor|button|phone|email|address|prefix|suffix|before|after|focused|quote)/;
-const STYLE_KEY = /(align|animation|border|background|_size|size_|style|view|hover|hide|effect|concept|_shadow|shadow_|transform|scroll|toggle|_tag$|header_size|position_|_position$|_type$|layout|direction|overlay|icon_|_icon|selected_icon|font|typography|color|width|height|padding|margin|gap|duration|_bg|_unit)/;
+const STYLE_KEY = /(align|animation|shape|border|background|_size|size_|style|view|hover|hide|effect|concept|_shadow|shadow_|transform|scroll|toggle|_tag$|header_size|position_|_position$|_type$|layout|direction|overlay|icon_|_icon|selected_icon|font|typography|color|width|height|padding|margin|gap|duration|_bg|_unit)/;
 
 /** Heuristic for widgets we have no explicit map for: their readable text settings. */
 export function guessTextFields(settings: Record<string, unknown> | undefined): FieldDef[] {
@@ -108,7 +108,10 @@ export function guessTextFields(settings: Record<string, unknown> | undefined): 
     if (typeof value !== 'string' || value.trim().length < 2) continue;
     if (!TEXTY_KEY.test(key) || STYLE_KEY.test(key)) continue;
     // Skip values that look like option keywords ("yes", "left", "classic").
-    if (/^[a-z0-9_-]+$/.test(value) && value.length < 16) continue;
+    // (A key that names text, like "rotating_list_text", may hold one real word.)
+    if (/^[a-z0-9_-]+$/.test(value) && value.length < 16 && !(/(_text|_title|heading|_label)$/.test(key) && /^[a-z]{3,}$/.test(value))) continue;
+    // …and longer option slugs ("underline-zigzag", "fade_in_up"): words joined without spaces.
+    if (/^[a-z0-9]+([_-][a-z0-9]+)+$/.test(value) && value.length <= 40) continue;
     const isHtml = /<[a-z][\s\S]*>/i.test(value);
     out.push({
       path: key,

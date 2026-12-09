@@ -66,7 +66,9 @@ const CHUNK = 100; // fewer requests: the Gemini free tier allows only ~20 per d
 const PARALLEL = 4;
 
 export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { only?: ProviderId[]; env?: Record<string, string | undefined>; instruction?: string; budgetMs?: number } = {}): Promise<AiFillResult> {
-  const sendable = slots.filter((s) => s.kind !== 'testimonial' && s.kind !== 'name' && !(s.role === 'testimonials' && s.kind === 'label'));
+  // Decorative words and bare numbers ("1989", "$13") keep what deterministicFill gave them;
+  // testimonials and names are never invented.
+  const sendable = slots.filter((s) => !s.decorative && /\p{L}/u.test(s.plain) && s.kind !== 'testimonial' && s.kind !== 'name' && !(s.role === 'testimonials' && s.kind === 'label'));
   if (!sendable.length) return { replacements: {}, used: false, slotsSent: 0 };
 
   // Big pages in several smaller calls: models drop items from very long lists.
@@ -97,7 +99,7 @@ export async function aiFill(slots: Slot[], p: BusinessProfile, opts: { only?: P
   for (const data of results) {
     for (const item of data.items) {
       const slot = known.get(item.key);
-      if (!slot || slot.kind === 'testimonial' || slot.kind === 'name') continue;
+      if (!slot || slot.decorative || slot.kind === 'testimonial' || slot.kind === 'name') continue;
       let text = item.text.replace(/<[^>]*>/g, '').replace(/\*\*/g, '').trim();
       if (!text || /lorem ipsum/i.test(text)) continue;
       const max = Math.max(16, Math.round(slot.plain.length * 1.6));

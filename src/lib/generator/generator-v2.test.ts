@@ -3,8 +3,8 @@ import JSZip from 'jszip';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parseKitZip, type ParsedKit } from '../library/import-kit';
-import { collectSlots, applySlots, formatForSlot } from './slots';
-import { deterministicFill, enforceFacts, applySocialLinks, PLACEHOLDER, type BusinessProfile } from './fill';
+import { collectSlots, applySlots, formatForSlot, isDecorative } from './slots';
+import { deterministicFill, enforceFacts, applySocialLinks, PLACEHOLDER, decorativeWord, type BusinessProfile } from './fill';
 import { applyBrandToKitSettings, bakeGlobals, resolvedKit } from './kit-style';
 import { buildPrompt } from './ai-fill';
 import { profileFromProject, brandFromProject, scoreKit, isStaleGeneration } from './v2';
@@ -90,6 +90,78 @@ describe('fill rules', () => {
     const r = deterministicFill([slot({ key: 'c', kind: 'text', plain: 'Mail us at info@template.com or call +1 (555) 010-2030', role: 'contact' })], profile);
     expect(r.c).toBe('Mail us at hello@addisbloom.et or call +251 911 223344');
     expect(enforceFacts('call 555-0100', { businessName: 'x' })).toBe('call 555-0100'); // no phone given → unchanged
+  });
+
+  describe('without AI (fill every slot)', () => {
+    const bare: BusinessProfile = { businessName: 'Coffeeine Roasters', industry: 'Coffee shop', description: 'Small-batch coffee roasted in Addis. Brewed fresh every morning. Beans to take home.' };
+    const all = (slots: ReturnType<typeof slot>[], p = bare) => deterministicFill(slots, p, 2026, { replaceAll: true });
+
+    it('gives decorative words one short word, cased like the original', () => {
+      const r = all([slot({ key: 'w', plain: 'COFFEEINE', decorative: true }), slot({ key: 'y', plain: '1989', decorative: true })]);
+      expect(r.w).toBe('COFFEEINE');
+      expect(r.y).toBe(PLACEHOLDER.year);
+      expect(decorativeWord('Brew', 'Coffeeine Roasters')).toBe('Coffeeine');
+    });
+
+    it('keeps the shape of numbers but not the template years and prices', () => {
+      const r = all([
+        slot({ key: 'a', plain: '1989' }), slot({ key: 'b', kind: 'subheading', plain: '$13.35' }),
+        slot({ key: 'c', kind: 'item-title', plain: '100+' }), slot({ key: 'd', kind: 'label', plain: '24/7' }),
+      ]);
+      expect(r).toEqual({ a: PLACEHOLDER.year, b: '$0' }); // counts like 100+ and 24/7 stay
+    });
+
+    it('uses the business name at most once per section', () => {
+      const r = all([
+        slot({ key: 'h1', role: 'about', sectionIndex: 1 }), slot({ key: 'h2', role: 'about', sectionIndex: 1 }), slot({ key: 'h3', role: 'about', sectionIndex: 1 }),
+        slot({ key: 'o1', role: 'other', sectionIndex: 2 }), slot({ key: 'o2', role: 'other', sectionIndex: 2 }),
+      ]);
+      const values = Object.values(r);
+      expect(values.filter((v) => v.includes('Coffeeine')).length).toBe(2); // one per section
+      expect(new Set([r.h2, r.h3, r.o2]).size).toBe(3); // the rest are different phrases
+      expect(r.h2).toBe('Our story');
+    });
+
+    it('does not put the same paragraph in every text', () => {
+      const r = all([slot({ key: 't1', kind: 'text', role: 'other', plain: 'x'.repeat(40), sectionIndex: 1 }), slot({ key: 't2', kind: 'text', role: 'other', plain: 'x'.repeat(40), sectionIndex: 2 })]);
+      expect(r.t1).not.toBe(r.t2);
+      expect(r.t1.startsWith('Small-batch')).toBe(true);
+      expect(r.t2.startsWith('Brewed fresh')).toBe(true);
+    });
+
+    it('labels buttons as buttons, not with the description', () => {
+      const r = all([slot({ key: 'b', kind: 'button', plain: 'Order now' }), slot({ key: 'c', kind: 'button', plain: 'Send', role: 'contact' })]);
+      expect(r).toEqual({ b: 'Learn more', c: 'Contact us' });
+    });
+
+    it('puts a clear placeholder where the template has a phone or email the user did not give', () => {
+      const r = all([
+        slot({ key: 'p', kind: 'subheading', plain: '+1 (555) 010-2030' }),
+        slot({ key: 'm', kind: 'text', plain: 'Write to info@template.com today', sectionIndex: 3 }),
+      ]);
+      expect(r.p).toBe(PLACEHOLDER.phone);
+      expect(r.m).toBe(`Write to ${PLACEHOLDER.email} today`);
+    });
+
+    it('spreads services only over service sections', () => {
+      const r = all([slot({ key: 'a', role: 'about', sectionIndex: 1 }), slot({ key: 'a2', role: 'about', sectionIndex: 1 }), slot({ key: 's', role: 'services', sectionIndex: 2 }), slot({ key: 's2', role: 'services', sectionIndex: 2 })], { ...bare, services: ['Espresso'] });
+      expect(r.a2).not.toBe('Espresso');
+      expect(r.s2).toBe('Espresso');
+    });
+  });
+
+  it('marks headings laid over the design or drawn see-through as decoration', () => {
+    expect(isDecorative({ _position: 'absolute' })).toBe(true);
+    expect(isDecorative({ title_color: '#FFFFFF1A' })).toBe(true);
+    expect(isDecorative({ title_color: 'rgba(0,0,0,0.08)' })).toBe(true);
+    expect(isDecorative({ title_color: '#222222' })).toBe(false);
+    expect(isDecorative({ title_color: 'rgba(0,0,0,0.9)' })).toBe(false);
+    const slots = collectSlots([{ role: 'hero', node: { id: 's', elType: 'container', settings: {}, elements: [
+      { id: 'w', elType: 'widget', widgetType: 'heading', settings: { title: 'COFFEEINE', title_color: '#FFFFFF14' }, elements: [] },
+      { id: 'h', elType: 'widget', widgetType: 'heading', settings: { title: 'Fresh coffee' }, elements: [] },
+    ] } as unknown as EditorNode }]);
+    expect(slots.find((x) => x.nodeId === 'w')?.decorative).toBe(true);
+    expect(slots.find((x) => x.nodeId === 'h')?.decorative).toBeUndefined();
   });
 
   it('cycles services through service boxes', () => {
