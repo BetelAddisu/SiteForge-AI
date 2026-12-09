@@ -15,6 +15,7 @@ import { prisma } from '../prisma';
 import { generateJson } from '../ai/router';
 import { profileFromProject, scoreKit } from './v2';
 import type { BusinessProfile } from './fill';
+import { feedTone } from '../social/store';
 
 export type PlanMode = 'single' | 'mix' | 'url';
 
@@ -76,7 +77,16 @@ export function pickBest<T extends { kitName: string; confidence: number; kitSco
   return best;
 }
 
-async function mixSections(profile: BusinessProfile, baseKitName: string): Promise<PlanSection[]> {
+/**
+ * Sections whose background tone matches the client's photos (Social tab: mostly light or mostly
+ * dark feed) rank a little higher; the opposite tone a little lower. No feed → no effect.
+ */
+export function toneBonus(feed: 'light' | 'dark' | null, sectionTone: unknown): number {
+  if (!feed || (sectionTone !== 'light' && sectionTone !== 'dark')) return 0;
+  return sectionTone === feed ? 1 : -0.5;
+}
+
+async function mixSections(profile: BusinessProfile, baseKitName: string, feed: 'light' | 'dark' | null = null): Promise<PlanSection[]> {
   const out: PlanSection[] = [];
   for (const role of MIX_ROLES) {
     const rows = await prisma.templateSection.findMany({
@@ -86,13 +96,13 @@ async function mixSections(profile: BusinessProfile, baseKitName: string): Promi
     });
     const scored = rows
       .map((r) => {
-        const m = (r.metadata ?? {}) as { confidence?: number; widgetCount?: number; summary?: string };
-        return { id: r.id, title: r.title ?? role, kitName: r.template.kit?.name ?? '', confidence: Number(m.confidence ?? 0.5), widgets: Number(m.widgetCount ?? 0), summary: `${r.title ?? ''} ${m.summary ?? ''}` };
+        const m = (r.metadata ?? {}) as { confidence?: number; widgetCount?: number; summary?: string; features?: { tone?: string } };
+        return { id: r.id, title: r.title ?? role, kitName: r.template.kit?.name ?? '', confidence: Number(m.confidence ?? 0.5), widgets: Number(m.widgetCount ?? 0), summary: `${r.title ?? ''} ${m.summary ?? ''}`, tone: m.features?.tone };
       })
       // skip near-empty or huge sections, and uncertain guesses
       .filter((r) => r.confidence >= 0.5 && r.widgets >= 2 && r.widgets <= 60)
       // relevance: business words in the kit name and in the section's own text
-      .map((r) => ({ ...r, kitScore: scoreKit(r.kitName, profile) + Math.min(3, scoreKit(r.summary, profile)), sameKit: r.kitName === baseKitName }));
+      .map((r) => ({ ...r, kitScore: scoreKit(r.kitName, profile) + Math.min(3, scoreKit(r.summary, profile)) + toneBonus(feed, r.tone), sameKit: r.kitName === baseKitName }));
     const best = pickBest(scored);
     if (best) out.push({ id: best.id, role, title: best.title, kitName: best.kitName });
   }
@@ -103,6 +113,8 @@ export async function makePlan(project: Project, mode: PlanMode, chosenKitId?: s
   const profile = profileFromProject(project);
   const kits = await candidateKits(profile);
   if (!kits.length) return null;
+  const feed = mode === 'mix' ? await feedTone(project.id).catch(() => null) : null;
+  const toneNote = feed ? ` Sections with ${feed} backgrounds are preferred, to match the client's photos.` : '';
 
   let kit = kits[0];
   let reason = kit.score >= 1 ? `Its name matches your business (${profile.industry || profile.mainService || 'your details'}).` : 'A well-structured kit from the library (no kit name matched your business closely).';
@@ -112,8 +124,8 @@ export async function makePlan(project: Project, mode: PlanMode, chosenKitId?: s
   // The user picked a kit: use it; AI only suggests pages.
   const chosen = chosenKitId ? await prisma.templateKit.findFirst({ where: { id: chosenKitId, importStatus: 'COMPLETE' }, select: { id: true, name: true, industry: true } }) : null;
   if (chosen) {
-    const sections = mode === 'mix' ? await mixSections(profile, chosen.name) : [];
-    return { mode, kitId: chosen.id, kitName: chosen.name, reason: mode === 'mix' ? `You chose this kit. Header, footer, colours and fonts come from it; the page sections are the best matches from ${new Set(sections.map((s) => s.kitName)).size} kits.` : 'You chose this kit.', sections, pages, aiUsed: false };
+    const sections = mode === 'mix' ? await mixSections(profile, chosen.name, feed) : [];
+    return { mode, kitId: chosen.id, kitName: chosen.name, reason: mode === 'mix' ? `You chose this kit. Header, footer, colours and fonts come from it; the page sections are the best matches from ${new Set(sections.map((s) => s.kitName)).size} kits.${toneNote}` : 'You chose this kit.', sections, pages, aiUsed: false };
   }
 
   const ai = await generateJson(KitChoice, `You help choose a website template kit for a small business.
@@ -133,8 +145,8 @@ Answer as JSON: {"kit": "<exact kit name>", "reason": "<one short sentence for t
     if (aiPages.length) pages = [...new Set(aiPages)].slice(0, 5);
   }
 
-  const sections = mode === 'mix' ? await mixSections(profile, kit.name) : [];
-  if (mode === 'mix') reason = `${reason} Header, footer, colours and fonts come from this kit; the page sections are the best matches from ${new Set(sections.map((s) => s.kitName)).size} kits.`;
+  const sections = mode === 'mix' ? await mixSections(profile, kit.name, feed) : [];
+  if (mode === 'mix') reason = `${reason} Header, footer, colours and fonts come from this kit; the page sections are the best matches from ${new Set(sections.map((s) => s.kitName)).size} kits.${toneNote}`;
   return { mode, kitId: kit.id, kitName: kit.name, reason, sections, pages, aiUsed };
 }
 

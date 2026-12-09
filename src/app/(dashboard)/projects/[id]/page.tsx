@@ -7,6 +7,7 @@ import { MessagesPanel } from '@/components/project/MessagesPanel';
 import { PlanCard } from '@/components/project/PlanCard';
 import { ExactCopyCard } from '@/components/project/ExactCopyCard';
 import { BrandCard } from '@/components/project/BrandCard';
+import { SocialStudio } from '@/components/social/SocialStudio';
 import { BrandStudio } from '@/components/brand/BrandStudio';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -540,6 +541,7 @@ export default function ProjectDetailPage() {
           <TabsTrigger value="content">Content</TabsTrigger>
           <TabsTrigger value="preview">Preview</TabsTrigger>
           <TabsTrigger value="publish">Publish</TabsTrigger>
+          <TabsTrigger value="social" data-testid="tab-social">Social</TabsTrigger>
           <TabsTrigger value="brand" data-testid="tab-brand">Brand guide</TabsTrigger>
           <TabsTrigger value="messages">Messages</TabsTrigger>
         </TabsList>
@@ -692,6 +694,10 @@ export default function ProjectDetailPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="social">
+          <SocialStudio projectId={projectId} onSiteChanged={loadProject} />
         </TabsContent>
 
         <TabsContent value="brand">

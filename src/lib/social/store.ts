@@ -108,6 +108,14 @@ export function lookOf(photos: PhotoRow[]) {
   return { look, brand: look ? paletteToBrand(look.palette) : null };
 }
 
+/** 'light' / 'dark' when the ticked photos are clearly one or the other (for section choice). */
+export async function feedTone(projectId: string): Promise<'light' | 'dark' | null> {
+  const rows = await prisma.socialMedia.findMany({ where: { projectId, selected: true }, select: { colors: true, stats: true, selected: true } });
+  if (!rows.length) return null;
+  const tone = lookOf(rows as PhotoRow[]).look?.tone;
+  return tone === 'light' || tone === 'dark' ? tone : null;
+}
+
 export async function setSelected(projectId: string, changes: Record<string, boolean>) {
   const on = Object.entries(changes).filter(([, v]) => v).map(([k]) => k);
   const off = Object.entries(changes).filter(([, v]) => !v).map(([k]) => k);

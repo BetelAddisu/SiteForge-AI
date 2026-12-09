@@ -31,3 +31,13 @@ describe('sweepLorem', () => {
     expect((out[0].settings as { link: { url: string } }).link.url).toBe('https://x.test/lorem-ipsum');
   });
 });
+
+describe('toneBonus (client photos steer section choice)', () => {
+  it('prefers matching backgrounds and ignores unknown tones', async () => {
+    const { toneBonus } = await import('./plan');
+    expect(toneBonus('light', 'light')).toBe(1);
+    expect(toneBonus('light', 'dark')).toBe(-0.5);
+    expect(toneBonus('dark', 'image')).toBe(0);
+    expect(toneBonus(null, 'dark')).toBe(0);
+  });
+});
