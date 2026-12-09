@@ -439,7 +439,7 @@ function MockupSlide(ctx: Ctx, items: typeof MOCKUPS[number][], title: string) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 20, height: '100%' }}>
         {items.map(({ id, name, C }) => (
           <div key={id} style={{ display: 'flex', flexDirection: 'column' }}>
-            <div style={{ flex: 1, background: t.style.bg === 'dark' ? 'rgba(255,255,255,.92)' : t.card, borderRadius: t.radius, padding: 10, border: `1px solid ${t.line}` }}>
+            <div style={{ flex: 1, minHeight: 0, borderRadius: t.radius, overflow: 'hidden', border: `1px solid ${t.line}`, boxShadow: '0 1px 2px rgba(0,0,0,.06)' }}>
               <C b={b} logos={logos} heading={t.heading} body={t.body} />
             </div>
             <div style={{ fontSize: 14, color: t.muted, marginTop: 10 }}>{name}</div>
