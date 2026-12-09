@@ -17,3 +17,11 @@ describe('guessTextFields option values', () => {
     expect(fields).toEqual(['title_text', 'rotating_list_text']);
   });
 });
+
+describe('guessTextFields switches', () => {
+  it('never treats on/off switches in *_title / *_text keys as text', async () => {
+    const { guessTextFields } = await import('./widget-fields');
+    const fields = guessTextFields({ show_title: 'yes', enable_sub_title: 'yes', show_heading: 'yes', title_text: 'none', item_title: 'auto', link_title: 'self', typed_list_text: 'coffee' }).map((f) => f.path);
+    expect(fields).toEqual(['typed_list_text']);
+  });
+});

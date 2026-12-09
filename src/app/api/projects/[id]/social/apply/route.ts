@@ -18,7 +18,7 @@ import { applyPhotosToSite, applyColors, applyTexts, restoreColors, restoreTexts
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 const field = z.enum(SUGGESTION_FIELDS);
 // Keys that could reach an object's prototype are refused (paths are applied to the page JSON).
-const pathKey = z.union([z.number().int().min(0).max(100_000), z.string().max(80).refine((k) => !['__proto__', 'constructor', 'prototype'].includes(k))]);
+const pathKey = z.union([z.number().int().min(0).max(100_000), z.string().max(80).refine((k) => !['__proto__', 'constructor', 'prototype', 'length'].includes(k))]);
 const json: z.ZodType<unknown> = z.lazy(() => z.union([z.string().max(4000), z.number(), z.boolean(), z.null(), z.array(json).max(200), z.record(json)]));
 const Body = z.discriminatedUnion('what', [
   z.object({ what: z.literal('photos'), replaceOwn: z.boolean().optional() }),
@@ -36,11 +36,14 @@ const Body = z.discriminatedUnion('what', [
   }),
   z.object({
     what: z.literal('texts'),
-    accepted: z.array(z.object({ field, value: z.string().trim().min(1).max(600) })).min(1).max(10),
+    accepted: z.array(z.object({ field, value: z.string().trim().min(1).max(600) })
+      // Links must be web links (no javascript: or other schemes).
+      .refine((a) => !['website', 'instagram', 'tiktok', 'linkedin', 'facebook'].includes(a.field) || /^https?:\/\/[^\s]+$/i.test(a.value), { message: 'Links must start with http:// or https://' })).min(1).max(10),
   }),
   z.object({
     what: z.literal('restore-texts'),
-    changes: z.array(z.object({ field, before: z.string().max(600), after: z.string().max(600) })).min(1).max(10),
+    // "before" is whatever the project had (descriptions and service lists can be long).
+    changes: z.array(z.object({ field, before: z.string().max(20_000), after: z.string().max(2_000) })).min(1).max(10),
   }),
 ]);
 

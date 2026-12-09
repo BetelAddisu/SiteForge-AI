@@ -18,7 +18,7 @@ describe('undo "Use photos"', () => {
     expect(changes.map((c) => c.path.at(-1))).toEqual(['url', 'id', 'alt']);
     expect(changes.every((c) => c.element === 'a')).toBe(true);
     const r = undoChanges(after, changes);
-    expect(r).toMatchObject({ undone: 3, skipped: 0 });
+    expect(r).toMatchObject({ undone: 1, skipped: 0 }); // one picture
     expect(r.tree).toEqual(before);
     expect(after[0].elements[0].settings.image.url).toBe('siteforge-media:p1'); // input untouched
   });
@@ -36,6 +36,18 @@ describe('undo "Use photos"', () => {
     const r = undoChanges(edited, changes);
     expect(r.undone).toBe(0);
     expect(r.skipped).toBe(2);
+    expect(r.tree).toEqual(edited);
+  });
+
+  it('keeps a picture whole: a new url chosen since keeps its own id and alt', () => {
+    const before = page(img('a', 'https://kit.example/a.jpg'));
+    const after = JSON.parse(JSON.stringify(before));
+    after[0].elements[0].settings.image = { url: 'siteforge-media:p1', id: '', alt: 'Shop' };
+    const changes = diffValues(before, after, 'home');
+    const edited = JSON.parse(JSON.stringify(after));
+    edited[0].elements[0].settings.image.url = 'https://mine.example/me.jpg'; // only the url changed in the editor
+    const r = undoChanges(edited, changes);
+    expect(r).toMatchObject({ undone: 0, skipped: 1 });
     expect(r.tree).toEqual(edited);
   });
 
@@ -84,6 +96,12 @@ www.abolcoffee.et · https://www.tiktok.com/@abolcoffee`;
     expect(p.phone).toBe('+251 911 223344');
     expect(p.website).toBe('https://www.abolcoffee.et');
     expect(p.links).toEqual({ linkedin: 'https://www.linkedin.com/company/abol', tiktok: 'https://www.tiktok.com/@abolcoffee' });
+  });
+
+  it('does not take a year range for the phone, and keeps bio lines with numbers', () => {
+    const p = profileFromPastedText({ text: 'We are a bakery, open 2010 - 2024 and still baking.\nRated 4.9 (1200 reviews).\nCall: +251 911 234 567' });
+    expect(p.phone).toBe('+251 911 234 567');
+    expect(p.bio).toBe('We are a bakery, open 2010 - 2024 and still baking.\nRated 4.9 (1200 reviews).');
   });
 
   it('gives a short profile link to the chosen platform, and finds nothing in empty text', () => {

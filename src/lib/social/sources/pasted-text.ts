@@ -4,6 +4,7 @@
  * out the parts the business details need. Pure, unit-tested; nothing is guessed beyond the text.
  */
 import type { ImportedProfile, SocialLinkPlatform } from '../types';
+import { isPhoneLike } from '../../text/phone';
 
 const EMAIL = /[^\s@<>(),;:]+@[^\s@<>(),;:]+\.[a-z]{2,}/i;
 const PHONE = /\+?\d[\d\s().-]{6,}\d/g;
@@ -56,7 +57,7 @@ export function profileFromPastedText(input: { text?: string; profileUrl?: strin
 
   const email = EMAIL.exec(text)?.[0];
   if (email) out.email = email;
-  const phone = (text.match(PHONE) ?? []).find((m) => m.replace(/\D/g, '').length >= 7 && m.replace(/\D/g, '').length <= 15);
+  const phone = (text.match(PHONE) ?? []).find(isPhoneLike);
   if (phone) out.phone = phone.trim();
 
   // Bullet lines (short) are services; the rest of the text is the bio.
@@ -66,7 +67,7 @@ export function profileFromPastedText(input: { text?: string; profileUrl?: strin
     const bullet = BULLET.exec(line);
     const body = bullet ? bullet[1] : line;
     // Lines with a link, email or phone are contact lines: picked out above, not part of the bio.
-    if (new RegExp(URL_RE.source, 'i').test(body) || EMAIL.test(body) || new RegExp(PHONE.source).test(body)) continue;
+    if (new RegExp(URL_RE.source, 'i').test(body) || EMAIL.test(body) || (body.match(PHONE) ?? []).some(isPhoneLike)) continue;
     const clean = body.replace(/\s+/g, ' ').trim();
     if (!clean || /^(services|what we (do|offer)|contact|email|phone|tel|website)\s*:?$/i.test(clean)) continue;
     if (bullet && clean.length <= 60) services.push(clean.replace(/[.;,]$/, ''));

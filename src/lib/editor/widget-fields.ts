@@ -99,6 +99,9 @@ const REPEATERS: Record<string, { path: string; itemFields: { key: string; label
 const TEXTY_KEY = /(title|text|name|desc|heading|subtitle|label|caption|content|editor|button|phone|email|address|prefix|suffix|before|after|focused|quote)/;
 const STYLE_KEY = /(align|animation|shape|border|background|_size|size_|style|view|hover|hide|effect|concept|_shadow|shadow_|transform|scroll|toggle|_tag$|header_size|position_|_position$|_type$|layout|direction|overlay|icon_|_icon|selected_icon|font|typography|color|width|height|padding|margin|gap|duration|_bg|_unit)/;
 
+/** Values that are switches or options, never text. */
+const OPTION_WORDS = new Set(['yes', 'no', 'none', 'auto', 'self', 'show', 'hide', 'default', 'true', 'false', 'on', 'off', 'left', 'right', 'center', 'top', 'bottom', 'inherit', 'custom', 'classic']);
+
 /** Heuristic for widgets we have no explicit map for: their readable text settings. */
 export function guessTextFields(settings: Record<string, unknown> | undefined): FieldDef[] {
   if (!settings) return [];
@@ -108,8 +111,8 @@ export function guessTextFields(settings: Record<string, unknown> | undefined): 
     if (typeof value !== 'string' || value.trim().length < 2) continue;
     if (!TEXTY_KEY.test(key) || STYLE_KEY.test(key)) continue;
     // Skip values that look like option keywords ("yes", "left", "classic").
-    // (A key that names text, like "rotating_list_text", may hold one real word.)
-    if (/^[a-z0-9_-]+$/.test(value) && value.length < 16 && !(/(_text|_title|heading|_label)$/.test(key) && /^[a-z]{3,}$/.test(value))) continue;
+    // (Only the word lists of animated/rotating headlines may hold one real lowercase word.)
+    if (/^[a-z0-9_-]+$/.test(value) && value.length < 16 && !(/(rotating|animated|typed|typing)[a-z_]*_text$/.test(key) && /^[a-z]{3,}$/.test(value) && !OPTION_WORDS.has(value))) continue;
     // …and longer option slugs ("underline-zigzag", "fade_in_up"): words joined without spaces.
     if (/^[a-z0-9]+([_-][a-z0-9]+)+$/.test(value) && value.length <= 40) continue;
     const isHtml = /<[a-z][\s\S]*>/i.test(value);

@@ -125,8 +125,42 @@ describe('fill rules', () => {
     it('does not put the same paragraph in every text', () => {
       const r = all([slot({ key: 't1', kind: 'text', role: 'other', plain: 'x'.repeat(40), sectionIndex: 1 }), slot({ key: 't2', kind: 'text', role: 'other', plain: 'x'.repeat(40), sectionIndex: 2 })]);
       expect(r.t1).not.toBe(r.t2);
-      expect(r.t1.startsWith('Small-batch')).toBe(true);
-      expect(r.t2.startsWith('Brewed fresh')).toBe(true);
+      expect(r.t1.startsWith('Brewed fresh')).toBe(true); // the first sentence is for hero/about
+      expect(r.t2.startsWith('Beans to take home')).toBe(true);
+    });
+
+    it('without a description, writes a few true sentences instead of the name everywhere', () => {
+      const r = all([slot({ key: 't1', kind: 'text', role: 'other', plain: 'x'.repeat(40) }), slot({ key: 't2', kind: 'text', role: 'other', plain: 'x'.repeat(40), sectionIndex: 1 })], { businessName: 'Acme Bakery', industry: 'Bakery' });
+      expect(r.t1).toBe('Acme Bakery — bakery.');
+      expect(r.t2).toBe('Get in touch with Acme Bakery to find out more.');
+    });
+
+    it('does not take years, dates or opening hours for phone numbers', () => {
+      const r = all([
+        slot({ key: 'y', kind: 'subheading', plain: '1998 - 2024' }),
+        slot({ key: 'h', kind: 'text', plain: 'Mon - Fri: 09.00 - 18.00', sectionIndex: 1 }),
+        slot({ key: 'd', kind: 'label', plain: '12.05.2024', sectionIndex: 2 }),
+      ]);
+      expect(r.y ?? '').not.toContain(PLACEHOLDER.phone);
+      expect(r.h ?? '').not.toContain(PLACEHOLDER.phone);
+      expect(r.d ?? '').not.toContain(PLACEHOLDER.phone);
+    });
+
+    it('does not keep a template paragraph just because it has a phone number', () => {
+      const r = all([slot({ key: 'p', kind: 'text', role: 'other', plain: 'Lorem ipsum dolor sit amet, call us at +1 555 123 4567 today' })]);
+      expect(r.p).not.toMatch(/lorem/i);
+      expect(r.p).not.toContain('555');
+    });
+
+    it('treats prices with a unit as prices, and keeps services out of other sections', () => {
+      const r = all([
+        slot({ key: 'pr', kind: 'heading', plain: '$29/mo', role: 'pricing' }),
+        slot({ key: 'f', kind: 'item-title', plain: 'Opening hours', role: 'footer', sectionIndex: 4 }),
+        slot({ key: 'a', kind: 'item-text', plain: 'x'.repeat(50), role: 'about', sectionIndex: 5 }),
+      ], { ...bare, services: ['Espresso'] });
+      expect(r.pr).toBe('$0/mo');
+      expect(r.f).not.toBe('Espresso');
+      expect(r.a).not.toContain('Espresso');
     });
 
     it('labels buttons as buttons, not with the description', () => {
@@ -151,7 +185,8 @@ describe('fill rules', () => {
   });
 
   it('marks headings laid over the design or drawn see-through as decoration', () => {
-    expect(isDecorative({ _position: 'absolute' })).toBe(true);
+    expect(isDecorative({ _position: 'absolute' }, 'COFFEEINE')).toBe(true);
+    expect(isDecorative({ _position: 'absolute' }, '25 Years Experience')).toBe(false); // a badge is content
     expect(isDecorative({ title_color: '#FFFFFF1A' })).toBe(true);
     expect(isDecorative({ title_color: 'rgba(0,0,0,0.08)' })).toBe(true);
     expect(isDecorative({ title_color: '#222222' })).toBe(false);

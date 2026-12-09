@@ -82,19 +82,28 @@ function setAt(root: unknown, path: Path, value: unknown): unknown {
 }
 
 /**
- * Put back the "before" values on one page, only where the value is still the "after" value.
- * Returns the new tree and how many changes were undone / skipped (edited since).
+ * Put back the "before" values on one page. Values of one object (a picture's url, id and alt)
+ * are undone together or not at all: only when all of them are still what the action set, so a
+ * picture changed since keeps its own url, id and alt. Counts are per object (per picture).
  */
 export function undoChanges<T>(tree: T, changes: ValueChange[]): { tree: T; undone: number; skipped: number } {
+  const groups = new Map<string, ValueChange[]>();
+  for (const c of changes) {
+    const key = `${c.element ?? ''}|${JSON.stringify(c.path.slice(0, -1))}`;
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
   let out: unknown = tree;
   let undone = 0;
   let skipped = 0;
-  for (const c of changes) {
-    if (!c.path.length) { skipped++; continue; }
-    // The element must still be there (an index path into a moved/deleted element finds something else or nothing).
-    const parent = getAt(out, c.path.slice(0, -1));
-    if (parent === null || typeof parent !== 'object' || (c.element && elementAt(out, c.path) !== c.element) || !same(getAt(out, c.path), c.after)) { skipped++; continue; }
-    out = setAt(out, c.path, c.before);
+  for (const group of groups.values()) {
+    const ok = group.every((c) => {
+      if (!c.path.length) return false;
+      // The element must still be there (an index path into a moved/deleted element finds something else or nothing).
+      const parent = getAt(out, c.path.slice(0, -1));
+      return parent !== null && typeof parent === 'object' && (!c.element || elementAt(out, c.path) === c.element) && same(getAt(out, c.path), c.after);
+    });
+    if (!ok) { skipped++; continue; }
+    for (const c of group) out = setAt(out, c.path, c.before);
     undone++;
   }
   return { tree: out as T, undone, skipped };

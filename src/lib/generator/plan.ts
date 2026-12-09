@@ -82,7 +82,11 @@ async function candidateKits(profile: BusinessProfile, feed: 'light' | 'dark' | 
   const tones = feed ? await kitTones().catch(() => new Map<string, 'light' | 'dark' | null>()) : new Map<string, 'light' | 'dark' | null>();
   return kits
     // the kit's category (industry) counts too, when the kit has one
-    .map((k) => ({ ...k, tone: tones.get(k.id) ?? null, score: scoreKit(`${k.name} ${k.industry ?? ''}`, profile) + toneBonus(feed, tones.get(k.id)) + Math.random() * 0.5 }))
+    // Tone only breaks ties between kits that fit the business equally (a word match counts 1).
+    .map((k) => {
+      const nameScore = scoreKit(`${k.name} ${k.industry ?? ''}`, profile);
+      return { ...k, tone: tones.get(k.id) ?? null, nameScore, score: nameScore + 0.4 * toneBonus(feed, tones.get(k.id)) + Math.random() * 0.3 };
+    })
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 }
@@ -140,7 +144,7 @@ export async function makePlan(project: Project, mode: PlanMode, chosenKitId?: s
   const toneKits = feed ? kits.filter((k) => k.tone === feed).map((k) => k.name) : [];
 
   let kit = kits[0];
-  let reason = kit.score >= 1 ? `Its name matches your business (${profile.industry || profile.mainService || 'your details'}).` : 'A well-structured kit from the library (no kit name matched your business closely).';
+  let reason = kit.nameScore >= 1 ? `Its name matches your business (${profile.industry || profile.mainService || 'your details'}).` : 'A well-structured kit from the library (no kit name matched your business closely).';
   let pages = defaultPages(profile);
   let aiUsed = false;
 

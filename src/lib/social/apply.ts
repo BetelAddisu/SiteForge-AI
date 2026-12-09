@@ -221,7 +221,7 @@ export function restoreDetails(info: Record<string, unknown>, current: CurrentDe
     if (c.field === 'description') description = c.before || null;
     else if (c.field === 'email' || c.field === 'phone') setIn('contact', c.field, c.before);
     else if (isLink(c.field)) setIn('socialLinks', c.field, c.before);
-    else if (c.field === 'services') { if (c.before) next.services = servicesList(c.before); else delete next.services; }
+    else if (c.field === 'services') { if (c.before) next.services = c.before.split('\n').map((x) => x.trim()).filter(Boolean); else delete next.services; }
     else if (c.before) next.website = c.before;
     else delete next.website;
   }

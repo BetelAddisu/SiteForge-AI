@@ -9,6 +9,7 @@ import type { EditorNode } from '../editor/tree';
 import { setSettingPath } from '../editor/tree';
 import type { Slot } from './slots';
 import type { SectionRole } from '../library/sections';
+import { isPhoneLike } from '../text/phone';
 
 export interface BusinessProfile {
   businessName: string;
@@ -68,8 +69,13 @@ const NUMBERISH = /^[\s\d.,:%+\-–$€£¥₹/]*\d[\s\d.,:%+\-–$€£¥₹/kK
  */
 export function neutralNumber(text: string): string {
   if (/^\s*(1[89]|20)\d\d\s*$/.test(text)) return PLACEHOLDER.year;
-  if (/[$€£¥₹]/.test(text) && /\d/.test(text)) return text.replace(/\d+([.,]\d+)*/g, '0').replace(/\s+/g, ' ').trim();
+  if (isPrice(text)) return text.replace(/\d+([.,]\d+)*/g, '0').replace(/\s+/g, ' ').trim();
   return text;
+}
+
+/** A short price, also with a unit: "$29", "€ 13.35", "$29/mo", "$29 / month". */
+export function isPrice(text: string): boolean {
+  return text.trim().length <= 20 && /[$€£¥₹]/.test(text) && /\d/.test(text) && !/\p{L}{7,}/u.test(text);
 }
 
 /** A short word for decorative text: the first word of the business name, cased like the original. */
@@ -107,7 +113,7 @@ function shorten(text: string, max: number): string {
 export function withContactPlaceholders(text: string, p: BusinessProfile): string {
   let out = text;
   if (!p.contact?.email) out = out.replace(EMAIL_RE, PLACEHOLDER.email);
-  if (!p.contact?.phone) out = out.replace(PHONE_RE, (m) => (m.replace(/\D/g, '').length >= 7 ? PLACEHOLDER.phone : m));
+  if (!p.contact?.phone) out = out.replace(PHONE_RE, (m) => (isPhoneLike(m) ? PLACEHOLDER.phone : m));
   return out;
 }
 
@@ -115,7 +121,7 @@ export function withContactPlaceholders(text: string, p: BusinessProfile): strin
 export function enforceFacts(text: string, p: BusinessProfile): string {
   let out = text;
   if (p.contact?.email) out = out.replace(EMAIL_RE, p.contact.email);
-  if (p.contact?.phone) out = out.replace(PHONE_RE, (m) => (m.replace(/\D/g, '').length >= 7 ? p.contact!.phone! : m));
+  if (p.contact?.phone) out = out.replace(PHONE_RE, (m) => (isPhoneLike(m) ? p.contact!.phone! : m));
   return out;
 }
 
@@ -136,15 +142,15 @@ export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new 
   const keep = new Set<string>();
 
   for (const s of slots) {
-    // Decoration (huge see-through words over the design): one short word, never a sentence.
-    if (s.decorative) { out[s.key] = NUMBERISH.test(s.plain) || !/\p{L}/u.test(s.plain) ? neutralNumber(s.plain) : decorativeWord(s.plain, p.businessName); continue; }
-
     // Never invent reviews.
     if (s.kind === 'testimonial') { out[s.key] = PLACEHOLDER.quote; continue; }
     if (s.role === 'testimonials' && s.kind === 'name') { out[s.key] = PLACEHOLDER.name; continue; }
     if (s.role === 'testimonials' && s.kind === 'label') { out[s.key] = PLACEHOLDER.role; continue; }
     // Never invent people either (team members etc.).
     if (s.kind === 'name') { out[s.key] = PLACEHOLDER.member; continue; }
+
+    // Decoration (huge see-through words over the design): one short word, never a sentence.
+    if (s.decorative) { out[s.key] = NUMBERISH.test(s.plain) || !/\p{L}/u.test(s.plain) ? neutralNumber(s.plain) : decorativeWord(s.plain, p.businessName); continue; }
 
     // Footer copyright line
     if (/©|copyright|all rights reserved/i.test(s.plain)) { out[s.key] = `© ${year} ${p.businessName}. All rights reserved.`; continue; }
@@ -154,11 +160,16 @@ export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new 
     if (EMAIL_RE.test(s.plain) || PHONE_RE.test(s.plain)) {
       EMAIL_RE.lastIndex = 0; PHONE_RE.lastIndex = 0;
       const fixed = withContactPlaceholders(enforceFacts(s.plain, p), p);
-      if (fixed !== s.plain) { out[s.key] = fixed; continue; }
+      // Keep the words around the number only when they are a short line ("Call us: …"); a longer
+      // template paragraph (or filler text) must not survive just because it holds a phone number.
+      const rest = fixed.replace(EMAIL_RE, '').replace(PHONE_RE, '').replace(PLACEHOLDER.phone, '').replace(PLACEHOLDER.email, '').trim();
+      EMAIL_RE.lastIndex = 0; PHONE_RE.lastIndex = 0;
+      const keepWords = !/lorem ipsum|dolor sit|consectetur/i.test(rest) && (!opts.replaceAll || rest.length <= 40);
+      if (fixed !== s.plain && keepWords) { out[s.key] = fixed; continue; }
     }
     EMAIL_RE.lastIndex = 0; PHONE_RE.lastIndex = 0;
     // Numbers, years and prices are layout, not words: kept.
-    if ((s.kind === 'heading' || s.kind === 'subheading' || s.kind === 'label' || s.kind === 'item-title' || s.kind === 'number') && (NUMBERISH.test(s.plain) || !/\p{L}/u.test(s.plain))) {
+    if ((s.kind === 'heading' || s.kind === 'subheading' || s.kind === 'label' || s.kind === 'item-title' || s.kind === 'number') && (NUMBERISH.test(s.plain) || isPrice(s.plain) || !/\p{L}/u.test(s.plain))) {
       const n = neutralNumber(s.plain);
       if (n !== s.plain) out[s.key] = n; else keep.add(s.key);
       continue;
@@ -212,13 +223,21 @@ export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new 
     };
     // Texts take turns through the description's sentences, so the same paragraph isn't
     // repeated in every section.
-    const sentences = desc.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) ?? [];
-    let sentence = 0;
+    // No description: a few plain, true sentences from the facts we have, also taking turns.
+    const facts = [
+      `${p.businessName}${p.industry ? ` — ${p.industry.toLowerCase()}` : ''}${p.contact?.city ? ` in ${p.contact.city}` : ''}.`,
+      ...(services.length ? [`${p.businessName} offers ${services.slice(0, 4).join(', ').toLowerCase()}.`] : []),
+      `Get in touch with ${p.businessName} to find out more.`,
+    ];
+    const sentences = desc ? (desc.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) ?? [desc]) : facts;
+    // The hero/about texts already used the start of the description: begin after it.
+    let sentence = desc && sentences.length > 1 ? 1 : 0;
     const nextText = (len: number) => {
-      if (!sentences.length) return `${p.businessName}.`;
       const start = sentence++ % sentences.length;
-      const rotated = [...sentences.slice(start), ...sentences.slice(0, start)].join(' ');
-      return shorten(rotated, Math.max(60, len * 1.2));
+      // One or two sentences per paragraph (more only for long original paragraphs).
+      const count = len > 280 ? 3 : len > 120 ? 2 : 1;
+      const picked = Array.from({ length: Math.min(count, sentences.length) }, (_, k) => sentences[(start + k) % sentences.length]).join(' ');
+      return shorten(picked, Math.max(60, len * 1.2));
     };
     const labelled = new Set<number>();
     let i = 0;
@@ -226,9 +245,10 @@ export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new 
     const firstHeadingOfHeader = new Set<number>();
     for (const s of slots) {
       if (out[s.key] || keep.has(s.key)) continue;
-      // Services only where services belong (not as the heading of "about" or the footer).
-      const svc = services.length && (s.role === 'services' || s.role === 'features' || s.role === 'pricing' || s.kind === 'item-title' || s.kind === 'text' || s.kind === 'item-text')
-        ? services[i++ % services.length] : undefined;
+      // Services only in service sections (not in "about", the footer…), and only taken when used.
+      const inServices = s.role === 'services' || s.role === 'features' || s.role === 'pricing';
+      const usesService = inServices && (s.kind === 'heading' || s.kind === 'item-title' || s.kind === 'subheading' || s.kind === 'label' || s.kind === 'item-text');
+      const svc = services.length && usesService ? services[i++ % services.length] : undefined;
       if (s.role === 'header' && (s.kind === 'heading' || s.kind === 'item-title') && !firstHeadingOfHeader.has(s.sectionIndex)) {
         firstHeadingOfHeader.add(s.sectionIndex);
         out[s.key] = p.businessName;
@@ -255,7 +275,7 @@ export function deterministicFill(slots: Slot[], p: BusinessProfile, year = new 
     const svc = services.length ? services[loremIdx++ % services.length] : undefined;
     if (s.kind === 'heading' || s.kind === 'item-title') out[s.key] = svc ?? p.businessName;
     else if (s.kind === 'subheading' || s.kind === 'label' || s.kind === 'button') out[s.key] = svc ?? p.industry ?? p.businessName;
-    else out[s.key] = desc ? shorten(desc, Math.max(60, s.plain.length * 1.2)) : `${p.businessName}${svc ? ` — ${svc}` : ''}.`;
+    else out[s.key] = desc ? shorten(desc, Math.max(60, s.plain.length * 1.2)) : `${p.businessName}${p.industry ? ` — ${p.industry.toLowerCase()}` : ''}.`;
   }
   return out;
 }

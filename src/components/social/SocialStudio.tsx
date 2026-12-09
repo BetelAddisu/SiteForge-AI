@@ -47,9 +47,9 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const [previousColors, setPreviousColors] = useState<ColorSnapshot | null>(null);
-  /** What the last "Use photos" / "Save details" changed, so each can be undone. */
-  const [photoChanges, setPhotoChanges] = useState<ValueChange[] | null>(null);
-  const [detailChanges, setDetailChanges] = useState<DetailChange[] | null>(null);
+  /** What each "Use photos" / "Save details" changed, newest last: Undo takes back the newest one. */
+  const [photoChanges, setPhotoChanges] = useState<ValueChange[][]>([]);
+  const [detailChanges, setDetailChanges] = useState<DetailChange[][]>([]);
   const zipInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const base = `/api/projects/${projectId}/social`;
@@ -163,7 +163,7 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
 
   const applyPhotos = () => run('photos', async () => {
     const r = await api<{ replaced: number; photos: number; changes: ValueChange[] }>(`${base}/apply`, json('POST', { what: 'photos', replaceOwn }));
-    setPhotoChanges(r.changes?.length ? r.changes : null);
+    if (r.changes?.length) setPhotoChanges((stack) => [...stack, r.changes]);
     await onSiteChanged?.();
     return r.replaced
       ? `${r.replaced} picture${r.replaced === 1 ? '' : 's'} on the site now show the client's photos (best photos first; logos, icons, header and footer unchanged). Check the Preview tab; any photo can be changed in the editor.`
@@ -179,11 +179,13 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
     return r.siteUpdated ? 'The brand guide and the website now use the colours from the photos.' : 'The brand guide now uses the colours from the photos (the website will use them once it is built).';
   });
 
-  const undoPhotos = () => photoChanges && run('photos', async () => {
-    const r = await api<{ undone: number; skipped: number }>(`${base}/apply`, json('POST', { what: 'restore-photos', changes: photoChanges }));
-    setPhotoChanges(null);
+  const undoPhotos = () => photoChanges.length > 0 && run('photos', async () => {
+    const last = photoChanges[photoChanges.length - 1];
+    const r = await api<{ undone: number; skipped: number }>(`${base}/apply`, json('POST', { what: 'restore-photos', changes: last }));
+    setPhotoChanges((stack) => stack.slice(0, -1));
     await onSiteChanged?.();
-    return r.skipped ? `Pictures put back. ${r.skipped} change${r.skipped === 1 ? ' was' : 's were'} kept because ${r.skipped === 1 ? 'it was' : 'they were'} edited since.` : 'Pictures put back as they were.';
+    const what = photoChanges.length > 1 ? 'as they were before the last “Use these photos”' : 'as they were';
+    return r.skipped ? `${r.undone} picture${r.undone === 1 ? '' : 's'} put back ${what}. ${r.skipped} changed since ${r.skipped === 1 ? 'was' : 'were'} kept.` : `Pictures put back ${what}.`;
   });
 
   const undoColors = () => previousColors && run('colors', async () => {
@@ -195,15 +197,15 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
 
   const saveDetails = (accepted: { field: string; value: string }[]) => run('texts', async () => {
     const r = await api<{ changes: DetailChange[] }>(`${base}/apply`, json('POST', { what: 'texts', accepted }));
-    setDetailChanges(r.changes?.length ? r.changes : null);
+    if (r.changes?.length) setDetailChanges((stack) => [...stack, r.changes]);
     await load();
     await onSiteChanged?.();
     return 'Business details saved.';
   });
 
-  const undoDetails = () => detailChanges && run('texts', async () => {
-    const r = await api<{ restored: number; skipped: number }>(`${base}/apply`, json('POST', { what: 'restore-texts', changes: detailChanges }));
-    setDetailChanges(null);
+  const undoDetails = () => detailChanges.length > 0 && run('texts', async () => {
+    const r = await api<{ restored: number; skipped: number }>(`${base}/apply`, json('POST', { what: 'restore-texts', changes: detailChanges[detailChanges.length - 1] }));
+    setDetailChanges((stack) => stack.slice(0, -1));
     await load();
     await onSiteChanged?.();
     return r.skipped ? `Details put back. ${r.skipped} edited since ${r.skipped === 1 ? 'was' : 'were'} kept.` : 'Business details put back as they were.';
@@ -277,7 +279,7 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
                 <Button onClick={() => void applyPhotos()} disabled={busy !== null || !data.siteReady || !data.photos.some((p) => p.selected)} data-testid="social-use-photos">
                   {busy === 'photos' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Use these photos on my site
                 </Button>
-                {photoChanges && <Button variant="outline" onClick={() => void undoPhotos()} disabled={busy !== null} data-testid="social-undo-photos">Undo</Button>}
+                {photoChanges.length > 0 && <Button variant="outline" onClick={() => void undoPhotos()} disabled={busy !== null} data-testid="social-undo-photos">Undo</Button>}
                 {data.siteReady && (
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     <input type="checkbox" checked={replaceOwn} onChange={(e) => setReplaceOwn(e.target.checked)} data-testid="social-replace-own" />
@@ -318,7 +320,7 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
         </>
       )}
 
-      {(data.suggestions.length > 0 || detailChanges || textOnly.length > 0) && (
+      {(data.suggestions.length > 0 || detailChanges.length > 0 || textOnly.length > 0) && (
         <Card>
           <CardHeader>
             <CardTitle>Business details from the profile</CardTitle>
@@ -328,7 +330,7 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
             {data.suggestions.length > 0
               ? <DetailsPanel suggestions={data.suggestions} busy={busy !== null} onSave={(a) => void saveDetails(a)} />
               : <p className="text-sm text-muted-foreground">All details from the profile are saved.</p>}
-            {detailChanges && <Button variant="outline" onClick={() => void undoDetails()} disabled={busy !== null} data-testid="social-undo-details">Undo saved details</Button>}
+            {detailChanges.length > 0 && <Button variant="outline" onClick={() => void undoDetails()} disabled={busy !== null} data-testid="social-undo-details">Undo saved details</Button>}
             {textOnly.length > 0 && (
               <ul className="space-y-1 border-t pt-3 text-xs text-muted-foreground">
                 {textOnly.map((src) => (

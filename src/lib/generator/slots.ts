@@ -39,11 +39,14 @@ function faint(v: unknown): boolean {
   return Boolean(rgba && v.trim().toLowerCase().startsWith('rgba') && Number(rgba[1]) <= 0.5);
 }
 
-/** Headings laid over the layout (absolute/fixed) or drawn in a faint colour are decoration. */
-export function isDecorative(settings: Record<string, unknown>): boolean {
+/**
+ * Decoration, not content: headings drawn in a faint colour, or a single word laid over the layout
+ * (absolute/fixed). A positioned badge with a phrase ("25 Years Experience") is content.
+ */
+export function isDecorative(settings: Record<string, unknown>, text = ''): boolean {
+  if (['title_color', 'color', 'text_color', 'heading_color'].some((k) => faint(settings[k]))) return true;
   const pos = settings._position;
-  if (pos === 'absolute' || pos === 'fixed') return true;
-  return ['title_color', 'color', 'text_color', 'heading_color'].some((k) => faint(settings[k]));
+  return (pos === 'absolute' || pos === 'fixed') && Boolean(text) && !/\s/.test(text.trim());
 }
 
 const strip = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -99,8 +102,7 @@ export function collectSlots(sections: { node: EditorNode; role: SectionRole }[]
         const widgetType = n.widgetType;
         const s = n.settings ?? {};
         const testimonialWidget = /testimonial/.test(n.widgetType);
-        const deco = isDecorative(s);
-        const mark = (slot: Slot): Slot => (deco && (slot.kind === 'heading' || slot.kind === 'subheading' || slot.kind === 'label') ? { ...slot, decorative: true } : slot);
+        const mark = (slot: Slot): Slot => ((slot.kind === 'heading' || slot.kind === 'subheading' || slot.kind === 'label') && isDecorative(s, slot.plain) ? { ...slot, decorative: true } : slot);
         for (const r of RULES[n.widgetType] ?? []) {
           const v = s[r.path];
           if (typeof v === 'string' && strip(v)) {
