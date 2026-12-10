@@ -1,7 +1,6 @@
 import { validLogo } from '@/lib/brand/logo';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { createServerSupabaseClient } from '@/lib/database/server-supabase';
 import { requireUser } from '@/lib/auth/server';
 import { canCreateProject } from '@/lib/usage/store';
 
@@ -12,52 +11,23 @@ interface ErrorResponse {
   details?: unknown;
 }
 
-export async function GET(request: Request) {
+/** GET: the signed-in user's projects for the list (small fields only; the big JSON stays in the database). */
+export async function GET() {
+  const auth = await requireUser();
+  if (auth instanceof NextResponse) return auth;
   try {
-    const supabase = await createServerSupabaseClient();
-    
-    // Get authenticated user from session
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    
-    console.log('GET /api/projects - Auth check:', { 
-      hasUser: !!user, 
-      userId: user?.id,
-      authError: authError?.message 
-    });
-    
-    if (authError || !user) {
-      return NextResponse.json(
-        { error: 'Unauthorized', message: 'Please sign in to view your projects', code: 'AUTH_REQUIRED' },
-        { status: 401 }
-      );
-    }
-
-    // Find our user record
-    const appUser = await prisma.user.findUnique({
-      where: { supabaseId: user.id },
-    });
-
-    if (!appUser) {
-      return NextResponse.json({ projects: [] });
-    }
-
-    // Fetch user's projects
     const projects = await prisma.project.findMany({
-      where: { userId: appUser.id },
+      where: { userId: auth.appUser.id },
       orderBy: { createdAt: 'desc' },
-      include: {
-        assets: true,
+      select: {
+        id: true, businessName: true, industry: true, status: true, createdAt: true, updatedAt: true,
+        deployments: { where: { status: 'COMPLETE' }, orderBy: { createdAt: 'desc' }, take: 1, select: { wordpressUrl: true } },
       },
     });
-
-    return NextResponse.json({ projects });
+    return NextResponse.json({ projects: projects.map(({ deployments, ...p }) => ({ ...p, wordpressUrl: deployments[0]?.wordpressUrl ?? null })) });
   } catch (error) {
     console.error('Error fetching projects:', error);
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-    return NextResponse.json(
-      { error: 'Failed to fetch projects', message: errorMessage, code: 'FETCH_ERROR' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to fetch projects', code: 'FETCH_ERROR' }, { status: 500 });
   }
 }
 

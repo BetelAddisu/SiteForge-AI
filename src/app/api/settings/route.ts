@@ -1,45 +1,13 @@
 import { listProviders } from '@/lib/ai/router';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { createServerSupabaseClient } from '@/lib/database/server-supabase';
+import { requireUser } from '@/lib/auth/server';
 
 export async function GET() {
   try {
-    const supabase = await createServerSupabaseClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    
-    console.log('GET /api/settings - Auth check:', { 
-      hasUser: !!user, 
-      userId: user?.id,
-      authError: authError?.message 
-    });
-    
-    if (authError || !user) {
-      return NextResponse.json({ 
-        error: 'Unauthorized',
-        message: 'Please sign in to access settings',
-        code: 'AUTH_REQUIRED'
-      }, { status: 401 });
-    }
-
-    // Get the app user
-    const appUser = await prisma.user.findUnique({
-      where: { supabaseId: user.id },
-    });
-
-    if (!appUser) {
-      return NextResponse.json({
-        settings: {
-          wordpressUrl: '',
-          wordpressConnected: false,
-        },
-        apiKeys: {
-          gemini: !!process.env.GEMINI_API_KEY,
-          aiProviders: aiProviderSummary(),
-          unsplash: !!process.env.UNSPLASH_ACCESS_KEY,
-        },
-      });
-    }
+    const auth = await requireUser();
+    if (auth instanceof NextResponse) return auth;
+    const appUser = auth.appUser;
 
     // Get WordPress connection
     const wpConnection = await prisma.wordPressConnection.findUnique({

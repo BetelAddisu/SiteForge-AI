@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { createServerSupabaseClient } from '@/lib/database/server-supabase';
+import { requireUser } from '@/lib/auth/server';
 import { renderElementorToHtml, type ElementorNode } from '@/lib/preview/render';
 import { HOME, buildMenu } from '@/lib/pages/site';
 import { getComposedPage, listPages } from '@/lib/pages/store';
@@ -19,17 +19,9 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const supabase = await createServerSupabaseClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return new NextResponse('Unauthorized', { status: 401 });
-    }
-
-    const appUser = await prisma.user.findUnique({ where: { supabaseId: user.id } });
-    if (!appUser) {
-      return new NextResponse('User not found', { status: 404 });
-    }
+    const auth = await requireUser();
+    if (auth instanceof NextResponse) return auth;
+    const appUser = auth.appUser;
 
     const project = await prisma.project.findFirst({
       where: { id, userId: appUser.id },

@@ -1,17 +1,14 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { createServerSupabaseClient } from '@/lib/database/server-supabase';
+import { requireUser } from '@/lib/auth/server';
 import { generatePreview } from '@/lib/preview';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const supabase = await createServerSupabaseClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-    const appUser = await prisma.user.findUnique({ where: { supabaseId: user.id } });
-    if (!appUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    const auth = await requireUser();
+    if (auth instanceof NextResponse) return auth;
+    const appUser = auth.appUser;
 
     const project = await prisma.project.findFirst({ where: { id, userId: appUser.id } });
     if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
