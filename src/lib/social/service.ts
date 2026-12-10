@@ -196,12 +196,12 @@ export async function restoreTexts(project: Project, changes: DetailChange[]): P
  * Read the ticked photos' captions with AI (one request) → an import whose services and about
  * text show as suggestions. Says why when there is nothing to read or the AI failed.
  */
-export async function readCaptions(project: Project): Promise<{ ok: true; services: number; about: boolean } | { ok: false; error: string }> {
+export async function readCaptions(project: Project): Promise<{ ok: true; services: number; about: boolean } | { ok: false; error: string; status?: number }> {
   const rows = await prisma.socialMedia.findMany({ where: { projectId: project.id, selected: true, caption: { not: null } }, orderBy: [{ takenAt: { sort: 'desc', nulls: 'last' } }], select: { caption: true }, take: 120 });
   const captions = captionsForAi(rows.map((r) => r.caption));
   if (captions.length < 2) return { ok: false, error: 'The ticked photos have too few captions to read. (Captions come with the Instagram export.)' };
   const ai = await generateJson(CaptionReading, captionPrompt(project.businessName, captions), { timeoutMs: 25_000 });
-  if (!ai.success || !ai.data) return { ok: false, error: 'The AI could not read the captions right now (daily limit or no answer). Try again later.' };
+  if (!ai.success || !ai.data) return { ok: false, error: 'The AI could not read the captions right now (daily limit or no answer). Try again later.', status: 502 };
   const profile = profileFromReading(ai.data);
   if (!profile.services && !profile.bio) return { ok: false, error: 'The captions did not say clearly what the business offers.' };
   await createSource(project.id, { platform: 'instagram', method: 'captions', profile });

@@ -32,6 +32,7 @@ model User {
 
   // Relations
   projects Project[]
+  usage    UsageEvent[]
 
   @@index([supabaseId])
   @@index([email])
@@ -552,4 +553,17 @@ model SocialMedia {
 
   @@unique([projectId, sha256])
   @@index([projectId, selected])
+}
+
+// Counted uses of costly actions, for the per-user daily limits (src/lib/usage).
+model UsageEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  kind      String // site | page | ai | copy | photo | font
+  amount    Int      @default(1)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind, createdAt])
 }

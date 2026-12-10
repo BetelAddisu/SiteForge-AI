@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { generateJson } from '@/lib/ai/router';
 import { ownedProject } from '@/lib/snapshot/store';
 import { brandOf } from '@/lib/brand/server';
+import { withUsage } from '@/lib/usage/guard';
 
 export const maxDuration = 60;
 
@@ -35,14 +36,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     b.tagline && `Current tagline: ${b.tagline}`,
     hint && `Notes from the owner: ${hint}`,
   ].filter(Boolean).join('\n');
-  const res = await generateJson(Texts, `Write brand guideline texts for this business.\n\n${facts}\n\nReturn JSON with:\n- tagline: max 8 words\n- mission: 2 short sentences about what the business does and for whom\n- values: 3 or 4 one- or two-word values\n- tone: 1–2 sentences describing how the brand talks\nUse simple, clear English. Don't invent facts like years, awards or numbers.`, { timeoutMs: 40_000 });
-  if (!res.success || !res.data) return NextResponse.json({ error: res.error?.includes('No AI key') ? 'No AI service is set up.' : 'The AI could not write the texts right now. Please try again later.' }, { status: 502 });
-  const d = res.data;
-  return NextResponse.json({
-    tagline: d.tagline.slice(0, 140),
-    mission: d.mission.slice(0, 600),
-    values: d.values.map((v) => v.slice(0, 80)).filter(Boolean).slice(0, 6),
-    tone: d.tone.slice(0, 600),
-    provider: res.provider,
+  return withUsage(r.auth, 'ai', async () => {
+    const res = await generateJson(Texts, `Write brand guideline texts for this business.\n\n${facts}\n\nReturn JSON with:\n- tagline: max 8 words\n- mission: 2 short sentences about what the business does and for whom\n- values: 3 or 4 one- or two-word values\n- tone: 1–2 sentences describing how the brand talks\nUse simple, clear English. Don't invent facts like years, awards or numbers.`, { timeoutMs: 40_000 });
+    if (!res.success || !res.data) return NextResponse.json({ error: res.error?.includes('No AI key') ? 'No AI service is set up.' : 'The AI could not write the texts right now. Please try again later.' }, { status: 502 });
+    const d = res.data;
+    return NextResponse.json({
+      tagline: d.tagline.slice(0, 140),
+      mission: d.mission.slice(0, 600),
+      values: d.values.map((v) => v.slice(0, 80)).filter(Boolean).slice(0, 6),
+      tone: d.tone.slice(0, 600),
+      provider: res.provider,
+    });
   });
 }

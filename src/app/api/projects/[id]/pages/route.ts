@@ -8,6 +8,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/auth/server';
+import { withUsage } from '@/lib/usage/guard';
 import type { EditorNode } from '@/lib/editor/tree';
 import { HOME, PAGE_SUGGESTIONS, slugify } from '@/lib/pages/site';
 import { createPage, deletePage, listPages, renamePage, reorderPages } from '@/lib/pages/store';
@@ -19,7 +20,7 @@ async function owned(id: string) {
   if (auth instanceof NextResponse) return { error: auth };
   const project = await prisma.project.findFirst({ where: { id, userId: auth.appUser.id } });
   if (!project) return { error: NextResponse.json({ error: 'Project not found' }, { status: 404 }) };
-  return { project };
+  return { project, auth };
 }
 
 const MAX_PAGES = 12;
@@ -64,23 +65,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if ((await listPages(id)).length >= MAX_PAGES) return NextResponse.json({ error: `A site can have up to ${MAX_PAGES} pages for now.` }, { status: 400 });
 
   const start = ['kit', 'blank', 'contact', 'booking'].includes(body?.start) ? body.start : 'kit';
-  const profile = profileFromProject(r.project);
-  let elements: EditorNode[] | null = null;
-  let note: string | undefined;
-  if (start === 'kit') {
-    const match = PAGE_SUGGESTIONS.find((s) => s.kinds.test(title))?.kinds ?? new RegExp(slugify(title).replace(/-/g, '.?') || 'x^', 'i');
-    elements = await buildKitPage(r.project, title, match, { photos: body?.photos !== false });
-    if (!elements) note = 'The kit has no page like this, so it starts with a title. Add sections from the library.';
-  }
-  if (!elements) {
-    elements = [titleBlock(title)];
-    const booking = start === 'booking' || (start === 'kit' && /book|appointment|reserv/i.test(title));
-    const contact = start === 'contact' || (start === 'kit' && /contact/i.test(title));
-    if (booking) elements.push(formSection('booking', { businessName: profile.businessName, services: profile.services }) as EditorNode);
-    else if (contact) elements.push(formSection('contact', { businessName: profile.businessName }) as EditorNode);
-  }
-  const page = await createPage(r.project, { title, elements });
-  return NextResponse.json({ page, note });
+  const build = async () => {
+    const profile = profileFromProject(r.project);
+    let elements: EditorNode[] | null = null;
+    let note: string | undefined;
+    if (start === 'kit') {
+      const match = PAGE_SUGGESTIONS.find((s) => s.kinds.test(title))?.kinds ?? new RegExp(slugify(title).replace(/-/g, '.?') || 'x^', 'i');
+      elements = await buildKitPage(r.project, title, match, { photos: body?.photos !== false });
+      if (!elements) note = 'The kit has no page like this, so it starts with a title. Add sections from the library.';
+    }
+    if (!elements) {
+      elements = [titleBlock(title)];
+      const booking = start === 'booking' || (start === 'kit' && /book|appointment|reserv/i.test(title));
+      const contact = start === 'contact' || (start === 'kit' && /contact/i.test(title));
+      if (booking) elements.push(formSection('booking', { businessName: profile.businessName, services: profile.services }) as EditorNode);
+      else if (contact) elements.push(formSection('contact', { businessName: profile.businessName }) as EditorNode);
+    }
+    const page = await createPage(r.project, { title, elements });
+    return NextResponse.json({ page, note });
+  };
+  // Building a page from a kit counts against the daily page limit; a blank or form page doesn't.
+  return start === 'kit' ? withUsage(r.auth!, 'page', build) : build();
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {

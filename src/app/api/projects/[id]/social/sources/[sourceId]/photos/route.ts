@@ -7,6 +7,7 @@ import { NextResponse } from 'next/server';
 import { ownedProject } from '@/lib/snapshot/store';
 import { ImageError, IMAGE_LIMITS, processImage } from '@/lib/social/images';
 import { addPhoto, getSource, SOCIAL_LIMITS } from '@/lib/social/store';
+import { withUsage } from '@/lib/usage/guard';
 
 export const maxDuration = 30;
 
@@ -24,24 +25,28 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const form = await request.formData().catch(() => null);
   const file = form?.get('file');
   if (!form || !(file instanceof File)) return NextResponse.json({ error: 'Choose a photo.' }, { status: 400 });
-  try {
-    const img = await processImage(new Uint8Array(await file.arrayBuffer()));
-    const res = await addPhoto(id, sourceId, img, {
-      caption: field(form, 'caption', 2200),
-      takenAt: field(form, 'takenAt', 40),
-      permalink: field(form, 'permalink', 500),
-      position: Math.max(0, Math.min(10_000, Number(field(form, 'position', 6) ?? 0) || 0)),
-    });
-    if ('error' in res) {
-      const error = res.error === 'project-limit'
-        ? `A project can keep up to ${SOCIAL_LIMITS.maxPhotosPerProject} photos. Delete an import first.`
-        : `One import can hold up to ${SOCIAL_LIMITS.maxPhotosPerSource} photos. Import the rest separately.`;
-      return NextResponse.json({ error }, { status: 400 });
+  return withUsage(r.auth, 'photo', async ({ giveBack }) => {
+    try {
+      const img = await processImage(new Uint8Array(await file.arrayBuffer()));
+      const res = await addPhoto(id, sourceId, img, {
+        caption: field(form, 'caption', 2200),
+        takenAt: field(form, 'takenAt', 40),
+        permalink: field(form, 'permalink', 500),
+        position: Math.max(0, Math.min(10_000, Number(field(form, 'position', 6) ?? 0) || 0)),
+      });
+      if ('error' in res) {
+        const error = res.error === 'project-limit'
+          ? `A project can keep up to ${SOCIAL_LIMITS.maxPhotosPerProject} photos. Delete an import first.`
+          : `One import can hold up to ${SOCIAL_LIMITS.maxPhotosPerSource} photos. Import the rest separately.`;
+        giveBack();
+        return NextResponse.json({ error }, { status: 400 });
+      }
+      if (res.duplicate) giveBack(); // the same photo again costs nothing
+      return NextResponse.json({ photo: { id: res.photo.id, duplicate: res.duplicate } }, { status: res.duplicate ? 200 : 201 });
+    } catch (err) {
+      if (err instanceof ImageError) { giveBack(); return NextResponse.json({ error: err.message }, { status: 400 }); }
+      console.error('Social photo upload failed', err);
+      return NextResponse.json({ error: 'The photo could not be saved. Try again.' }, { status: 500 });
     }
-    return NextResponse.json({ photo: { id: res.photo.id, duplicate: res.duplicate } }, { status: res.duplicate ? 200 : 201 });
-  } catch (err) {
-    if (err instanceof ImageError) return NextResponse.json({ error: err.message }, { status: 400 });
-    console.error('Social photo upload failed', err);
-    return NextResponse.json({ error: 'The photo could not be saved. Try again.' }, { status: 500 });
-  }
+  });
 }

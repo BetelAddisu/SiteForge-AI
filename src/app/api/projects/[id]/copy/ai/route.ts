@@ -9,6 +9,7 @@ import { profileFromProject } from '@/lib/generator/v2';
 import type { Slot, SlotKind } from '@/lib/generator/slots';
 import type { SnapshotText } from '@/lib/snapshot/capture';
 import { getCopyPage, ownedProject } from '@/lib/snapshot/store';
+import { withUsage } from '@/lib/usage/guard';
 
 export const maxDuration = 120;
 
@@ -28,9 +29,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }));
   if (!slots.length) return NextResponse.json({ error: 'No text to rewrite on this page.' }, { status: 400 });
   const instruction = typeof body?.instruction === 'string' ? body.instruction.replace(/[\r\n]+/g, ' ').slice(0, 300) : '';
-  const res = await aiFill(slots, profileFromProject(r.project), { instruction, budgetMs: 100_000 });
-  if (!res.used) return NextResponse.json({ error: res.error || 'AI could not write text right now. Try again in a minute.' }, { status: 502 });
-  const suggestions: Record<string, string> = {};
-  for (const [k, v] of Object.entries(res.replacements)) if (k.startsWith('t') && v) suggestions[k.slice(1)] = v;
-  return NextResponse.json({ suggestions, providers: res.providers ?? [] });
+  return withUsage(r.auth, 'ai', async () => {
+    const res = await aiFill(slots, profileFromProject(r.project), { instruction, budgetMs: 100_000 });
+    if (!res.used) return NextResponse.json({ error: res.error || 'AI could not write text right now. Try again in a minute.' }, { status: 502 });
+    const suggestions: Record<string, string> = {};
+    for (const [k, v] of Object.entries(res.replacements)) if (k.startsWith('t') && v) suggestions[k.slice(1)] = v;
+    return NextResponse.json({ suggestions, providers: res.providers ?? [] });
+  });
 }

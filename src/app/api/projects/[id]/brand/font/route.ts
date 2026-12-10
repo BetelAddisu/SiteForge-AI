@@ -8,6 +8,7 @@ import { ownedProject } from '@/lib/snapshot/store';
 import { getStorageProvider } from '@/lib/storage';
 import { fontFormat } from '@/lib/brand/guide';
 import { fontUrl } from '@/lib/brand/server';
+import { withUsage } from '@/lib/usage/guard';
 
 const TYPES = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' } as const;
 
@@ -24,7 +25,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!format) return NextResponse.json({ error: 'This is not a font file (WOFF2, WOFF, TTF or OTF).' }, { status: 400 });
   const family = String(form?.get('family') || file.name.replace(/\.[^.]+$/, '')).replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Brand Font';
   const key = `brand-fonts/${id}/${randomUUID()}.${format}`;
-  const storage = await getStorageProvider();
-  await storage.uploadFile(key, Buffer.from(bytes), TYPES[format]);
-  return NextResponse.json({ font: { family, source: 'upload', key, format }, url: fontUrl(key) });
+  return withUsage(r.auth, 'font', async () => {
+    const storage = await getStorageProvider();
+    await storage.uploadFile(key, Buffer.from(bytes), TYPES[format]);
+    return NextResponse.json({ font: { family, source: 'upload', key, format }, url: fontUrl(key) });
+  });
 }

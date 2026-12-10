@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { createServerSupabaseClient } from '@/lib/database/server-supabase';
 import { requireUser } from '@/lib/auth/server';
+import { canCreateProject } from '@/lib/usage/store';
 
 interface ErrorResponse {
   error: string;
@@ -72,6 +73,8 @@ export async function POST(request: Request) {
     userId = user.id;
 
     appUserId = appUser.id;
+    const room = await canCreateProject({ id: appUser.id, isAdmin: auth.isAdmin });
+    if (!room.ok) return NextResponse.json({ error: room.message, code: 'limit' }, { status: 429 });
 
     // Validate required fields
     const body = await request.json();

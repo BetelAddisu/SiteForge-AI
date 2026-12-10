@@ -9,6 +9,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/auth/server';
+import { withUsage } from '@/lib/usage/guard';
 import { Prisma } from '@prisma/client';
 import { listPlanKits, makePlan, makeUrlPlan } from '@/lib/generator/plan';
 import { PlanDraftSchema, readPlanDraft } from '@/lib/generator/plan-draft';
@@ -37,10 +38,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "Couldn't load that website. Check the address and try again." }, { status: 502 });
     }
   }
-  const plan = await makePlan(project, body?.mode === 'mix' ? 'mix' : 'single', typeof body?.kitId === 'string' && body.kitId ? body.kitId : undefined);
-  if (!plan) return NextResponse.json({ error: 'No template kits are in the library yet.' }, { status: 422 });
-  const pageCount = await prisma.projectPage.count({ where: { projectId: id } });
-  return NextResponse.json({ plan, existingPages: pageCount, kits: await listPlanKits() });
+  const kitId = typeof body?.kitId === 'string' && body.kitId ? body.kitId : undefined;
+  const build = async () => {
+    const plan = await makePlan(project, body?.mode === 'mix' ? 'mix' : 'single', kitId);
+    if (!plan) return NextResponse.json({ error: 'No template kits are in the library yet.' }, { status: 422 });
+    const pageCount = await prisma.projectPage.count({ where: { projectId: id } });
+    return NextResponse.json({ plan, existingPages: pageCount, kits: await listPlanKits() });
+  };
+  // A chosen kit needs no AI; otherwise the AI picks the kits and that counts as one AI request.
+  return kitId ? build() : withUsage(auth, 'ai', build);
 }
 
 /** GET: the kits to choose from (before making a plan). */

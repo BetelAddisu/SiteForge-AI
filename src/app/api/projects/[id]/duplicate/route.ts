@@ -7,6 +7,7 @@ import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/auth/server';
+import { canCreateProject } from '@/lib/usage/store';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireUser();
@@ -14,6 +15,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const p = await prisma.project.findFirst({ where: { id, userId: auth.appUser.id } });
   if (!p) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+  const room = await canCreateProject({ id: auth.appUser.id, isAdmin: auth.isAdmin });
+  if (!room.ok) return NextResponse.json({ error: room.message, code: 'limit' }, { status: 429 });
   const body = await request.json().catch(() => ({}));
   const label = typeof body?.label === 'string' ? body.label.replace(/[\r\n]/g, ' ').trim().slice(0, 40) : 'copy';
   const j = (v: Prisma.JsonValue | null) => (v === null ? Prisma.DbNull : (v as Prisma.InputJsonValue));

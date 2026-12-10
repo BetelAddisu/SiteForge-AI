@@ -15,6 +15,7 @@ import { collectSlots, applySlots } from '@/lib/generator/slots';
 import { deterministicFill, applySocialLinks, sweepLorem } from '@/lib/generator/fill';
 import { aiFill } from '@/lib/generator/ai-fill';
 import { profileFromProject } from '@/lib/generator/v2';
+import { withUsage } from '@/lib/usage/guard';
 
 export const maxDuration = 120;
 
@@ -38,14 +39,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const rewrite = body?.rewrite === true;
   const instruction = typeof body?.instruction === 'string' ? body.instruction.replace(/[\r\n]+/g, ' ').trim().slice(0, 300) : '';
   const replacements: Record<string, string> = rewrite ? {} : deterministicFill(slots, profile, undefined, { replaceAll: true });
-  let ai: { used: boolean; error?: string } = { used: false };
-  // AI only when asked.
-  if ((body?.useAI === true || rewrite) && slots.length) {
+  const finish = (ai: { used: boolean; error?: string }) => {
+    const [filled] = sweepLorem(applySocialLinks(applySlots([section], slots, replacements), profile.socialLinks), profile).tree;
+    return NextResponse.json({ section: filled, slots: slots.length, ai });
+  };
+  // AI only when asked; only then does it count against the daily AI limit.
+  if (!((body?.useAI === true || rewrite) && slots.length)) return finish({ used: false });
+  return withUsage(auth, 'ai', async ({ giveBack }) => {
     const r = await aiFill(slots, profile, { instruction }).catch((e) => ({ replacements: {}, used: false, error: String(e), slotsSent: 0 }));
     Object.assign(replacements, r.replacements);
-    ai = { used: r.used, error: r.error };
     if (rewrite && !r.used) return NextResponse.json({ error: r.error || 'AI could not rewrite this section right now.' }, { status: 502 });
-  }
-  const [filled] = sweepLorem(applySocialLinks(applySlots([section], slots, replacements), profile.socialLinks), profile).tree;
-  return NextResponse.json({ section: filled, slots: slots.length, ai });
+    // AI asked for but not used (quota, no answer): plain text was filled instead, so give the use back.
+    if (!r.used) giveBack();
+    return finish({ used: r.used, error: r.error });
+  });
 }

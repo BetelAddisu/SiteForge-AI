@@ -10,7 +10,7 @@ export async function ownedProject(id: string) {
   if (auth instanceof NextResponse) return { error: auth } as const;
   const project = await prisma.project.findFirst({ where: { id, userId: auth.appUser.id } });
   if (!project) return { error: NextResponse.json({ error: 'Project not found' }, { status: 404 }) } as const;
-  return { project } as const;
+  return { project, auth } as const;
 }
 
 export async function listCopyPages(projectId: string) {
