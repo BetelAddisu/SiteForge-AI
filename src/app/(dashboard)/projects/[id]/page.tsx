@@ -237,17 +237,10 @@ export default function ProjectDetailPage() {
     setProgress({ step: 'Starting...', progress: 0, status: 'Initializing' });
     
     try {
-      const response = await fetch('/api/generate', {
+      const response = await fetch(`/api/projects/${project.id}/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          projectId: project.id,
-          businessName: project.businessName,
-          industry: project.industry,
-          description: project.description,
-          stylePreset: project.stylePreset,
-          selectedTemplates: project.templateId ? [project.templateId] : undefined,
-        }),
+        body: JSON.stringify({}),
       });
 
       const data = await response.json();
@@ -271,55 +264,6 @@ export default function ProjectDetailPage() {
       });
     } finally {
       setGenerating(false);
-    }
-  };
-
-  const handleSaveContent = async () => {
-    if (!project) return;
-    
-    setSavingContent(true);
-    setContentSaveMessage(null);
-    
-    try {
-      // Convert form fields back to generatedContent structure
-      const paragraphs = contentForm.aboutParagraphs.split('\n\n').filter(p => p.trim());
-      const generatedContent = {
-        homepage: {
-          hero: {
-            heading: contentForm.heroHeading,
-            subheading: contentForm.heroSubheading,
-            ctaText: contentForm.heroCta,
-          },
-          about: {
-            heading: contentForm.aboutHeading,
-            paragraphs,
-          },
-        },
-        services: contentForm.services.map(s => ({
-          title: s.title,
-          description: s.description,
-        })),
-      };
-      
-      const response = await fetch(`/api/projects/${project.id}/apply-content`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ generatedContent }),
-      });
-
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to save content');
-      }
-      
-      setContentSaveMessage('Content saved and applied to your website!');
-      await loadProject();
-    } catch (err) {
-      console.error('Save content error:', err);
-      setContentSaveMessage(err instanceof Error ? err.message : 'Failed to save content');
-    } finally {
-      setSavingContent(false);
     }
   };
 
