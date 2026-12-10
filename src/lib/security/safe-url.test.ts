@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { assertPublicUrl, isPrivateAddress, parsePublicUrl, safeFetch, UnsafeUrlError } from './safe-url';
+import { assertPublicUrl, isPrivateAddress, parsePublicUrl, safeFetch, UnsafeUrlError, makeSafeLookup } from './safe-url';
 
 describe('isPrivateAddress', () => {
   it.each(['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '0.0.0.0', '100.64.0.1', '::1', '::ffff:127.0.0.1', 'fd00::1', 'fe80::1'])(
@@ -128,3 +128,22 @@ describe('safeFetch redirects', () => {
     await expect(safeFetch('https://ok.example', {}, { maxRedirects: 2, resolve: async () => ['93.184.215.14'] })).rejects.toThrow('Too many redirects');
   });
 });
+
+describe('connect-time DNS check (DNS rebinding)', () => {
+  const fakeDns = (addrs: string[]) => ((_h: string, _o: unknown, cb: (e: null, a: { address: string; family: number }[]) => void) => cb(null, addrs.map((address) => ({ address, family: address.includes(':') ? 6 : 4 })))) as Parameters<typeof makeSafeLookup>[0];
+  const run = (addrs: string[], all = false) => new Promise<{ err: unknown; address: unknown }>((resolve) => {
+    makeSafeLookup(fakeDns(addrs))('host.example', { all }, (err, address) => resolve({ err, address }));
+  });
+  it('lets a public address through', async () => {
+    expect(await run(['93.184.215.14'])).toEqual({ err: null, address: '93.184.215.14' });
+  });
+  it('refuses when the answer has turned private by the time we connect', async () => {
+    const r = await run(['93.184.215.14', '169.254.169.254']);
+    expect(r.err).toBeInstanceOf(UnsafeUrlError);
+    expect((await run(['127.0.0.1'])).err).toBeInstanceOf(UnsafeUrlError);
+  });
+  it('returns every address when asked for all', async () => {
+    expect((await run(['93.184.215.14', '2606:2800:21f:cb07:6820:80da:af6b:8b2c'], true)).address).toHaveLength(2);
+  });
+});
+

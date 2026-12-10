@@ -8,7 +8,9 @@
  * private/reserved addresses, and re-checks every redirect hop.
  */
 import { lookup } from 'node:dns/promises';
+import dns, { type LookupAddress, type LookupOptions } from 'node:dns';
 import { isIP } from 'node:net';
+import { Agent } from 'undici';
 
 export class UnsafeUrlError extends Error {
   constructor(message: string) {
@@ -146,11 +148,33 @@ export async function assertPublicUrl(raw: string, resolve: Resolver = defaultRe
   return url;
 }
 
+type LookupCallback = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
+type DnsAll = (host: string, opts: { all: true; verbatim: true }, cb: (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void) => void;
+
 /**
- * fetch() that refuses unsafe targets and validates each redirect hop.
- * Note: a hostile DNS server could still answer differently between our check
- * and fetch's own lookup (DNS rebinding); acceptable for this app's risk level,
- * revisit before opening the URL importer to the public.
+ * DNS lookup for the connection itself: refuses private addresses at connect time. The check in
+ * assertPublicUrl runs earlier; without this, a hostile DNS server could answer "public" to the
+ * check and "private" to the connection a moment later (DNS rebinding).
+ */
+export function makeSafeLookup(dnsLookup: DnsAll = dns.lookup as unknown as DnsAll) {
+  return (hostname: string, options: LookupOptions, callback: LookupCallback) => {
+    dnsLookup(hostname, { all: true, verbatim: true }, (err, addresses) => {
+      if (err) return callback(err, []);
+      if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) {
+        return callback(Object.assign(new UnsafeUrlError('This address points to a private network'), { code: 'EUNSAFE' }) as NodeJS.ErrnoException, []);
+      }
+      if (options?.all) return callback(null, addresses);
+      callback(null, addresses[0].address, addresses[0].family);
+    });
+  };
+}
+
+/** Connections made by safeFetch go through this agent, so the connect-time check always applies. */
+const pinnedAgent = new Agent({ connect: { lookup: makeSafeLookup() } });
+
+/**
+ * fetch() that refuses unsafe targets: checks the URL and its DNS before each hop, checks the
+ * address again when the connection opens (DNS rebinding), and validates every redirect.
  */
 export async function safeFetch(
   raw: string,
@@ -172,11 +196,14 @@ export async function safeFetch(
       req = { ...req, headers: h };
     }
     origin = url.origin;
+    // Node's fetch is undici; `dispatcher` (not in the DOM RequestInit type) routes the connection
+    // through the checking agent.
     const response = await fetch(url, {
       ...req,
+      dispatcher: pinnedAgent,
       redirect: 'manual',
       signal: init.signal ?? AbortSignal.timeout(options.timeoutMs ?? 30000),
-    });
+    } as RequestInit);
     const location = response.headers.get('location');
     if (response.status >= 300 && response.status < 400 && location) {
       const method = (req.method ?? 'GET').toUpperCase();
