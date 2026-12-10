@@ -53,9 +53,11 @@ try {
   // 2. Second website in the same project: the choice is visible, Replace is the default, the preview changes.
   await planWith(3);
   const target = page.locator('[data-testid=plan-target]');
-  check('second site: the choice is shown, Replace chosen', (await target.isVisible()) && (await page.locator('[data-testid=plan-replace]').isChecked()));
-  check('second site: button says it replaces', /replace/i.test(await page.locator('[data-testid=generate-plan]').innerText()));
+  check('second site: the choice is shown, keeping the old site is the default', (await target.isVisible()) && (await page.locator('[data-testid=plan-as-copy]').isChecked()));
+  check('second site: default button says new project', /new project/i.test(await page.locator('[data-testid=generate-plan]').innerText()));
   await page.locator('[data-testid=plan-card]').screenshot({ path: `${shots}/plan-replace-or-new.png` });
+  await page.check('[data-testid=plan-replace]');
+  check('second site: after choosing Replace, the button says it replaces', /replace/i.test(await page.locator('[data-testid=generate-plan]').innerText()));
   await generate();
   check('second site: asked before replacing', dialogs.some((m) => /replaces/i.test(m)));
   await page.click('[data-testid=plan-see-preview]');
@@ -65,6 +67,7 @@ try {
 
   // 3. Third, into a new project: the link opens that project's preview.
   await planWith(4);
+  check('new project: is the default again (not remembered from last time)', await page.locator('[data-testid=plan-as-copy]').isChecked());
   await page.check('[data-testid=plan-as-copy]');
   check('new project: button says so', /new project/i.test(await page.locator('[data-testid=generate-plan]').innerText()));
   await generate();

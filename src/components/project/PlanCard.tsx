@@ -41,9 +41,9 @@ const ROLE: Record<string, string> = { hero: 'Hero', about: 'About', services: '
 export function PlanCard({ projectId, hasSite, onDone, onShowPreview, language: savedLanguage }: { projectId: string; hasSite: boolean; onDone: () => void | Promise<void>; onShowPreview?: () => void; language?: string }) {
   const [mode, setMode] = useState<'single' | 'mix' | 'url'>('single');
   const [url, setUrl] = useState('');
-  // Put the result in a new copy of the project, to compare versions side by side. Off unless chosen:
-  // a silent copy left the current project's preview showing the old site (Betel, 10 Dec).
-  const [asCopy, setAsCopy] = useState(false);
+  // When the project already has a website, the new one goes into a new project unless the user
+  // chooses Replace: losing work is never the default (Betel, 10 Dec). The choice is always shown.
+  const [asCopy, setAsCopy] = useState(true);
   const [result, setResult] = useState<{ id: string; name: string } | null>(null);
   const [rights, setRights] = useState(false);
   // Copy directly: what to keep from the original (text/images only with the licence box).
@@ -131,7 +131,7 @@ export function PlanCard({ projectId, hasSite, onDone, onShowPreview, language: 
 
   /** The project to build into: this one, or a fresh copy (to compare). */
   const target = async (label: string): Promise<string> => {
-    if (!asCopy) return projectId;
+    if (!asCopy || !(hasSite || existingPages > 0)) return projectId;
     const r = await fetch(`/api/projects/${projectId}/duplicate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label }) });
     const j = await readJson(r);
     if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
@@ -202,6 +202,7 @@ export function PlanCard({ projectId, hasSite, onDone, onShowPreview, language: 
       // The plan is used: it is not kept any more (the kit and mode choices stay).
       setPlan(null);
       setKeptAt(null);
+      setAsCopy(true); // a Replace choice is not remembered for the next time
       setDone(true);
       await onDone();
     } catch (e) {
@@ -214,8 +215,8 @@ export function PlanCard({ projectId, hasSite, onDone, onShowPreview, language: 
   const targetChoice = (hasSite || existingPages > 0) ? (
           <fieldset className="rounded-lg border p-3 text-sm" data-testid="plan-target">
             <legend className="px-1 font-medium">This project already has a website. The new one should…</legend>
-            <label className="flex items-center gap-2"><input type="radio" name="plan-target" checked={!asCopy} onChange={() => setAsCopy(false)} data-testid="plan-replace" /> Replace the website in this project</label>
-            <label className="mt-1 flex items-center gap-2"><input type="radio" name="plan-target" checked={asCopy} onChange={() => setAsCopy(true)} data-testid="plan-as-copy" /> Go into a new project, and keep this one as it is (to compare the two)</label>
+            <label className="flex items-center gap-2"><input type="radio" name="plan-target" checked={asCopy} onChange={() => setAsCopy(true)} data-testid="plan-as-copy" /> Go into a new project, and keep this one as it is</label>
+            <label className="mt-1 flex items-center gap-2"><input type="radio" name="plan-target" checked={!asCopy} onChange={() => setAsCopy(false)} data-testid="plan-replace" /> Replace the website in this project <span className="text-xs text-muted-foreground">(the current pages are lost)</span></label>
           </fieldset>
   ) : null;
 
@@ -311,7 +312,7 @@ export function PlanCard({ projectId, hasSite, onDone, onShowPreview, language: 
               </div>
             </div>
             {targetChoice}
-            <Button onClick={generate} disabled={busy !== null} data-testid="generate-plan"><Sparkles className="mr-2 h-4 w-4" /> {asCopy ? 'Generate into a new project' : hasSite || existingPages > 0 ? 'Generate and replace the current website' : 'Generate this website'}</Button>
+            <Button onClick={generate} disabled={busy !== null} data-testid="generate-plan"><Sparkles className="mr-2 h-4 w-4" /> {!(hasSite || existingPages > 0) ? 'Generate this website' : asCopy ? 'Generate into a new project' : 'Generate and replace the current website'}</Button>
           </div>
         )}
 

@@ -16,6 +16,7 @@ Rules:
 - Show a plan (docs/ROADMAP.md, PRD in docs/prd/) and wait for Betel's approval before big changes. Ask before building when unsure.
 - Update PROGRESS.md after every task. Maximum 3 attempts at one problem, then ask.
 - Test like Betel can't: unit tests + real browser (Playwright) + screenshots before reporting done. Merge only when Betel says so.
+- Losing work is never the default (Stated by Betel, 10 Dec 2026): any action that replaces or deletes something defaults to the option that keeps it, says what will be lost, and asks first.
 - No paid services before the grant. Never paste secrets in chat.
 - Playwright in the cloud sandbox: launch with `executablePath: '/opt/pw-browsers/chromium'` (project pins its own Playwright version).
 
