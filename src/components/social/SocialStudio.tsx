@@ -231,9 +231,9 @@ export function SocialStudio({ projectId, onSiteChanged }: { projectId: string; 
           </label>
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-2 rounded-lg border p-3">
-              <div className="flex items-center gap-2 font-medium"><Instagram className="h-4 w-4" /> Instagram export (ZIP)</div>
+              <div className="flex items-center gap-2 font-medium"><Instagram className="h-4 w-4" /> Instagram export or a ZIP of photos</div>
               <p className="text-xs text-muted-foreground">
-                Works for every account, also personal ones. The client opens Instagram → Accounts Center → Your information and permissions → Download your information, chooses JSON, and sends you the ZIP (big accounts get several ZIPs: choose them all together). It is opened here in your browser: private messages are never uploaded.
+                Fastest: any ZIP of the client&apos;s photos, for example from a bulk downloader. Most complete (also captions and profile details): the client opens Instagram → Accounts Center → Your information and permissions → Download your information, chooses JSON, and sends you the ZIP (big accounts get several ZIPs: choose them all together). It is opened here in your browser: private messages are never uploaded.
               </p>
               <Button variant="outline" disabled={!rights || working} onClick={() => zipInput.current?.click()} data-testid="social-zip-button">
                 {busy === 'open' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Choose the ZIP

@@ -548,7 +548,7 @@ export default function ProjectDetailPage() {
 
         <TabsContent value="overview" className="space-y-4">
           <ExactCopyCard projectId={projectId} />
-          <PlanCard projectId={projectId} hasSite={Boolean(project.elementorData)} onDone={loadProject} language={((project as { businessInfo?: { contentPreferences?: { language?: string } } | null }).businessInfo?.contentPreferences?.language) ?? undefined} />
+          <PlanCard projectId={projectId} hasSite={Boolean(project.elementorData)} onDone={loadProject} onShowPreview={() => { setPreviewRefreshKey((k) => k + 1); setTab('preview'); }} language={((project as { businessInfo?: { contentPreferences?: { language?: string } } | null }).businessInfo?.contentPreferences?.language) ?? undefined} />
           <BrandCard projectId={projectId} logo={(project as { logo?: string | null }).logo ?? null} onDone={loadProject} />
           <Card>
             <CardHeader>

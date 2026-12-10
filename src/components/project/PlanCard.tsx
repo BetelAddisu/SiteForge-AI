@@ -38,11 +38,12 @@ async function readJson(r: Response): Promise<Record<string, unknown> & { error?
 
 const ROLE: Record<string, string> = { hero: 'Hero', about: 'About', services: 'Services', features: 'Features', stats: 'Numbers', testimonials: 'Testimonials', cta: 'Call to action', contact: 'Contact' };
 
-export function PlanCard({ projectId, hasSite, onDone, language: savedLanguage }: { projectId: string; hasSite: boolean; onDone: () => void | Promise<void>; language?: string }) {
+export function PlanCard({ projectId, hasSite, onDone, onShowPreview, language: savedLanguage }: { projectId: string; hasSite: boolean; onDone: () => void | Promise<void>; onShowPreview?: () => void; language?: string }) {
   const [mode, setMode] = useState<'single' | 'mix' | 'url'>('single');
   const [url, setUrl] = useState('');
-  // Put the result in a new copy of the project, to compare versions side by side.
-  const [asCopy, setAsCopy] = useState(hasSite);
+  // Put the result in a new copy of the project, to compare versions side by side. Off unless chosen:
+  // a silent copy left the current project's preview showing the old site (Betel, 10 Dec).
+  const [asCopy, setAsCopy] = useState(false);
   const [result, setResult] = useState<{ id: string; name: string } | null>(null);
   const [rights, setRights] = useState(false);
   // Copy directly: what to keep from the original (text/images only with the licence box).
@@ -261,7 +262,6 @@ export function PlanCard({ projectId, hasSite, onDone, language: savedLanguage }
           </div>
         )}
         <div className="flex flex-wrap gap-4 text-sm">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={asCopy} onChange={(e) => setAsCopy(e.target.checked)} data-testid="plan-as-copy" /> Put the result in a new project (keeps this one; good for comparing versions)</label>
           {mode !== 'url' && <label className="flex items-center gap-2"><input type="checkbox" checked={usePhotos} onChange={(e) => setUsePhotos(e.target.checked)} data-testid="plan-photos" /> Photos for my business instead of the kit&apos;s demo pictures</label>}
           <label className="flex items-center gap-2">Texts in
             <select className="h-8 rounded-md border bg-card px-2 text-sm text-foreground" value={language} onChange={(e) => changeLanguage(e.target.value)} data-testid="plan-language">
@@ -302,10 +302,17 @@ export function PlanCard({ projectId, hasSite, onDone, language: savedLanguage }
                 </span>
               </div>
             </div>
-            <Button onClick={generate} disabled={busy !== null} data-testid="generate-plan"><Sparkles className="mr-2 h-4 w-4" /> Generate this website</Button>
+            <Button onClick={generate} disabled={busy !== null} data-testid="generate-plan"><Sparkles className="mr-2 h-4 w-4" /> {asCopy ? 'Generate into a new project' : hasSite || existingPages > 0 ? 'Generate and replace the current website' : 'Generate this website'}</Button>
           </div>
         )}
 
+        {(hasSite || existingPages > 0) && (
+          <fieldset className="rounded-lg border p-3 text-sm" data-testid="plan-target">
+            <legend className="px-1 font-medium">This project already has a website. The new one should…</legend>
+            <label className="flex items-center gap-2"><input type="radio" name="plan-target" checked={!asCopy} onChange={() => setAsCopy(false)} data-testid="plan-replace" /> Replace the website in this project</label>
+            <label className="mt-1 flex items-center gap-2"><input type="radio" name="plan-target" checked={asCopy} onChange={() => setAsCopy(true)} data-testid="plan-as-copy" /> Go into a new project, and keep this one as it is (to compare the two)</label>
+          </fieldset>
+        )}
         {busy && <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="h-4 w-4 animate-spin" /> {busy}</p>}
         {error && <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {copyLink && (
@@ -313,7 +320,9 @@ export function PlanCard({ projectId, hasSite, onDone, language: savedLanguage }
         )}
         {done && (
           <p className="text-sm text-green-700" data-testid="plan-done">
-            Done. {result ? <><Link className="underline" href={`/projects/${result.id}`}>Open “{result.name}”</Link> (new project) · </> : null}<Link className="underline" href={`/projects/${result?.id ?? projectId}/editor`}>Open the editor</Link> to check every page, or use the Design check there.
+            {result
+              ? <>Done. The new website is in a new project, “{result.name}”; this project still shows the old one. <Link className="font-medium underline" href={`/projects/${result.id}?tab=preview`} data-testid="plan-see-preview">See the new website</Link> · <Link className="underline" href={`/projects/${result.id}/editor`}>Open its editor</Link></>
+              : <>Done. {onShowPreview ? <button type="button" className="font-medium underline" onClick={onShowPreview} data-testid="plan-see-preview">See the preview</button> : null}{onShowPreview ? ' · ' : null}<Link className="underline" href={`/projects/${projectId}/editor`}>Open the editor</Link> to check every page, or use the Design check there.</>}
           </p>
         )}
       </CardContent>

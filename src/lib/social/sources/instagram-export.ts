@@ -76,6 +76,9 @@ export function mediaKey(path: string): string | null {
 export function planExport(paths: string[]): ExportPlan {
   const photos: ExportPhotoEntry[] = [];
   const jsonPaths: string[] = [];
+  // Photos outside a "media/" folder: used only when the ZIP is not an Instagram export at all,
+  // e.g. a plain ZIP of photos from a bulk downloader or a phone (Betel, 10 Dec).
+  const loose: ExportPhotoEntry[] = [];
   let skippedPrivate = 0;
   for (const raw of paths.slice(0, EXPORT_LIMITS.maxEntries)) {
     const path = raw.replace(/\\/g, '/');
@@ -84,11 +87,12 @@ export function planExport(paths: string[]): ExportPlan {
     if (IMAGE.test(path)) {
       const key = mediaKey(path);
       if (key && photos.length < EXPORT_LIMITS.maxPhotos) photos.push({ path, key, folder: folderOf(key), meta: {} });
+      else if (!key && loose.length < EXPORT_LIMITS.maxPhotos) loose.push({ path, key: path, folder: 'posts', meta: {} });
     } else if (USEFUL_JSON.test(path) && jsonPaths.length < EXPORT_LIMITS.maxJsonFiles) {
       jsonPaths.push(path);
     }
   }
-  return { photos, jsonPaths, skippedPrivate };
+  return { photos: photos.length ? photos : loose, jsonPaths, skippedPrivate };
 }
 
 /**
@@ -228,7 +232,7 @@ export async function openInstagramExport(input: Blob | Blob[]): Promise<OpenedE
       },
     }));
   if (!photos.length) {
-    throw new ExportError('no-photos', 'No photos found in this ZIP. Make sure the export includes "Content" (posts); if Instagram split it into several ZIPs, choose all of them together.');
+    throw new ExportError('no-photos', 'No photos found in this ZIP (JPG, PNG or WebP). For an Instagram export, make sure it includes "Content" (posts); if Instagram split it into several ZIPs, choose all of them together.');
   }
   return { profile: found.profile, photos, skippedPrivate: plan.skippedPrivate };
 }

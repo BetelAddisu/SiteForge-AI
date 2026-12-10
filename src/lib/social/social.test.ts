@@ -217,6 +217,17 @@ describe('Instagram export reader', () => {
     expect((await b.load()).type).toBe('image/png');
   });
 
+  it('opens a plain ZIP of photos (e.g. from a bulk downloader), still skipping message photos', async () => {
+    expect(planExport(['client_photos/IMG_1.jpg', 'client_photos/IMG_2.PNG', 'notes.txt', 'messages/inbox/a/p.jpg']).photos.map((p) => p.key)).toEqual(['client_photos/IMG_1.jpg', 'client_photos/IMG_2.PNG']);
+    const zip = new JSZip();
+    zip.file('addis.coffee/post_1.jpg', new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9]));
+    zip.file('addis.coffee/post_2.webp', new Uint8Array([0x52, 0x49, 0x46, 0x46]));
+    const opened = await openInstagramExport(await blobOf(zip));
+    expect(opened.photos).toHaveLength(2);
+    expect(opened.photos.every((p) => p.folder === 'posts')).toBe(true);
+    expect((await opened.photos[0].load()).size).toBeGreaterThan(0);
+  });
+
   it('explains what went wrong', async () => {
     await expect(openInstagramExport(new Blob([new Uint8Array([1, 2, 3])]))).rejects.toMatchObject({ code: 'not-zip' });
     const empty = new JSZip();
