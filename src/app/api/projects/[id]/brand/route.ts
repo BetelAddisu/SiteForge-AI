@@ -29,7 +29,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   const current = brandOf(r.project);
   const b = (body?.brand && typeof body.brand === 'object' ? body.brand : {}) as Record<string, Record<string, unknown> | unknown>;
   const merge = (k: 'colors' | 'fonts' | 'texts') => ({ ...current[k], ...((b[k] && typeof b[k] === 'object' ? b[k] : {}) as object) });
-  const brand = { ...normalizeBrand({ ...current, ...b, colors: merge('colors'), fonts: merge('fonts'), texts: merge('texts') }, { businessName: r.project.businessName }), updatedAt: new Date().toISOString() };
+  const brand = { ...normalizeBrand({ ...current, ...b, colors: merge('colors'), fonts: merge('fonts'), texts: merge('texts') }, { id: r.project.id, businessName: r.project.businessName }), updatedAt: new Date().toISOString() };
   await prisma.project.update({ where: { id }, data: { brand: brand as unknown as Prisma.InputJsonValue, ...(logo !== undefined ? { logo } : {}) } });
   return NextResponse.json({ ...brandPayload({ ...r.project, brand: brand as unknown as Prisma.JsonValue, ...(logo !== undefined ? { logo } : {}) }) });
 }

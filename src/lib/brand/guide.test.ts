@@ -35,6 +35,13 @@ describe('brand data', () => {
     expect(url).not.toContain('Mine');
     expect(b.fonts.body.source).toBe('upload');
   });
+  it("keeps an uploaded font only when it is in this project's own folder", () => {
+    const raw = { fonts: { body: { family: 'Mine', source: 'upload', key: 'brand-fonts/p1/abc.woff2' } } };
+    expect(normalizeBrand(raw, { id: 'p1', businessName: 'X' }).fonts.body.source).toBe('upload');
+    const other = normalizeBrand(raw, { id: 'p2', businessName: 'X' }).fonts.body;
+    expect(other).toEqual({ family: 'Mine', source: 'google' });
+    expect(normalizeBrand({ fonts: { body: { family: 'M', source: 'upload', key: 'other/p1/abc.woff2' } } }, { id: 'p1', businessName: 'X' }).fonts.body.source).toBe('google');
+  });
   it('recognises font files by their first bytes', () => {
     expect(fontFormat(new TextEncoder().encode('wOF2xxxx'))).toBe('woff2');
     expect(fontFormat(new Uint8Array([0, 1, 0, 0, 9]))).toBe('ttf');

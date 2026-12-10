@@ -59,3 +59,25 @@ describe('snapshot capture', () => {
     expect(out).not.toContain('javascript:alert');
   });
 });
+
+describe('publishing removes the original site\'s scripts by default', () => {
+  const page = `<html><head><script src="https://x.example/theme.js"></script><script type="application/ld+json">{"@type":"Organization"}</script><meta http-equiv="refresh" content="0;url=https://evil.example"><meta http-equiv="content-type" content="text/html"></head>
+<body><a href="javascript:alert(1)" onclick="steal()">Go</a><img src="https://x.example/a.jpg" onerror="steal()"><iframe srcdoc="<script>x()</script>"></iframe><object data="x.swf"></object><script>window.slider()</script><p style="color:red">Hi</p></body></html>`;
+  const ctx = { pages: [], linkFor: () => '#' };
+  it('strips scripts, handlers, javascript: links, plugins and refresh redirects; keeps JSON-LD and content', () => {
+    const out = applyEdits(page, {}, { ...ctx, mode: 'publish' });
+    expect(out).not.toMatch(/theme\.js|slider\(|steal|javascript:|srcdoc|<object|refresh/);
+    expect(out).toContain('application/ld+json');
+    expect(out).toContain('content-type');
+    expect(out).toContain('<p style="color:red">Hi</p>');
+    expect(out).toContain('src="https://x.example/a.jpg"');
+  });
+  it('keeps them when the user asks to', () => {
+    const out = applyEdits(page, {}, { ...ctx, mode: 'publish', keepScripts: true });
+    expect(out).toContain('theme.js');
+    expect(out).toContain('window.slider()');
+  });
+  it('the in-app preview keeps scripts (it runs in a sandbox)', () => {
+    expect(applyEdits(page, {}, { ...ctx, mode: 'preview' })).toContain('theme.js');
+  });
+});

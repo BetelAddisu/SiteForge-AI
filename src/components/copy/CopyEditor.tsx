@@ -23,6 +23,7 @@ async function readJson(r: Response): Promise<Record<string, unknown> & { error?
 export function CopyEditor({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [pages, setPages] = useState<PageInfo[]>([]);
   const [slug, setSlug] = useState('');
+  const [keepScripts, setKeepScripts] = useState(false);
   const [texts, setTexts] = useState<Txt[]>([]);
   const [images, setImages] = useState<Img[]>([]);
   const [edits, setEdits] = useState<Edits>({ texts: {}, images: {} });
@@ -137,7 +138,7 @@ export function CopyEditor({ projectId, projectName }: { projectId: string; proj
     const links: string[] = [];
     for (const p of pages) {
       setBusy(`${status === 'publish' ? 'Publishing' : 'Sending'} ${p.title}…`);
-      const j = await readJson(await fetch(`/api/projects/${projectId}/copy/publish`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: p.slug, status }) }));
+      const j = await readJson(await fetch(`/api/projects/${projectId}/copy/publish`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: p.slug, status, keepScripts }) }));
       if (j.error) throw new Error(`${p.title}: ${j.error}`);
       if (p.slug === '') links.push((j.page as { link: string }).link);
     }
@@ -165,6 +166,10 @@ export function CopyEditor({ projectId, projectName }: { projectId: string; proj
           {busy && <span className="flex items-center gap-1 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" />{busy}</span>}
           <Button size="sm" variant="outline" onClick={() => window.open(`/api/projects/${projectId}/copy/render?page=${encodeURIComponent(slug)}`, '_blank')}><ExternalLink className="mr-1 h-4 w-4" />Preview</Button>
           <Button size="sm" variant={dirty ? 'default' : 'outline'} onClick={save} disabled={!dirty || !!busy} data-testid="copy-save"><Save className="mr-1 h-4 w-4" />{dirty ? 'Save' : 'Saved'}</Button>
+          <label className="flex items-center gap-1 text-xs text-slate-600" title="Off: the published pages have no JavaScript from the original site (safer; sliders and mobile menus may not move). On: the original scripts run on your WordPress site, so only use it for a site you trust.">
+            <input type="checkbox" checked={keepScripts} onChange={(e) => setKeepScripts(e.target.checked)} data-testid="copy-keep-scripts" />
+            Keep the original site&apos;s scripts
+          </label>
           <Button size="sm" variant="outline" onClick={() => publish('draft')} disabled={!!busy}><Send className="mr-1 h-4 w-4" />Send as draft</Button>
           <Button size="sm" onClick={() => { if (window.confirm('Publish all copied pages live on your WordPress site?')) publish('publish'); }} disabled={!!busy}>Publish live</Button>
         </div>

@@ -109,17 +109,19 @@ export const textOn = (bg: string) => (contrast(bg, '#ffffff') >= contrast(bg, '
 
 const str = (v: unknown, max = 600) => (typeof v === 'string' ? v.slice(0, max) : '');
 
-function font(v: unknown, fallback: string): FontRef {
+/** An uploaded font must live under this project's own folder (`brand-fonts/<projectId>/…`). */
+function font(v: unknown, fallback: string, projectId?: string): FontRef {
   const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
   const family = str(o.family, 80).replace(/[^\w\s-]/g, '').trim() || fallback;
-  if (o.source === 'upload' && typeof o.key === 'string' && /^brand-fonts\/[\w-]+\/[\w-]+\.(woff2|woff|ttf|otf)$/.test(o.key)) {
-    return { family, source: 'upload', key: o.key, format: str(o.format, 10) };
+  const m = typeof o.key === 'string' ? /^brand-fonts\/([\w-]+)\/[\w-]+\.(woff2|woff|ttf|otf)$/.exec(o.key) : null;
+  if (o.source === 'upload' && m && (!projectId || m[1] === projectId)) {
+    return { family, source: 'upload', key: m[0], format: str(o.format, 10) };
   }
   return { family, source: 'google' };
 }
 
 /** A complete, safe brand from whatever was stored or sent (fills gaps from the project). */
-export function normalizeBrand(raw: unknown, project: { businessName: string; brandColors?: unknown; description?: string | null; fonts?: { heading?: string; body?: string } }): BrandGuide {
+export function normalizeBrand(raw: unknown, project: { id?: string; businessName: string; brandColors?: unknown; description?: string | null; fonts?: { heading?: string; body?: string } }): BrandGuide {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const template = (TEMPLATE_IDS as readonly string[]).includes(o.template as string) ? (o.template as TemplateId) : 'minimal';
   const pc = (project.brandColors && typeof project.brandColors === 'object' ? project.brandColors : {}) as Record<string, unknown>;
@@ -140,7 +142,7 @@ export function normalizeBrand(raw: unknown, project: { businessName: string; br
       dark: pick('dark', pc.text) ?? '#111827',
       light: pick('light') ?? '#f8fafc',
     },
-    fonts: { heading: font(f.heading, project.fonts?.heading || def.heading), body: font(f.body, project.fonts?.body || def.body) },
+    fonts: { heading: font(f.heading, project.fonts?.heading || def.heading, project.id), body: font(f.body, project.fonts?.body || def.body, project.id) },
     texts: {
       mission: str(t.mission) || str(project.description, 400),
       values: Array.isArray(t.values) ? t.values.map((v) => str(v, 80)).filter(Boolean).slice(0, 6) : [],

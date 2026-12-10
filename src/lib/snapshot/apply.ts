@@ -17,8 +17,11 @@ export interface ApplyContext {
   linkFor: (slug: string) => string;
   /** Per-render secret for the edit bridge. */
   nonce?: string;
-  /** Preview only: route stylesheets/fonts through a signed same-site URL (fonts load in the isolated frame). */
-  proxy?: (url: string) => string;
+  /**
+   * Publish only: keep the original site's scripts (sliders, mobile menus). Off by default, because
+   * those scripts would then run on the user's own WordPress site with its visitors' cookies.
+   */
+  keepScripts?: boolean;
   /** All texts of the page (slider texts need their original when not edited). */
   texts?: { id: number; text: string }[];
 }
@@ -84,6 +87,30 @@ post({type:'sfs-ready'});})();</script>`;
 
 const PREVIEW_FORMS = `<script>document.addEventListener('submit',function(e){var f=e.target;if(!f||!f.classList||!f.classList.contains('sf-form'))return;e.preventDefault();e.stopImmediatePropagation();var s=f.querySelector('.sf-form-status');if(s)s.textContent='This form sends for real on your published WordPress page.';},true);</script>`;
 
+const DATA_SCRIPT = /^(application\/(ld\+)?json|text\/template|text\/x-template)$/i;
+
+/**
+ * Remove everything that runs code: script elements (structured data like JSON-LD stays), on…=
+ * handlers, javascript: links, plugins and refresh redirects. Styles, images and links stay.
+ */
+export function stripScripts(root: HTMLElement): void {
+  for (const sc of root.querySelectorAll('script')) {
+    if (!DATA_SCRIPT.test((sc.getAttribute('type') ?? '').trim())) sc.remove();
+  }
+  root.querySelectorAll('object, embed, applet, meta[http-equiv]').forEach((n) => {
+    if (n.tagName !== 'META' || /refresh|set-cookie/i.test(n.getAttribute('http-equiv') ?? '')) n.remove();
+  });
+  root.querySelectorAll('link[rel="modulepreload"], link[as="script"]').forEach((n) => n.remove());
+  for (const el of root.querySelectorAll('*')) {
+    for (const name of Object.keys(el.attributes)) {
+      const v = el.getAttribute(name) ?? '';
+      if (/^on/i.test(name)) el.removeAttribute(name);
+      else if (/^(href|src|action|formaction|xlink:href|data)$/i.test(name) && /^\s*(javascript|vbscript|data:text\/html)/i.test(v)) el.setAttribute(name, '#');
+      else if (name.toLowerCase() === 'srcdoc') el.removeAttribute(name);
+    }
+  }
+}
+
 export function applyEdits(html: string, edits: SnapshotEdits, ctx: ApplyContext): string {
   const root = parse(html, { comment: false, blockTextElements: { script: true, style: true, noscript: true, pre: true } });
   const texts = edits.texts ?? {};
@@ -123,17 +150,7 @@ export function applyEdits(html: string, edits: SnapshotEdits, ctx: ApplyContext
     sc.set_content(code.replace(/\{\{SF_JS_TEXT:(\d+)\}\}/g, (m, id: string) => JSON.stringify(texts[id] ?? original.get(id) ?? '').slice(1, -1).replace(/</g, '\\u003c')));
   }
 
-  if (ctx.proxy && ctx.mode !== 'publish') {
-    for (const l of root.querySelectorAll('link[rel="stylesheet"], link[rel=stylesheet]')) {
-      const href = l.getAttribute('href') ?? '';
-      if (/^https:\/\//.test(href) && !/fonts\.googleapis\.com/.test(href)) l.setAttribute('href', ctx.proxy(href));
-    }
-    for (const st of root.querySelectorAll('style')) {
-      const css = st.rawText;
-      if (!/@font-face/i.test(css)) continue;
-      st.set_content(css.replace(/url\(\s*(['"]?)(https:\/\/[^'")]+\.(?:woff2?|ttf|otf|eot)[^'")]*)\1\s*\)/gi, (m, q: string, u: string) => `url(${q}${ctx.proxy!(u)}${q})`));
-    }
-  }
+  if (ctx.mode === 'publish' && !ctx.keepScripts) stripScripts(root);
 
   const head = root.querySelector('head');
   const bodyEl = root.querySelector('body');

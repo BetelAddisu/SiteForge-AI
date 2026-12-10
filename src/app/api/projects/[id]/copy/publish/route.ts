@@ -1,7 +1,8 @@
 /**
- * POST /api/projects/:id/copy/publish { page, status }
+ * POST /api/projects/:id/copy/publish { page, status, keepScripts? }
  * Sends one exact-copy page to WordPress (Connector 1.4+), shown as captured.
  * Links between copied pages are filled in by WordPress; forms post to the plugin.
+ * The original site's scripts are removed unless keepScripts is true (the user trusts that site).
  */
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
@@ -29,7 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const status = await client.connectorStatus();
     if (!status?.rawPages) return NextResponse.json({ error: 'Update the SiteForge Connector plugin to 1.4 or newer (Settings → WordPress → download, then Plugins → Add New → Upload → Replace).', code: 'connector_outdated' }, { status: 409 });
     const pages = await listCopyPages(id);
-    const html = applyEdits(page.html, (page.edits ?? {}) as SnapshotEdits, { mode: 'publish', pages: pages.map((p) => ({ slug: p.slug, sourceUrl: p.sourceUrl })), texts: page.texts as unknown as { id: number; text: string }[], linkFor: (s) => `{{SF_PAGE:${s}}}` });
+    const html = applyEdits(page.html, (page.edits ?? {}) as SnapshotEdits, { mode: 'publish', pages: pages.map((p) => ({ slug: p.slug, sourceUrl: p.sourceUrl })), texts: page.texts as unknown as { id: number; text: string }[], linkFor: (s) => `{{SF_PAGE:${s}}}`, keepScripts: body?.keepScripts === true });
     const host = new URL(connection.siteUrl).host;
     const deployments = await prisma.deployment.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' }, take: 50 });
     const prev = deployments.find((d) => { const l = d.logs as { slug?: string; kind?: string } | null; return l?.kind === 'copy' && l.slug === slug && sameSite(d.wordpressUrl, connection.siteUrl); });
