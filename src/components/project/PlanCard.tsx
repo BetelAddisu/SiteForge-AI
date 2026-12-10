@@ -211,6 +211,14 @@ export function PlanCard({ projectId, hasSite, onDone, onShowPreview, language: 
     }
   };
 
+  const targetChoice = (hasSite || existingPages > 0) ? (
+          <fieldset className="rounded-lg border p-3 text-sm" data-testid="plan-target">
+            <legend className="px-1 font-medium">This project already has a website. The new one should…</legend>
+            <label className="flex items-center gap-2"><input type="radio" name="plan-target" checked={!asCopy} onChange={() => setAsCopy(false)} data-testid="plan-replace" /> Replace the website in this project</label>
+            <label className="mt-1 flex items-center gap-2"><input type="radio" name="plan-target" checked={asCopy} onChange={() => setAsCopy(true)} data-testid="plan-as-copy" /> Go into a new project, and keep this one as it is (to compare the two)</label>
+          </fieldset>
+  ) : null;
+
   return (
     <Card data-testid="plan-card">
       <CardHeader>
@@ -302,17 +310,12 @@ export function PlanCard({ projectId, hasSite, onDone, onShowPreview, language: 
                 </span>
               </div>
             </div>
+            {targetChoice}
             <Button onClick={generate} disabled={busy !== null} data-testid="generate-plan"><Sparkles className="mr-2 h-4 w-4" /> {asCopy ? 'Generate into a new project' : hasSite || existingPages > 0 ? 'Generate and replace the current website' : 'Generate this website'}</Button>
           </div>
         )}
 
-        {(hasSite || existingPages > 0) && (
-          <fieldset className="rounded-lg border p-3 text-sm" data-testid="plan-target">
-            <legend className="px-1 font-medium">This project already has a website. The new one should…</legend>
-            <label className="flex items-center gap-2"><input type="radio" name="plan-target" checked={!asCopy} onChange={() => setAsCopy(false)} data-testid="plan-replace" /> Replace the website in this project</label>
-            <label className="mt-1 flex items-center gap-2"><input type="radio" name="plan-target" checked={asCopy} onChange={() => setAsCopy(true)} data-testid="plan-as-copy" /> Go into a new project, and keep this one as it is (to compare the two)</label>
-          </fieldset>
-        )}
+        {!plan && mode === 'url' ? targetChoice : null}
         {busy && <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="h-4 w-4 animate-spin" /> {busy}</p>}
         {error && <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {copyLink && (
