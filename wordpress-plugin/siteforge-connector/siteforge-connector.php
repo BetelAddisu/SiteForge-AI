@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SiteForge Connector
  * Description: Lets SiteForge AI publish Elementor pages to this site (and optionally copy their images into the Media Library).
- * Version: 1.5.0
+ * Version: 1.5.1
  * Requires at least: 5.6
  * Requires PHP: 7.4
  * Author: SiteForge AI
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SITEFORGE_CONNECTOR_VERSION', '1.5.0');
+define('SITEFORGE_CONNECTOR_VERSION', '1.5.1');
 
 require_once __DIR__ . '/forms.php';
 require_once __DIR__ . '/raw-pages.php';

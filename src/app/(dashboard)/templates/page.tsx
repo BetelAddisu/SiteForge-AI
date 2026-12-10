@@ -560,7 +560,7 @@ export default function TemplatesPage() {
                     title={`Rendered preview of ${previewTemplate.template.name}`}
                     onLoad={() => setRenderedLoading(false)}
                     onError={() => setRenderedLoading(false)}
-                    sandbox="allow-scripts allow-same-origin"
+                    sandbox="allow-scripts"
                   />
                 </div>
               )}

@@ -20,6 +20,9 @@ import JSZip from 'jszip';
 import { renderElementorToHtml, type ElementorNode } from '@/lib/preview/render';
 import { getZipFromR2, extractKitSlug, slugify, type Manifest } from '@/lib/templates/manifest';
 import { getTemplateElements, getTemplateName } from '@/lib/elementor/template-document';
+
+/** Kit HTML (HTML widgets can hold scripts) runs in its own origin, never with the app's session. */
+const KIT_SANDBOX = 'sandbox allow-scripts allow-popups allow-forms';
 import { prisma } from '@/lib/prisma';
 
 /**
@@ -109,7 +112,7 @@ export async function GET(request: Request) {
         return new NextResponse(JSON.stringify({ error: 'This template has no sections' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
       }
       const html = renderElementorToHtml(elements, { title: row.name, globalKitPageSettings: (kit?.globalStyles as Record<string, unknown> | null) ?? undefined });
-      return new NextResponse(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, max-age=600' } });
+      return new NextResponse(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, max-age=600', 'Content-Security-Policy': KIT_SANDBOX } });
     }
 
     console.log('[Template Preview] Looking for template:', templateId);
@@ -183,7 +186,7 @@ export async function GET(request: Request) {
             console.log('[Template Preview] Rendered HTML length:', html.length);
             
             return new NextResponse(html, {
-              headers: { 'Content-Type': 'text/html; charset=utf-8' },
+              headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': KIT_SANDBOX },
             });
           }
         }

@@ -34,6 +34,7 @@ jobs:
         run: |
           for f in wordpress-plugin/siteforge-connector/*.php; do php -l "$f"; done
           php wordpress-plugin/tests/forms-harness.php
+          php wordpress-plugin/tests/raw-assets-harness.php
 
       - name: Phase 0 smoke test
         run: npm run test:phase0

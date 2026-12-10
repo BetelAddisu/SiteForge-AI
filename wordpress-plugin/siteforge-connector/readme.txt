@@ -2,12 +2,14 @@
 Requires at least: 5.6
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.5.1
 License: GPLv2 or later
 
 Lets SiteForge AI publish Elementor pages to this site.
 
 == Changelog ==
+= 1.5.1 =
+* Security: files copied from a site's CSS (exact copy) are saved only as fonts and PNG/JPG/GIF/WebP whose bytes match the type; SVG and anything else stay remote. Before, a crafted address could save a .php file in uploads.
 = 1.5.0 =
 * Fonts: uploaded brand fonts and the Amharic (Ethiopic) font are saved in the site and used on SiteForge pages.
 

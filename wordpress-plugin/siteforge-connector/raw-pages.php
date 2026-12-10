@@ -20,6 +20,25 @@ add_action('rest_api_init', function () {
     ]);
 });
 
+
+/** The file's first bytes match its extension (fonts and raster images only). */
+function siteforge_raw_asset_matches($ext, $body) {
+    $h = substr((string) $body, 0, 12);
+    switch ($ext) {
+        case 'woff2': return strncmp($h, 'wOF2', 4) === 0;
+        case 'woff':  return strncmp($h, 'wOFF', 4) === 0;
+        case 'ttf':   return strncmp($h, "\x00\x01\x00\x00", 4) === 0 || strncmp($h, 'true', 4) === 0;
+        case 'otf':   return strncmp($h, 'OTTO', 4) === 0;
+        case 'eot':   return substr((string) $body, 34, 2) === 'LP'; // EOT's magic number sits at byte 34
+        case 'png':   return strncmp($h, "\x89PNG", 4) === 0;
+        case 'jpg':
+        case 'jpeg':  return strncmp($h, "\xFF\xD8\xFF", 3) === 0;
+        case 'gif':   return strncmp($h, 'GIF8', 4) === 0;
+        case 'webp':  return strncmp($h, 'RIFF', 4) === 0 && substr($h, 8, 4) === 'WEBP';
+    }
+    return false;
+}
+
 /** Copy one stylesheet (and the fonts/images it uses) into uploads/siteforge/<group>/. Returns the local URL or null. */
 function siteforge_raw_copy_css($url, $dir, $dir_url, &$budget) {
     if ($budget['files'] <= 0 || microtime(true) > $budget['until']) {
@@ -38,14 +57,17 @@ function siteforge_raw_copy_css($url, $dir, $dir_url, &$budget) {
         }
         $abs = WP_Http::make_absolute_url($ref, $url);
         // Fonts must be local; small CSS images too (they are often icons/backgrounds).
-        if (!preg_match('#\.(woff2?|ttf|otf|eot|svg|png|jpe?g|gif|webp)(\?|\#|$)#i', $abs) || $budget['files'] <= 0 || microtime(true) > $budget['until']) {
+        // The extension is taken from the URL's path only and must be on the list (a query like
+        // "x.php?a=.png" must never become a .php file in uploads). SVG is left remote: it can hold script.
+        $ext = strtolower((string) pathinfo((string) parse_url($abs, PHP_URL_PATH), PATHINFO_EXTENSION));
+        if (!in_array($ext, ['woff2', 'woff', 'ttf', 'otf', 'eot', 'png', 'jpg', 'jpeg', 'gif', 'webp'], true) || $budget['files'] <= 0 || microtime(true) > $budget['until']) {
             return 'url(' . $m[1] . $abs . $m[1] . ')';
         }
-        $name = md5($abs) . '.' . strtolower(preg_replace('#[^a-z0-9].*$#i', '', pathinfo(parse_url($abs, PHP_URL_PATH), PATHINFO_EXTENSION)) ?: 'bin');
+        $name = md5($abs) . '.' . $ext;
         if (!file_exists($dir . '/' . $name)) {
             $r = wp_safe_remote_get($abs, ['timeout' => 15, 'limit_response_size' => 3000000]);
             $budget['files']--;
-            if (is_wp_error($r) || wp_remote_retrieve_response_code($r) !== 200) {
+            if (is_wp_error($r) || wp_remote_retrieve_response_code($r) !== 200 || !siteforge_raw_asset_matches($ext, wp_remote_retrieve_body($r))) {
                 return 'url(' . $m[1] . $abs . $m[1] . ')';
             }
             file_put_contents($dir . '/' . $name, wp_remote_retrieve_body($r));

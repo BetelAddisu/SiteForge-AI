@@ -322,6 +322,11 @@ Betel asked: "make sure that you have followed every step. And double check, ple
 - Stated by Betel: "losing something should not be a default". When the project already has a website, the plan now defaults to "Go into a new project, and keep this one as it is"; "Replace" must be chosen (it says the current pages are lost, and still asks). A Replace choice is not remembered for next time. Added as a rule in CLAUDE.md.
 - Checked the other destructive actions (Verified, grep of confirm()): remove page, delete import, delete project, copy layout, exact-copy publish all ask first; photos/details from Social have Undo. Missing: an undo for Replace itself (needs page versions), now in the architecture plan.
 
+## 10 Dec 2026 — Two security fixes from the independent security review
+- **Connector 1.5.1 (High, Verified):** exact-copy publishing copied files named in the site's CSS into `wp-content/uploads`. The type check looked at the whole URL, so `https://evil/x.php?a=.png` passed and was saved as a `.php` file (code execution on hosts that run PHP in uploads); SVG/HTML files could carry script. Now the extension comes from the path only, must be a font or PNG/JPG/GIF/WebP, and the first bytes must match; SVG stays remote. New harness `wordpress-plugin/tests/raw-assets-harness.php` (in CI): old code fails 5/6, new code passes 6/6. Plugin ZIP rebuilt. **Betel: install 1.5.1 instead of 1.5.0.**
+- **Kit preview (Medium, Verified):** the templates page loaded kit previews with `allow-scripts allow-same-origin` and no CSP, so a script in a kit's HTML widget would have run with the app's login. Now `sandbox="allow-scripts"` plus a `Content-Security-Policy: sandbox` header on `/api/templates/preview`, like the project preview.
+- Database (Verified with SQL): RLS is on for all 17 tables with no policies, so the public anon key can't read any table; only the server (Prisma) can. The reviewer's "to verify" is closed.
+
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
 - 1 Dec 2026 (proposed): editor canvas = real renderer in an iframe with click-to-select via `data-id` + postMessage.
