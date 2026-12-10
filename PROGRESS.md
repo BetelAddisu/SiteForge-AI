@@ -329,11 +329,23 @@ Betel asked: "make sure that you have followed every step. And double check, ple
 - Side finding (To verify): some templates (e.g. a Kingho footer) have stored sections without `elType`, so their rendered preview says "This template has no sections". Belongs to Phase 11 (library health).
 - Database (Verified with SQL): RLS is on for all 17 tables with no policies, so the public anon key can't read any table; only the server (Prisma) can. The reviewer's "to verify" is closed.
 
-## 10 Dec 2026 — Architecture and security review (waiting for Betel)
+## 10 Dec 2026 — Architecture and security review (approved 10 Dec: Phases A, B, C; Instagram = our own browser extension)
 - Two independent reviews (security, structure), main claims checked by me. Written up with a phased plan and the Instagram options in `docs/ARCHITECTURE-REVIEW.md`.
 - Proposed: Phase A "safe to share" (per-user limits, headers, Next patch, sign-up off, dead code, env check) before new features; Phase B sturdy base (Prisma Migrate, page versions with restore, home page into ProjectPage, route wrapper); Phase C durability (job table, split big components, CI e2e).
 - Instagram: recommended official Business Discovery API first, then our own small browser extension; not server scraping.
 - Open questions for Betel: see "Decisions for Betel" in that file.
+
+## 10 Dec 2026 — Phase A "safe to share" (approved by Betel: "can you work on fixing all the problems that you listed?")
+- **Daily limits per account (Verified):** new `UsageEvent` table (migration `20261210130000_usage_limits`, RLS on, applied to Supabase and recorded in `_prisma_migrations`). Rolling 24 h; defaults site 5, kit pages 30, AI 20, copies 3, photos 200, fonts 20, projects 50; admins exempt; change with `USAGE_LIMITS` / `MAX_PROJECTS_PER_USER` (Betel didn't pick numbers, so these are my defaults). A use is given back when the action fails on our side or didn't run (duplicate photo, AI unavailable, generation already running). Applied to generate, kit pages, AI plan, brand/copy/section AI, captions, copy + layout import, photo and font uploads, project create/duplicate. Real-Postgres test: 8 requests at once against a limit of 3 → exactly 3 pass (`npm run test:db`, also in CI). Settings → Account shows a "Daily limits" card.
+- **Security headers (Verified locally with curl):** app pages DENY framing (X-Frame-Options + frame-ancestors 'none'), nosniff, Referrer-Policy, HSTS, Permissions-Policy, no X-Powered-By; /api may be framed by our own pages only (preview iframes).
+- **Packages (Verified with npm audit):** Next 15.5.29 (security patch), sharp 0.35.6 as a direct dependency, dompurify 3.5.1, nanoid fixed; Vercel installs with `npm ci`. Left (To do in Phase B): zod 3 → 4 and @google/genai major upgrades (breaking changes), postcss inside Next (build time only), css-what/uuid (moderate, not reachable with our inputs).
+- **Dead code removed (Verified, ~3,160 lines):** public `/api/asset` proxy (links never expired), legacy `/generator` page, `/api/generate`, old pipeline, business-miner, template-matcher, `/api/demo/render`, `apply-content` (could overwrite a site), React Query. The project page's Generate button now calls `/api/projects/:id/generate`.
+- **One auth check everywhere (Verified):** the last routes that read the Supabase session directly now use `requireUser`, so the invite check applies to every API route. Unused `signUp` removed. **Betel: turn off "Allow new users to sign up" in Supabase → Authentication → Sign In / Providers** (the app is invite-only, but Supabase itself still accepts sign-ups).
+- **Exact copy (Verified by unit tests):** publishing to WordPress now removes the original site's scripts, on… handlers, javascript: links, plugins and refresh redirects by default; a "Keep the original site's scripts" box opts back in. The in-app preview is unchanged (sandboxed).
+- **Smaller fixes (Verified):** uploaded brand fonts must be in the project's own folder; project list returns only list fields (and now shows the live WordPress link, which never appeared because the field didn't exist); project details no longer load unused tables; environment variables are checked at start-up and logged by name (`src/lib/env.ts`); `.env.example` complete.
+- **DNS rebinding closed (Verified):** `safeFetch` checks the address again when the connection opens. Test: a name mapped to 127.0.0.1 passed the first check (lying DNS), plain fetch read the local server, safeFetch refused (EUNSAFE).
+- Checks: tsc, lint, 547 unit tests, 5 DB tests, build. On the preview (commit 97e91a1): new `scripts/e2e/preview-phase-a.mjs` 13/13 (headers, removed routes gone, slim list, blank page free, kit page counts 1, Settings card `docs/security/usage-card.png`, render framable by us only); `preview-second-site.mjs` 13/13 again (generate route change didn't break anything).
+- Phase B started: index on `SocialMedia.sourceId` (Supabase advisor), migration `20261210150000_social_media_source_index`, applied and recorded.
 
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
@@ -351,4 +363,4 @@ Betel asked: "make sure that you have followed every step. And double check, ple
 - 9 Dec 2026 (Stated): social import: build 14a (photo upload + Instagram export ZIP, look analysis, use on site/brand) now; Instagram login for clients (14b) kept as a later option; Betel will set up an Instagram professional account + Facebook Page for @handle import (14c); photos embedded in previews for now (public R2 bucket later).
 
 ## Open questions for Betel
-- Architecture plan order, Instagram route (C then B?), per-user limits: see docs/ARCHITECTURE-REVIEW.md → Decisions for Betel.
+- Daily limit numbers: defaults in use (site 5, pages 30, AI 20, copies 3, photos 200, fonts 20, projects 50). Change any time with USAGE_LIMITS.

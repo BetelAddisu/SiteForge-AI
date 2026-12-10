@@ -553,6 +553,7 @@ model SocialMedia {
 
   @@unique([projectId, sha256])
   @@index([projectId, selected])
+  @@index([sourceId])
 }
 
 // Counted uses of costly actions, for the per-user daily limits (src/lib/usage).
