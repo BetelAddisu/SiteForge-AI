@@ -4,7 +4,7 @@
  * drops EXIF, so no GPS position or camera data is kept) and measured for the look analysis.
  */
 import { createHash } from 'node:crypto';
-import sharp from 'sharp';
+import sharp, { type Metadata, type OutputInfo } from 'sharp';
 import { analysePixels } from './aesthetic';
 import type { PhotoAnalysis } from './types';
 
@@ -50,7 +50,7 @@ export async function processImage(input: Uint8Array): Promise<ProcessedImage> {
   if (input.length > IMAGE_LIMITS.maxBytes) throw new ImageError('size', 'The photo is larger than 8 MB.');
   if (!sniffImage(input)) throw new ImageError('type', 'Only JPG, PNG and WebP photos can be used.');
   // Dimensions from the header first: too-big or too-small photos are refused before decoding.
-  let meta: sharp.Metadata;
+  let meta: Metadata;
   try {
     meta = await sharp(input).metadata();
   } catch {
@@ -62,7 +62,7 @@ export async function processImage(input: Uint8Array): Promise<ProcessedImage> {
 
   // One decode: upright (EXIF orientation), on white, at the largest size we keep, as raw pixels.
   // Every size below is made from these pixels; output never carries metadata (EXIF/GPS) unless asked.
-  let pixels: { data: Buffer; info: sharp.OutputInfo };
+  let pixels: { data: Buffer; info: OutputInfo };
   try {
     pixels = await sharp(input, { limitInputPixels: IMAGE_LIMITS.maxPixels, failOn: 'error' })
       .rotate()
