@@ -325,7 +325,15 @@ Betel asked: "make sure that you have followed every step. And double check, ple
 ## 10 Dec 2026 — Two security fixes from the independent security review
 - **Connector 1.5.1 (High, Verified):** exact-copy publishing copied files named in the site's CSS into `wp-content/uploads`. The type check looked at the whole URL, so `https://evil/x.php?a=.png` passed and was saved as a `.php` file (code execution on hosts that run PHP in uploads); SVG/HTML files could carry script. Now the extension comes from the path only, must be a font or PNG/JPG/GIF/WebP, and the first bytes must match; SVG stays remote. New harness `wordpress-plugin/tests/raw-assets-harness.php` (in CI): old code fails 5/6, new code passes 6/6. Plugin ZIP rebuilt. **Betel: install 1.5.1 instead of 1.5.0.**
 - **Kit preview (Medium, Verified):** the templates page loaded kit previews with `allow-scripts allow-same-origin` and no CSP, so a script in a kit's HTML widget would have run with the app's login. Now `sandbox="allow-scripts"` plus a `Content-Security-Policy: sandbox` header on `/api/templates/preview`, like the project preview.
+- Verified on the preview (commit eef4f9b): a kit preview in a `sandbox="allow-scripts"` frame renders (Avix home 01), the response carries the CSP sandbox header, no page errors. `scripts/e2e/preview-second-site.mjs` 13/13 on commit cd944b5 (keep-old-site default).
+- Side finding (To verify): some templates (e.g. a Kingho footer) have stored sections without `elType`, so their rendered preview says "This template has no sections". Belongs to Phase 11 (library health).
 - Database (Verified with SQL): RLS is on for all 17 tables with no policies, so the public anon key can't read any table; only the server (Prisma) can. The reviewer's "to verify" is closed.
+
+## 10 Dec 2026 — Architecture and security review (waiting for Betel)
+- Two independent reviews (security, structure), main claims checked by me. Written up with a phased plan and the Instagram options in `docs/ARCHITECTURE-REVIEW.md`.
+- Proposed: Phase A "safe to share" (per-user limits, headers, Next patch, sign-up off, dead code, env check) before new features; Phase B sturdy base (Prisma Migrate, page versions with restore, home page into ProjectPage, route wrapper); Phase C durability (job table, split big components, CI e2e).
+- Instagram: recommended official Business Discovery API first, then our own small browser extension; not server scraping.
+- Open questions for Betel: see "Decisions for Betel" in that file.
 
 ## Decisions log
 - 1 Dec 2026: keep the lighter architecture (one coding session, PRD per milestone, fresh reviewer once per milestone).
@@ -343,4 +351,4 @@ Betel asked: "make sure that you have followed every step. And double check, ple
 - 9 Dec 2026 (Stated): social import: build 14a (photo upload + Instagram export ZIP, look analysis, use on site/brand) now; Instagram login for clients (14b) kept as a later option; Betel will set up an Instagram professional account + Facebook Page for @handle import (14c); photos embedded in previews for now (public R2 bucket later).
 
 ## Open questions for Betel
-None right now.
+- Architecture plan order, Instagram route (C then B?), per-user limits: see docs/ARCHITECTURE-REVIEW.md → Decisions for Betel.
