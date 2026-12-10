@@ -19,6 +19,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { UsageCard } from '@/components/settings/UsageCard';
 
 export default function SettingsPage() {
   const { user, loading: authLoading, updateProfile } = useAuth();
@@ -239,6 +240,7 @@ export default function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+          <UsageCard />
         </TabsContent>
 
         {/* WordPress Connection */}

@@ -18,7 +18,7 @@ export const DEFAULT_LIMITS: Record<UsageKind, number> = {
 /** Projects a (non-admin) user can have at once. */
 export const DEFAULT_MAX_PROJECTS = 50;
 
-const LABEL: Record<UsageKind, string> = {
+export const LABEL: Record<UsageKind, string> = {
   site: 'website generations', page: 'new pages', ai: 'AI text requests', copy: 'website copies', photo: 'photo uploads', font: 'font uploads',
 };
 
@@ -43,4 +43,11 @@ export function limitMessage(kind: UsageKind, limit: number, oldest: Date | null
   const mins = Math.max(1, Math.ceil((free.getTime() - now.getTime()) / 60000));
   const when = mins < 60 ? `${mins} minute${mins === 1 ? '' : 's'}` : `${Math.round(mins / 60)} hour${Math.round(mins / 60) === 1 ? '' : 's'}`;
   return `Daily limit reached: ${limit} ${LABEL[kind]} per 24 hours. You can do this again in about ${when}.`;
+}
+
+export interface UsageRow { kind: UsageKind; label: string; used: number; limit: number }
+
+/** Rows for the Settings page: every kind, with what was used in the last 24 hours. */
+export function usageRows(used: Record<string, number>, limits: Record<UsageKind, number>): UsageRow[] {
+  return USAGE_KINDS.map((kind) => ({ kind, label: LABEL[kind], used: Math.max(0, used[kind] ?? 0), limit: limits[kind] }));
 }

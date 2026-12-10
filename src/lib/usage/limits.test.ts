@@ -36,3 +36,13 @@ describe('limitMessage', () => {
     expect(limitMessage('site', 0, null, now)).toMatch(/about 1 minute\.$/);
   });
 });
+
+describe('usageRows', () => {
+  it('lists every kind with its use and limit', async () => {
+    const { usageRows } = await import('./limits');
+    const rows = usageRows({ ai: 4, junk: 9 }, DEFAULT_LIMITS);
+    expect(rows.map((r) => r.kind)).toEqual(['site', 'page', 'ai', 'copy', 'photo', 'font']);
+    expect(rows.find((r) => r.kind === 'ai')).toEqual({ kind: 'ai', label: 'AI text requests', used: 4, limit: 20 });
+    expect(rows.find((r) => r.kind === 'site')?.used).toBe(0);
+  });
+});
